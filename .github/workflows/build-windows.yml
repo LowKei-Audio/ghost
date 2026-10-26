@@ -79,35 +79,41 @@ jobs:
           }
           Write-Output "::notice::pluginval strictness 10 passed"
 
-      - name: Package
+      - name: Build installer (Inno Setup)
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Compress-Archive -Path build\Ghost_artefacts\Release\VST3\Ghost.vst3 -DestinationPath dist\Ghost-VST3-Windows-x64.zip
-          Compress-Archive -Path build\Ghost_artefacts\Release\Standalone\Ghost.exe -DestinationPath dist\Ghost-Standalone-Windows-x64.zip
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          # The version comes from CMakeLists.txt, so plugin and installer always match.
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(Ghost VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          & $iscc "/DAppVersion=$version" "/DBuildDir=..\build" installer\Ghost.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Write-Output "::notice::Installer built: Ghost-$version-Windows-Setup.exe"
 
-      - name: Upload Ghost
+      - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
           name: Ghost-Windows-x64
-          path: dist/*.zip
+          path: installer/Output/*.exe
 
-      # On a version tag, publish a GitHub Release with the tested zips.
+      # On a version tag (or a manual run with release_tag), publish a GitHub Release with the installer.
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
         run: |
+          $setup = Get-ChildItem installer\Output\*.exe | Select-Object -First 1
           $notes = @"
           Ghost $env:TAG for Windows x64 by LowKei Audio.
 
-          - Ghost-VST3-Windows-x64.zip: copy Ghost.vst3 into C:\Program Files\Common Files\VST3, then rescan plugins in your DAW.
-          - Ghost-Standalone-Windows-x64.zip: Ghost.exe, runs without a DAW.
+          Download $($setup.Name) and run it. It installs the VST3 plug-in to C:\Program Files\Common Files\VST3
+          (rescan plug-ins in your DAW afterwards) and, optionally, the standalone app with a Start menu shortcut.
+          Uninstall from Windows Settings > Apps.
 
           Built, tested and validated with pluginval (strictness 10) by this workflow.
           "@
           # --target creates the tag on this exact commit when it does not exist yet.
-          gh release create $env:TAG dist\Ghost-VST3-Windows-x64.zip dist\Ghost-Standalone-Windows-x64.zip `
+          gh release create $env:TAG $setup.FullName `
             --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Ghost $env:TAG" --notes $notes
 
       - name: Upload logs

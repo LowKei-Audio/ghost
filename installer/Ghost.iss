@@ -1,0 +1,53 @@
+; Ghost Windows installer (Inno Setup 6). Same layout as the other LowKei Audio plug-ins.
+; Built by CI: iscc /DAppVersion=1.0.1 /DBuildDir=..\build installer\Ghost.iss
+; Installs the VST3 plug-in to the standard shared folder (every DAW scans it)
+; and, optionally, the standalone app with a Start menu shortcut.
+
+#ifndef AppVersion
+  #define AppVersion "1.0.1"
+#endif
+#ifndef BuildDir
+  #define BuildDir "..\build"
+#endif
+#define Artefacts BuildDir + "\Ghost_artefacts\Release"
+
+[Setup]
+; Unique to Ghost. Never change it: Windows uses it to find and upgrade an existing install.
+AppId={{80F124F4-CFF1-453A-9E7B-4CF05D9A8F6A}
+AppName=Ghost
+AppVersion={#AppVersion}
+AppVerName=Ghost {#AppVersion}
+AppPublisher=LowKei Audio
+DefaultDirName={autopf}\LowKei\Ghost
+DefaultGroupName=Ghost
+DisableProgramGroupPage=yes
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+PrivilegesRequired=admin
+OutputDir=Output
+OutputBaseFilename=Ghost-{#AppVersion}-Windows-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayName=Ghost {#AppVersion}
+UninstallDisplayIcon={app}\Ghost.exe
+
+[Types]
+Name: "full"; Description: "VST3 plug-in and standalone app"
+Name: "plugins"; Description: "Plug-in only"
+Name: "custom"; Description: "Custom"; Flags: iscustom
+
+[Components]
+Name: "vst3"; Description: "VST3 plug-in (Serato Studio, FL Studio, Ableton Live, Cubase, Studio One)"; Types: full plugins custom
+Name: "standalone"; Description: "Standalone app with the audition player (no DAW needed)"; Types: full
+
+[Files]
+Source: "{#Artefacts}\VST3\Ghost.vst3\*"; DestDir: "{commoncf64}\VST3\Ghost.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Artefacts}\Standalone\Ghost.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
+Source: "..\README.pdf"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\README.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
+
+[Icons]
+Name: "{group}\Ghost"; Filename: "{app}\Ghost.exe"; Components: standalone
+Name: "{group}\Ghost README"; Filename: "{app}\README.pdf"
+Name: "{group}\Uninstall Ghost"; Filename: "{uninstallexe}"

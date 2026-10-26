@@ -9,6 +9,16 @@ Most effects work while you play. Ghost does its best work in the silence: stop 
 
 ---
 
+## Install (Windows)
+
+1. Download `Ghost-<version>-Windows-Setup.exe` from the project's Releases page and run it.
+2. Choose **VST3 plug-in and standalone app** (or **Plug-in only**).
+3. Rescan plug-ins in your DAW. Ghost appears under **LowKei Audio**.
+
+The installer puts `Ghost.vst3` in `C:\Program Files\Common Files\VST3` and the standalone app in `C:\Program Files\LowKei\Ghost`, with Start menu shortcuts. Uninstall from **Windows Settings > Apps**. Windows may show a SmartScreen notice on first run because the installer is not code-signed; choose **More info > Run anyway**.
+
+---
+
 ## At a glance
 
 - **13 modules in an 8-slot chain.** Five haunted "Spirit" modules plus eight everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
@@ -148,9 +158,11 @@ Output:
 
 JUCE 8.0.9 is downloaded automatically on the first build. To use a local copy, pass `-DGHOST_JUCE_DIR=<path>` when configuring.
 
-### GitHub Actions
+### GitHub Actions and releases
 
-The **Build Windows** workflow builds, runs all tests, validates the plugin with pluginval at strictness 10, and uploads the VST3 and the standalone app. It runs only when started by hand or when a `v*` tag is pushed, so it stays within free Actions minutes.
+The **Build Windows** workflow builds, runs all tests, validates the plugin with pluginval at strictness 10, and builds the Inno Setup installer (`installer/Ghost.iss`). It runs only when started by hand or when a `v*` tag is pushed, so it stays within free Actions minutes.
+
+To publish a release: **Actions > Build Windows > Run workflow**, enter a tag such as `v1.0.2` in **release_tag**, and run. The installer is attached to a new GitHub Release. The version shown in the installer comes from `project(Ghost VERSION ...)` in `CMakeLists.txt`, so bump it first.
 
 ---
 
@@ -189,6 +201,7 @@ Source/
   gui/         theme, widgets, the Room, Spirit Board, panels
   standalone/  file player for the standalone app
 tests/         GhostTests (DSP) and HostCheck (VST3 host)
+installer/     Inno Setup script for the Windows installer
 docs/          design spec and screenshots
 ```
 
