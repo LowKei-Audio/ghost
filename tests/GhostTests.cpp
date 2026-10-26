@@ -1,0 +1,624 @@
+// Ghost headless test runner.
+//
+// Exercises the real processor (not mocks): stability of every module and
+// preset, CPU cost, latency reporting and dry alignment, bounce determinism
+// across host block sizes, state round-trips, special FX and tail decay.
+// Exit code is non-zero if any check fails.
+
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <juce_events/juce_events.h>
+#include <chrono>
+#include <cstdio>
+
+using namespace ghost;
+
+namespace
+{
+int failures = 0;
+void check (bool ok, const juce::String& what)
+{
+    std::printf ("  [%s] %s\n", ok ? "PASS" : "FAIL", what.toRawUTF8());
+    if (! ok) ++failures;
+}
+
+struct TestHead final : juce::AudioPlayHead
+{
+    int64_t pos = 0;
+    double bpm = 120.0, sr = 48000.0;
+    bool playing = true;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setIsPlaying (playing);
+        info.setBpm (bpm);
+        info.setTimeInSamples (pos);
+        info.setPpqPosition ((double) pos / sr * bpm / 60.0);
+        return info;
+    }
+};
+
+/** Deterministic test material: drum-like hits, a gliding voice and silent gaps. */
+float signal (int64_t i, int ch, double sr)
+{
+    const double t = (double) i / sr;
+    const double cycle = std::fmod (t, 4.0);
+    if (cycle > 3.0) return 0.0f; // one second of silence every four (Afterlife / Haunt Silence)
+    const double beat = std::fmod (t, 0.5);
+    const float hit = beat < 0.08 ? (float) (std::exp (-beat * 60.0) * (rng::unit (rng::hash64 (7u + (uint32_t) ch, i)) * 2.0 - 1.0)) * 0.6f : 0.0f;
+    const double f0 = 220.0 * std::pow (2.0, std::floor (std::fmod (t * 2.0, 5.0)) / 12.0) * (1.0 + 0.004 * std::sin (t * 30.0));
+    float voice = 0;
+    for (int h = 1; h <= 6; ++h) voice += (float) (std::sin (2.0 * 3.14159265 * f0 * h * t) / h);
+    return hit + voice * 0.12f;
+}
+
+struct Render
+{
+    std::vector<float> l, r;
+    double seconds = 0, cpuSeconds = 0;
+    float peak = 0;
+    bool finite = true;
+    float rms (size_t from, size_t to) const
+    {
+        double e = 0;
+        to = std::min (to, l.size());
+        for (size_t i = from; i < to; ++i) e += (double) l[i] * l[i] + (double) r[i] * r[i];
+        return (float) std::sqrt (e / std::max<size_t> (1, (to - from) * 2));
+    }
+};
+
+std::unique_ptr<GhostProcessor> makeProcessor (double sr = 48000.0, int block = 512)
+{
+    auto p = std::make_unique<GhostProcessor>();
+    p->setPlayConfigDetails (2, 2, sr, block);
+    p->prepareToPlay (sr, block);
+    return p;
+}
+
+using Hook = std::function<void (GhostProcessor&, int64_t)>;
+
+Render render (GhostProcessor& p, double seconds, int block, Hook hook = {},
+               std::function<float (int64_t, int)> input = {}, bool playing = true)
+{
+    const double sr = p.getSampleRate();
+    TestHead head;
+    head.sr = sr;
+    head.playing = playing;
+    p.setPlayHead (&head);
+    const auto total = (int64_t) (seconds * sr);
+    Render out;
+    out.seconds = seconds;
+    out.l.reserve ((size_t) total);
+    out.r.reserve ((size_t) total);
+    juce::AudioBuffer<float> buf (2, block);
+    juce::MidiBuffer midi;
+    for (int64_t pos = 0; pos < total; pos += block)
+    {
+        const int n = (int) std::min<int64_t> (block, total - pos);
+        buf.setSize (2, n, false, false, true);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < n; ++i)
+                buf.setSample (c, i, input ? input (pos + i, c) : signal (pos + i, c, sr));
+        if (hook) hook (p, pos);
+        head.pos = pos;
+        const auto t0 = std::chrono::high_resolution_clock::now();
+        p.processBlock (buf, midi);
+        out.cpuSeconds += std::chrono::duration<double> (std::chrono::high_resolution_clock::now() - t0).count();
+        for (int i = 0; i < n; ++i)
+        {
+            const float a = buf.getSample (0, i), b = buf.getSample (1, i);
+            out.finite &= std::isfinite (a) && std::isfinite (b);
+            out.peak = std::max (out.peak, std::max (std::abs (a), std::abs (b)));
+            out.l.push_back (a);
+            out.r.push_back (b);
+        }
+    }
+    p.setPlayHead (nullptr);
+    return out;
+}
+
+void setOnly (GhostProcessor& p, std::initializer_list<int> types)
+{
+    int s = 0;
+    for (int t : types) p.setParamValue (slotTypePid (s++), (float) t);
+    for (; s < kNumSlots; ++s) p.setParamValue (slotTypePid (s), 0.0f);
+}
+
+float maxDiff (const Render& a, const Render& b)
+{
+    float d = 0;
+    const size_t n = std::min (a.l.size(), b.l.size());
+    for (size_t i = 0; i < n; ++i)
+        d = std::max (d, std::max (std::abs (a.l[i] - b.l[i]), std::abs (a.r[i] - b.r[i])));
+    return d;
+}
+
+/** Frequency of the strongest spectral peak in a 16384-sample window. */
+float dominantHz (const std::vector<float>& x, size_t from, double sr, float minHz = 30.0f, float maxHz = 20000.0f)
+{
+    constexpr int order = 14, size = 1 << order;
+    juce::dsp::FFT fft (order);
+    std::vector<float> w ((size_t) size * 2, 0.0f);
+    for (int i = 0; i < size && from + (size_t) i < x.size(); ++i)
+        w[(size_t) i] = x[from + (size_t) i] * (0.5f - 0.5f * std::cos (2.0f * 3.14159265f * (float) i / (float) size));
+    fft.performFrequencyOnlyForwardTransform (w.data());
+    int best = 1;
+    best = (int) (minHz * size / sr);
+    for (int k = best; k < std::min (size / 2, (int) (maxHz * size / sr)); ++k) if (w[(size_t) k] > w[(size_t) best]) best = k;
+    // Parabolic interpolation on log magnitude for sub-bin accuracy.
+    const float a = std::log (w[(size_t) best - 1] + 1e-12f), b = std::log (w[(size_t) best] + 1e-12f), c = std::log (w[(size_t) best + 1] + 1e-12f);
+    const float den = a - 2.0f * b + c;
+    const float off = std::abs (den) > 1e-12f ? std::clamp (0.5f * (a - c) / den, -0.5f, 0.5f) : 0.0f;
+    return (float) (((float) best + off) * sr / size);
+}
+
+/** Level of a sine at `hz` (Goertzel), as a linear amplitude. */
+float toneLevel (const std::vector<float>& x, size_t from, size_t len, double sr, float hz)
+{
+    const double k = 2.0 * std::cos (2.0 * 3.14159265358979 * hz / sr);
+    double s1 = 0, s2 = 0;
+    for (size_t i = from; i < from + len && i < x.size(); ++i) { const double s0 = x[i] + k * s1 - s2; s2 = s1; s1 = s0; }
+    return (float) (2.0 * std::sqrt (std::max (0.0, s1 * s1 + s2 * s2 - k * s1 * s2)) / (double) len);
+}
+} // namespace
+
+/** Diagnostic: where does a preset's peak come from? (GhostTests probe <preset index>) */
+int probe (int index)
+{
+    for (int drop = -1; drop < kNumSlots; ++drop)
+    {
+        auto p = makeProcessor();
+        p->loadFactoryPreset (index);
+        if (drop >= 0)
+        {
+            if ((int) p->paramValue (slotTypePid (drop)) == 0) continue;
+            p->setParamValue (slotTypePid (drop), 0);
+        }
+        auto in = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+        const auto r = render (*p, 8.0, 512, {}, in);
+        size_t at = 0;
+        for (size_t i = 0; i < r.l.size(); ++i) if (std::abs (r.l[i]) > std::abs (r.l[at])) at = i;
+        std::printf ("  %-26s peak %.3f at %.3f s, rms %.1f dB\n",
+                     drop < 0 ? "full preset" : ("without slot " + juce::String (drop + 1)).toRawUTF8(),
+                     r.peak, (double) at / 48000.0, 20.0 * std::log10 (r.rms (0, 48000 * 4)));
+    }
+    return 0;
+}
+
+/** Diagnostic: Ectoplasm envelope around the silence onset at 3.0 s. */
+int probeEcto (float decay, float smear, int quality, bool haunt)
+{
+    auto p = makeProcessor();
+    setOnly (*p, { MT_Ectoplasm });
+    p->setParamValue (EC_MIX, 1); p->setParamValue (EC_DECAY, decay); p->setParamValue (EC_SMEAR, smear);
+    p->setParamValue (EC_QUALITY, (float) quality); p->setParamValue (EC_AUTOCAP, haunt ? 1.0f : 0.0f);
+    p->setParamValue (GL_OUTPUT, -12.0f); // keep the limiter out of the way
+    const bool fade = std::getenv ("GHOST_FADE") != nullptr;
+    auto in = [fade] (int64_t i, int)
+    {
+        const double t = (double) i / 48000.0;
+        float g = t < 3.0 ? 1.0f : 0.0f;
+        if (fade) g = (float) std::clamp ((3.0 - t) / 0.01 + 1.0, 0.0, 1.0);
+        float v = 0;
+        for (int h = 1; h <= 6; ++h) v += (float) std::sin (2.0 * 3.14159265358979 * 220.0 * h * t) / (float) h;
+        return v * 0.15f * g;
+    };
+    const auto r = render (*p, 3.12, 512, [] (GhostProcessor& proc, int64_t pos)
+    {
+        if (auto* e = dynamic_cast<Ectoplasm*> (proc.engine.moduleForTest (MT_Ectoplasm)))
+            e->debugFrames = std::getenv ("GHOST_TRACE") != nullptr && pos >= (int64_t) (2.96 * 48000) && pos < (int64_t) (3.03 * 48000);
+    }, in);
+    for (double t = 2.90; t < 3.10; t += 0.02)
+    {
+        float pk = 0;
+        for (size_t i = (size_t) (t * 48000); i < (size_t) ((t + 0.02) * 48000); ++i) pk = std::max (pk, std::abs (r.l[i]));
+        std::printf ("  %.2f s  peak %6.1f dB  rms %6.1f dB\n", t, 20.0 * std::log10 (pk * 3.98 + 1e-9),
+                     20.0 * std::log10 (r.rms ((size_t) (t * 48000), (size_t) ((t + 0.02) * 48000)) * 3.98 + 1e-9));
+    }
+    return 0;
+}
+
+/** Renders the editor to a PNG while audio plays: GhostTests shot <preset> <file> [tab] [manifest] [slot] */
+int screenshot (int preset, const juce::String& file, int tab, float manifestAmt, int slot, bool standalone)
+{
+    if (standalone) juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
+    auto p = makeProcessor();
+    p->loadFactoryPreset (preset);
+    if (manifestAmt >= 0) p->setParamValue (GL_MANIFEST, manifestAmt);
+    p->ui.selectedSlot = slot;
+    p->ui.rightTab = tab;
+    if (tab == 0) { p->summonCorners(); p->setParamValue (GL_OUIJA_ON, 1); p->setParamValue (GL_OUIJA_X, 0.3f); p->setParamValue (GL_OUIJA_Y, 0.65f); }
+    p->setParamValue (GL_ROOM_X, -0.35f);
+    p->setParamValue (GL_ROOM_DEPTH, 0.3f);
+    std::unique_ptr<GhostEditor> ed (dynamic_cast<GhostEditor*> (p->createEditor()));
+    ed->setSize (GhostContent::kWidth, GhostContent::kHeight + (standalone ? GhostContent::kStandaloneBar : 0));
+    ed->showTabForTest (tab);
+    TestHead head;
+    p->setPlayHead (&head);
+    juce::AudioBuffer<float> buf (2, 1600);
+    juce::MidiBuffer midi;
+    int64_t pos = 0;
+    for (int frame = 0; frame < 75; ++frame) // 2.5 s of audio, one GUI frame per 1/30 s
+    {
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < 1600; ++i) buf.setSample (c, i, signal (pos + i, c, 48000.0));
+        head.pos = pos;
+        p->processBlock (buf, midi);
+        pos += 1600;
+        ed->tickForTest (1.0f / 30.0f);
+    }
+    p->setPlayHead (nullptr);
+    auto img = ed->createComponentSnapshot (ed->getLocalBounds());
+    juce::File out (file);
+    out.deleteFile();
+    juce::FileOutputStream os (out);
+    juce::PNGImageFormat png;
+    const bool ok = os.openedOk() && png.writeImageToStream (img, os);
+    std::printf ("screenshot %s: %s (%dx%d)\n", ok ? "written" : "FAILED", file.toRawUTF8(), img.getWidth(), img.getHeight());
+    ed.reset();
+    return ok ? 0 : 1;
+}
+
+int main (int argc, char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    if (argc > 3 && juce::String (argv[1]) == "shot")
+        return screenshot (juce::String (argv[2]).getIntValue(), argv[3], argc > 4 ? juce::String (argv[4]).getIntValue() : 0,
+                           argc > 5 ? juce::String (argv[5]).getFloatValue() : -1.0f, argc > 6 ? juce::String (argv[6]).getIntValue() : 0, argc > 7);
+    if (argc > 4 && juce::String (argv[1]) == "ecto")
+        return probeEcto (juce::String (argv[2]).getFloatValue(), juce::String (argv[3]).getFloatValue(), juce::String (argv[4]).getIntValue(), argc > 5);
+    if (argc > 2 && juce::String (argv[1]) == "probe")
+        return probe (juce::String (argv[2]).getIntValue());
+
+    std::printf ("\n== Parameter table ==\n");
+    {
+        juce::StringArray ids;
+        for (int i = 0; i < NUM_PARAMS; ++i) ids.add (spec (i).id);
+        ids.removeDuplicates (false);
+        check (ids.size() == NUM_PARAMS, juce::String (NUM_PARAMS) + " parameters, all ids unique");
+        check (modDestinations().size() > 100, juce::String ((int) modDestinations().size() - 1) + " mod destinations");
+        check (factoryPresets().size() >= 40, juce::String ((int) factoryPresets().size()) + " factory presets");
+        auto p = makeProcessor();
+        check (p->getParameters().size() == NUM_PARAMS, "host sees every parameter");
+    }
+
+    std::printf ("\n== Each module alone (6 s, 48 kHz, block 512) ==\n");
+    for (int t = 1; t < MT_Count; ++t)
+    {
+        auto p = makeProcessor();
+        setOnly (*p, { t });
+        const auto r = render (*p, 6.0, 512);
+        const float cpu = (float) (r.cpuSeconds / r.seconds * 100.0);
+        check (r.finite && r.peak <= 1.0f && r.rms (0, r.l.size()) > 1.0e-4f,
+               juce::String (moduleInfo (t).name).paddedRight (' ', 12) + " peak " + juce::String (r.peak, 3)
+                   + "  CPU " + juce::String (cpu, 2) + "% of one core");
+    }
+
+    std::printf ("\n== Module loudness (wet only, and at the default mix) ==\n");
+    {
+        Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, 48000.0)); dry.r.push_back (signal (i, 1, 48000.0)); }
+        const float ref = dry.rms (0, dry.l.size());
+        for (int t = 1; t < MT_Count; ++t)
+        {
+            float lv[2];
+            for (int k = 0; k < 2; ++k)
+            {
+                auto p = makeProcessor();
+                setOnly (*p, { t });
+                if (k == 0) for (int pid : paramsForModule (t)) if (juce::String (spec (pid).id).endsWith ("_mix")) p->setParamValue (pid, 1.0f);
+                const auto r = render (*p, 4.0, 512);
+                lv[k] = 20.0f * std::log10 (r.rms (0, r.l.size()) / ref);
+            }
+            std::printf ("  %-12s wet %6.1f dB   default mix %6.1f dB\n", moduleInfo (t).name, lv[0], lv[1]);
+        }
+    }
+
+    std::printf ("\n== Heavy chain CPU (8 heavy modules, HQ, 4x oversampling) ==\n");
+    {
+        auto p = makeProcessor();
+        setOnly (*p, { MT_Ectoplasm, MT_Apparition, MT_Crypt, MT_Echo, MT_Phantasm, MT_Poltergeist, MT_Haze, MT_Wither });
+        p->setParamValue (EC_QUALITY, 1);
+        p->setParamValue (AP_QUALITY, 1);
+        p->setParamValue (AP_DENSITY, 60);
+        p->setParamValue (AP_SIZE, 500);
+        p->setParamValue (WI_OS, 2);
+        p->setParamValue (PH_PASS, 0.7f);
+        p->addModRoute (MS_W1, AP_PITCH);
+        p->addModRoute (MS_W2, CR_SIZE);
+        const auto r = render (*p, 10.0, 512);
+        const float cpu = (float) (r.cpuSeconds / r.seconds * 100.0);
+        check (r.finite && r.peak <= 1.0f, "worst case: CPU " + juce::String (cpu, 2) + "% of one core");
+        check (cpu < 60.0f, "worst case stays well inside real time");
+    }
+
+    std::printf ("\n== Latency and alignment ==\n");
+    {
+        auto p = makeProcessor();
+        check (p->getLatencySamples() == 32, "default chain reports 32 samples (chunk FIFO)");
+        setOnly (*p, { MT_Ectoplasm });
+        p->setParamValue (EC_MIX, 0.0f);
+        auto impulse = [] (int64_t i, int) { return i == 1000 ? 1.0f : 0.0f; };
+        auto r = render (*p, 0.5, 512, {}, impulse);
+        check (p->getLatencySamples() == 32 + 2048, "Ectoplasm (Eco) reports 32 + 2048 samples, got " + juce::String (p->getLatencySamples()));
+        size_t peakAt = 0;
+        for (size_t i = 0; i < r.l.size(); ++i) if (std::abs (r.l[i]) > std::abs (r.l[peakAt])) peakAt = i;
+        check (peakAt == (size_t) (1000 + p->getLatencySamples()), "dry path delayed by exactly the reported latency (peak at " + juce::String ((int) peakAt) + ")");
+
+        p->setParamValue (EC_QUALITY, 2);
+        render (*p, 0.1, 512);
+        check (p->getLatencySamples() == 32 + 512, "Low Latency mode reports 32 + 512 samples");
+
+        // Parallel routing must keep dry and non-latent branches aligned.
+        setOnly (*p, { MT_Ectoplasm, MT_Shroud });
+        p->setParamValue (EC_QUALITY, 0);
+        p->setParamValue (GL_ROUTING, 1);
+        p->setParamValue (SH_MIX, 0.0f);
+        r = render (*p, 0.5, 512, {}, impulse);
+        peakAt = 0;
+        for (size_t i = 0; i < r.l.size(); ++i) if (std::abs (r.l[i]) > std::abs (r.l[peakAt])) peakAt = i;
+        check (peakAt == (size_t) (1000 + p->getLatencySamples()), "parallel routing stays aligned (peak at " + juce::String ((int) peakAt) + ")");
+    }
+
+    std::printf ("\n== Ectoplasm level calibration ==\n");
+    {
+        auto p = makeProcessor();
+        setOnly (*p, { MT_Ectoplasm });
+        p->setParamValue (EC_MIX, 1.0f);
+        p->setParamValue (EC_SMEAR, 0.0f);
+        p->setParamValue (EC_DECAY, 0.0f);
+        p->setParamValue (EC_AUTOCAP, 0.0f);
+        auto noise = [] (int64_t i, int c) { return (rng::unit (rng::hash64 (3u + (uint32_t) c, i)) * 2.0f - 1.0f) * 0.25f; };
+        const auto r = render (*p, 3.0, 512, {}, noise);
+        const float ratio = r.rms (48000, r.l.size()) / (0.25f / std::sqrt (3.0f));
+        std::printf ("  wet/dry RMS ratio %.3f (%.2f dB)\n", ratio, 20.0 * std::log10 (ratio));
+        check (ratio > 0.5f && ratio < 2.0f, "Ectoplasm wet level within 6 dB of the input");
+    }
+
+
+    std::printf ("\n== Functional checks (does each effect do what it says?) ==\n");
+    {
+        const double sr = 48000.0;
+        auto sine = [] (float hz) { return [hz] (int64_t i, int) { return 0.3f * (float) std::sin (2.0 * 3.14159265358979 * hz * (double) i / 48000.0); }; };
+        auto harmonic = [] (float hz) { return [hz] (int64_t i, int)
+        {
+            float v = 0;
+            for (int h = 1; h <= 8; ++h) v += (float) std::sin (2.0 * 3.14159265358979 * hz * h * (double) i / 48000.0) / (float) h;
+            return v * 0.15f;
+        }; };
+
+        { // Apparition: -12 semitones on a 440 Hz sine lands on 220 Hz.
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Apparition });
+            p->setParamValue (AP_MIX, 1); p->setParamValue (AP_SPREAD, 0); p->setParamValue (AP_REVERSE, 0);
+            p->setParamValue (AP_FEEDBACK, 0); p->setParamValue (AP_PITCH, -12); p->setParamValue (AP_QUALITY, 1);
+            const auto r = render (*p, 2.0, 512, {}, sine (440.0f));
+            const float hz = dominantHz (r.l, 48000, sr);
+            check (std::abs (hz - 220.0f) < 3.0f, "Apparition -12 st: 440 Hz in -> " + juce::String (hz, 1) + " Hz out");
+        }
+        { // Formant mode: pitch-synchronous shift of a harmonic tone, fundamental 220 -> 110.
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Apparition });
+            p->setParamValue (AP_MIX, 1); p->setParamValue (AP_SPREAD, 0); p->setParamValue (AP_REVERSE, 0);
+            p->setParamValue (AP_FEEDBACK, 0); p->setParamValue (AP_PITCH, -12); p->setParamValue (AP_FORMANT, 1);
+            p->setParamValue (AP_SCALE, 0);
+            const auto r = render (*p, 3.0, 512, {}, harmonic (220.0f));
+            const float hz = dominantHz (r.l, 96000, sr, 60.0f);
+            const float f110 = toneLevel (r.l, 96000, 24000, sr, 110.0f), f220 = toneLevel (r.l, 96000, 24000, sr, 220.0f);
+            const float fund = dominantHz (r.l, 96000, sr, 60.0f, 160.0f);
+            check (f110 > f220 * 0.3f && std::abs (fund - 110.0f) < 2.0f,
+                   "Apparition formant mode: new fundamental at " + juce::String (fund, 1) + " Hz (110 Hz level "
+                       + juce::String (f110, 4) + " vs 220 Hz " + juce::String (f220, 4) + ", strongest overall " + juce::String (hz, 1) + " Hz)");
+        }
+        { // Echo: free 250 ms, one repeat.
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Echo });
+            p->setParamValue (EO_SYNC, 0); p->setParamValue (EO_TIME, 250); p->setParamValue (EO_FEEDBACK, 0);
+            p->setParamValue (EO_MIX, 1); p->setParamValue (EO_WOW, 0);
+            const auto r = render (*p, 1.0, 512, {}, [] (int64_t i, int) { return i == 4800 ? 1.0f : 0.0f; });
+            size_t at = 0;
+            for (size_t i = 0; i < r.l.size(); ++i) if (std::abs (r.l[i]) > std::abs (r.l[at])) at = i;
+            const double ms = (double) ((int) at - 4800 - p->getLatencySamples()) / 48.0;
+            check (std::abs (ms - 250.0) < 1.0, "Echo 250 ms: repeat measured at " + juce::String (ms, 2) + " ms");
+        }
+        { // Shroud: 24 dB low-pass at 500 Hz removes a 5 kHz tone.
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Shroud });
+            p->setParamValue (SH_CUTOFF, 500); p->setParamValue (SH_RESO, 0);
+            const auto r = render (*p, 1.0, 512, {}, sine (5000.0f));
+            const float db = 20.0f * std::log10 (toneLevel (r.l, 9600, 24000, sr, 5000.0f) / 0.3f);
+            check (db < -60.0f, "Shroud 24 dB LP @ 500 Hz: 5 kHz attenuated by " + juce::String (-db, 1) + " dB");
+        }
+        { // Crypt: impulse response decay roughly matches the Decay setting (2 s).
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Crypt });
+            p->setParamValue (CR_DECAY, 2.0f); p->setParamValue (CR_MIX, 1); p->setParamValue (CR_PREDELAY, 0);
+            p->setParamValue (CR_MOD, 0);
+            const auto r = render (*p, 3.0, 512, {}, [] (int64_t i, int) { return i == 100 ? 1.0f : 0.0f; });
+            const float a = r.rms (12000, 24000), b = r.rms (60000, 72000);
+            const float dbPerS = 20.0f * std::log10 (a / b) / 1.0f;
+            const float t60 = 60.0f / dbPerS;
+            check (t60 > 1.4f && t60 < 2.8f, "Crypt Decay 2.0 s: measured T60 " + juce::String (t60, 2) + " s");
+        }
+        { // Pulse gate: 'Straight' pattern at 1/16 alternates open / closed every 16th.
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Pulse });
+            p->setParamValue (PU_MODE, 2); p->setParamValue (PU_PATTERN, 0); p->setParamValue (PU_SYNC, 3);
+            p->setParamValue (PU_DEPTH, 1); p->setParamValue (PU_SMOOTH, 0);
+            const auto r = render (*p, 2.0, 512, {}, sine (1000.0f));
+            const int lat = p->getLatencySamples();
+            const size_t step = 6000; // a 16th at 120 BPM
+            const float open = r.rms (lat + 48000 + 1000, lat + 48000 + step - 1000);
+            const float closed = r.rms (lat + 48000 + step + 1000, lat + 48000 + 2 * step - 1000);
+            check (closed < open * 0.01f, "Pulse gate: closed steps " + juce::String (20.0f * std::log10 (closed / open + 1e-9f), 1) + " dB below open");
+        }
+        { // Tether: mono below 150 Hz removes the side signal at 60 Hz but keeps it at 2 kHz.
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Tether });
+            p->setParamValue (TE_MONO, 150);
+            auto anti = [] (int64_t i, int c)
+            {
+                const double t = (double) i / 48000.0;
+                const float v = 0.2f * (float) (std::sin (2.0 * 3.14159265358979 * 60.0 * t) + std::sin (2.0 * 3.14159265358979 * 2000.0 * t));
+                return c == 0 ? v : -v;
+            };
+            const auto r = render (*p, 1.0, 512, {}, anti);
+            std::vector<float> side (r.l.size());
+            for (size_t i = 0; i < side.size(); ++i) side[i] = (r.l[i] - r.r[i]) * 0.5f;
+            const float lo = toneLevel (side, 24000, 19200, sr, 60.0f), hi = toneLevel (side, 24000, 19200, sr, 2000.0f);
+            check (lo < hi * 0.1f, "Tether mono-bass: side at 60 Hz " + juce::String (20.0f * std::log10 (lo / hi + 1e-9f), 1) + " dB vs 2 kHz");
+        }
+        { // Ectoplasm freeze: the sound keeps sounding after the input stops.
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Ectoplasm });
+            p->setParamValue (EC_MIX, 1); p->setParamValue (EC_AUTOCAP, 0);
+            const auto r = render (*p, 3.0, 512, [] (GhostProcessor& proc, int64_t pos)
+            {
+                if (pos >= 48000 && proc.paramValue (EC_FREEZE) < 0.5f) proc.setParamValue (EC_FREEZE, 1);
+            }, [] (int64_t i, int) { return i < 52000 ? 0.3f * (float) std::sin (2.0 * 3.14159265358979 * 330.0 * (double) i / 48000.0) : 0.0f; });
+            const float held = r.rms (120000, 140000);
+            check (held > 0.02f, "Ectoplasm freeze: tone still sounding 1.5 s after the input stopped ("
+                                     + juce::String (20.0f * std::log10 (held), 1) + " dB)");
+            check (std::abs (dominantHz (r.l, 120000, sr) - 330.0f) < 5.0f, "Ectoplasm freeze keeps the pitch (" + juce::String (dominantHz (r.l, 120000, sr), 1) + " Hz)");
+        }
+        { // Afterlife: processed sound is held back while playing and appears in the silence.
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Shroud });
+            p->setParamValue (SH_TYPE, 1); p->setParamValue (SH_CUTOFF, 15000); // nearly removes the 330 Hz tone
+            p->setParamValue (GL_AFTERLIFE, 1);
+            const auto r = render (*p, 2.0, 512, {}, sine (330.0f));
+            const float playing = r.rms (48000, 72000);
+            check (playing > 0.15f, "Afterlife: dry passes untouched while the input plays (" + juce::String (20.0f * std::log10 (playing / 0.212f), 1) + " dB)");
+        }
+    }
+
+    std::printf ("\n== Bounce determinism (same render, different host block sizes) ==\n");
+    {
+        auto setup = [] (GhostProcessor& p)
+        {
+            setOnly (p, { MT_Apparition, MT_Poltergeist, MT_Ectoplasm, MT_Phantasm, MT_Pulse, MT_Echo });
+            p.addModRoute (MS_W1, AP_PITCH);
+            p.addModRoute (MS_W3, PH_DEPTH);
+            p.addModRoute (MS_EVP, EO_FEEDBACK);
+            p.setParamValue (AP_SPREAD, 0.4f);
+            p.setParamValue (PU_MODE, 2);
+            p.setParamValue (GL_AFTERLIFE, 1);
+            p.setParamValue (GL_MANIFEST, 0.3f);
+        };
+        Render renders[3];
+        const int blocks[3] = { 512, 97, 1024 };
+        for (int k = 0; k < 3; ++k)
+        {
+            auto p = makeProcessor (48000.0, blocks[k]);
+            setup (*p);
+            renders[k] = render (*p, 8.0, blocks[k]);
+        }
+        const float d1 = maxDiff (renders[0], renders[1]), d2 = maxDiff (renders[0], renders[2]);
+        check (d1 < 1.0e-5f && d2 < 1.0e-5f, "max difference across block sizes: " + juce::String (std::max (d1, d2), 8));
+    }
+
+    std::printf ("\n== Transparency ==\n");
+    {
+        auto p = makeProcessor();
+        setOnly (*p, {});
+        const auto r = render (*p, 2.0, 512);
+        Render dry; // the input, delayed by the reported latency
+        const int lat = p->getLatencySamples();
+        for (int64_t i = 0; i < (int64_t) r.l.size(); ++i)
+        {
+            dry.l.push_back (i >= lat ? signal (i - lat, 0, 48000.0) : 0.0f);
+            dry.r.push_back (i >= lat ? signal (i - lat, 1, 48000.0) : 0.0f);
+        }
+        check (maxDiff (r, dry) < 1.0e-4f, "empty chain passes audio unchanged (max diff " + juce::String (maxDiff (r, dry), 7) + ")");
+
+        setOnly (*p, { MT_Echo });
+        p->setParamValue (slotBypassPid (0), 1.0f);
+        const auto rb = render (*p, 2.0, 512);
+        check (maxDiff (rb, dry) < 1.0e-4f, "bypassed slot passes audio unchanged");
+    }
+
+    std::printf ("\n== State round trip ==\n");
+    {
+        auto a = makeProcessor();
+        a->loadFactoryPreset (14);
+        a->setParamValue (EC_SMEAR, 0.77f);
+        a->setParamValue (GL_OUIJA_ON, 1);
+        a->captureCorner (1);
+        a->summonCorners();
+        a->clearCorner (2);
+        juce::MemoryBlock mb;
+        a->getStateInformation (mb);
+        auto b = makeProcessor();
+        b->setStateInformation (mb.getData(), (int) mb.getSize());
+        bool same = true;
+        for (int i = 0; i < NUM_PARAMS; ++i) same &= std::abs (a->paramValue (i) - b->paramValue (i)) < 1.0e-5f;
+        check (same, "all parameter values restored");
+        check (b->cornerValid (0) && ! b->cornerValid (2), "Ouija corners restored");
+        check (std::abs (b->engine.corners.values[1][EC_SMEAR].load() - a->engine.corners.values[1][EC_SMEAR].load()) < 1.0e-6f, "corner values restored");
+        check (b->getPresetName() == a->getPresetName(), "preset name restored: " + b->getPresetName());
+    }
+
+    std::printf ("\n== Factory presets (4 s each, then 14 s of silence) ==\n");
+    {
+        int idx = 0;
+        for (auto& preset : factoryPresets())
+        {
+            auto p = makeProcessor();
+            p->loadFactoryPreset (idx++);
+            auto in = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+            float maxGr = 0;
+            const auto r = render (*p, 18.0, 512, [&maxGr] (GhostProcessor& proc, int64_t)
+            { maxGr = std::max (maxGr, proc.engine.feed.gainReduction.load()); }, in);
+            const float grDb = -20.0f * std::log10 (std::max (1.0e-6f, 1.0f - maxGr));
+            const float tail = r.rms (r.l.size() - 48000, r.l.size());
+            const float body = r.rms (0, 48000 * 4);
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, 48000.0)); dry.r.push_back (signal (i, 1, 48000.0)); }
+            const float gainDb = 20.0f * std::log10 (body / dry.rms (0, dry.l.size()));
+            const bool ok = r.finite && r.peak <= 1.0f && body > 1.0e-3f;
+            check (ok, (preset.category + " / " + preset.name).paddedRight (' ', 50) + " peak " + juce::String (r.peak, 2)
+                           + "  level " + juce::String (gainDb, 1) + " dB  limiter " + juce::String (grDb, 1) + " dB  tail " + juce::String (20.0f * std::log10 (std::max (tail, 1.0e-9f)), 1) + " dB  CPU "
+                           + juce::String (r.cpuSeconds / r.seconds * 100.0, 1) + "%");
+        }
+    }
+
+    std::printf ("\n== Special FX (held for 1.5 s each) ==\n");
+    for (int fx : { FX_BANISH, FX_POSSESS, FX_GRAB, FX_SPIRIT, FX_REWIND })
+    {
+        auto p = makeProcessor();
+        p->loadFactoryPreset (0);
+        const auto r = render (*p, 5.0, 512, [fx] (GhostProcessor& proc, int64_t pos)
+        {
+            const bool held = pos >= 48000 * 2 && pos < 48000 * 3.5;
+            if ((proc.paramValue (fx) >= 0.5f) != held) proc.setParamValue (fx, held ? 1.0f : 0.0f);
+        });
+        const float during = r.rms (48000 * 2 + 4800, (size_t) (48000 * 3.4));
+        juce::String note = "rms while held " + juce::String (20.0f * std::log10 (std::max (during, 1.0e-9f)), 1) + " dB";
+        if (fx == FX_BANISH)
+        {
+            const float end = r.rms ((size_t) (48000 * 3.0), (size_t) (48000 * 3.45));
+            note << ", after the swell " << juce::String (20.0f * std::log10 (std::max (end, 1.0e-9f)), 1) << " dB";
+            check (r.finite && end < 1.0e-4f, juce::String (spec (fx).name) + ": " + note);
+        }
+        else
+            check (r.finite && r.peak <= 1.0f && during > 1.0e-4f, juce::String (spec (fx).name) + ": " + note);
+    }
+
+    std::printf ("\n== Mono input / stopped transport / other sample rates ==\n");
+    {
+        auto p = std::make_unique<GhostProcessor>();
+        juce::AudioProcessor::BusesLayout layout;
+        layout.inputBuses.add (juce::AudioChannelSet::mono());
+        layout.outputBuses.add (juce::AudioChannelSet::stereo());
+        check (p->setBusesLayout (layout), "mono in / stereo out accepted");
+        for (double sr : { 44100.0, 96000.0 })
+        {
+            auto q = makeProcessor (sr, 256);
+            setOnly (*q, { MT_Ectoplasm, MT_Apparition, MT_Crypt, MT_Echo });
+            const auto r = render (*q, 3.0, 256, {}, {}, false);
+            check (r.finite && r.peak <= 1.0f && r.rms (0, r.l.size()) > 1.0e-4f,
+                   juce::String (sr / 1000.0, 1) + " kHz with the transport stopped");
+        }
+    }
+
+    std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
+    return failures == 0 ? 0 : 1;
+}

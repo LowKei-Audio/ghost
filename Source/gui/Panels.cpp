@@ -1,0 +1,910 @@
+#include "Panels.h"
+
+namespace ghost
+{
+// =============================================================================
+// HauntPanel
+// =============================================================================
+HauntPanel::HauntPanel (GhostProcessor& p) : proc (p)
+{
+    for (int s : { MS_W1, MS_W2, MS_W3, MS_W4, MS_EVP, MS_EVPInv, MS_Spectral, MS_Silence, MS_Transient, MS_Manifest })
+        addAndMakeVisible (chips.add (new ModChip (p, s)));
+    for (int w = 0; w < kNumWanderers; ++w)
+    {
+        auto* b = wanderTabs.add (new juce::TextButton ("W" + juce::String (w + 1)));
+        b->setRadioGroupId (0x5A17);
+        b->setClickingTogglesState (true);
+        b->getProperties().set ("accent", (juce::int64) theme::sourceColour (MS_W1 + w).getARGB());
+        b->onClick = [this, w] { showWanderer (w); };
+        addAndMakeVisible (b);
+    }
+    const std::pair<int, const char*> src[] = { { HA_EVP_ATTACK, "Attack" }, { HA_EVP_RELEASE, "Release" },
+                                                { HA_SPEC_LOW, "Low" }, { HA_SPEC_HIGH, "High" },
+                                                { HA_PRES_THRESH, "Threshold" }, { HA_PRES_RELEASE, "Hold" } };
+    for (auto& [pid, name] : src)
+        addAndMakeVisible (sourceKnobs.add (new ParamKnob (p, pid, name)));
+    wanderTabs[0]->setToggleState (true, juce::dontSendNotification);
+    showWanderer (0);
+}
+
+void HauntPanel::showWanderer (int w)
+{
+    selected = w;
+    wanderKnobs.clear();
+    const char* names[] = { "Speed", "Min", "Max", "Nerve" };
+    for (int f = 0; f < 4; ++f)
+        addAndMakeVisible (wanderKnobs.add (new ParamKnob (proc, wandererPid (w, f), names[f])));
+    history.fill (0.0f);
+    resized();
+    repaint();
+}
+
+void HauntPanel::resized()
+{
+    auto r = getLocalBounds().reduced (10, 6);
+    r.removeFromTop (18);
+    for (int row = 0; row < 2; ++row)
+    {
+        auto line = r.removeFromTop (28);
+        for (int i = 0; i < 5; ++i)
+            chips[row * 5 + i]->setBounds (line.removeFromLeft (line.getWidth() / (5 - i)).reduced (3, 1));
+        r.removeFromTop (4);
+    }
+    r.removeFromTop (8);
+    auto wander = r.removeFromTop (124);
+    auto tabs = wander.removeFromTop (24);
+    tabs.removeFromLeft (90);
+    for (auto* b : wanderTabs) b->setBounds (tabs.removeFromLeft (44).reduced (2, 0));
+    wander.removeFromLeft (156); // scope
+    const int ww = wander.getWidth() / 4;
+    for (auto* k : wanderKnobs) k->setBounds (wander.removeFromLeft (ww));
+    r.removeFromTop (16);
+    auto bottom = r.removeFromTop (92);
+    const int kw = bottom.getWidth() / std::max (1, sourceKnobs.size());
+    for (auto* k : sourceKnobs) k->setBounds (bottom.removeFromLeft (kw));
+}
+
+void HauntPanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().reduced (10, 6);
+    theme::drawLabel (g, "Sources: drag one onto any knob", r.removeFromTop (16));
+    r.removeFromTop (72);
+    auto w = r.removeFromTop (124);
+    theme::drawLabel (g, "Wanderers", w.removeFromTop (24));
+    // Scope of the selected Wanderer's recent motion.
+    auto scope = w.removeFromLeft (150).reduced (2, 6).toFloat();
+    g.setColour (theme::panelHi);
+    g.fillRoundedRectangle (scope, 5.0f);
+    juce::Path path;
+    for (int i = 0; i < (int) history.size(); ++i)
+    {
+        const float v = history[(size_t) ((historyPos + i) % (int) history.size())];
+        const juce::Point<float> pt (scope.getX() + scope.getWidth() * (float) i / (float) (history.size() - 1),
+                                     scope.getBottom() - 4.0f - v * (scope.getHeight() - 8.0f));
+        if (i == 0) path.startNewSubPath (pt); else path.lineTo (pt);
+    }
+    g.setColour (theme::sourceColour (MS_W1 + selected));
+    g.strokePath (path, juce::PathStrokeType (1.5f));
+    r.removeFromTop (2);
+    auto labels = r.removeFromTop (14);
+    const int third = labels.getWidth() / 3;
+    theme::drawLabel (g, "EVP follower", labels.removeFromLeft (third), juce::Justification::centred);
+    theme::drawLabel (g, "Spectral trigger", labels.removeFromLeft (third), juce::Justification::centred);
+    theme::drawLabel (g, "Silence", labels, juce::Justification::centred);
+}
+
+void HauntPanel::refresh()
+{
+    for (auto* c : chips) c->refresh();
+    for (auto* k : wanderKnobs) k->refresh();
+    for (auto* k : sourceKnobs) k->refresh();
+    history[(size_t) historyPos] = proc.engine.feed.wander[(size_t) selected].load();
+    historyPos = (historyPos + 1) % (int) history.size();
+    repaint (getLocalBounds().reduced (10, 6).withTrimmedTop (16 + 72 + 24).withHeight (100).withWidth (150));
+}
+
+// =============================================================================
+// MatrixPanel
+// =============================================================================
+MatrixPanel::MatrixPanel (GhostProcessor& p) : proc (p)
+{
+    for (int r = 0; r < kNumRoutes; ++r)
+    {
+        auto& row = rows[(size_t) r];
+        row.source = std::make_unique<juce::ComboBox>();
+        row.source->addItemList (modSourceNames(), 1);
+        addAndMakeVisible (*row.source);
+        row.sourceAtt = std::make_unique<APVTS::ComboBoxAttachment> (p.state, spec (routePid (r, 0)).id, *row.source);
+        row.target = std::make_unique<juce::TextButton>();
+        row.target->onClick = [this, r] { chooseTarget (r); };
+        addAndMakeVisible (*row.target);
+        row.depth = std::make_unique<juce::Slider> (juce::Slider::LinearHorizontal, juce::Slider::NoTextBox);
+        row.depth->setDoubleClickReturnValue (true, 0.0);
+        addAndMakeVisible (*row.depth);
+        row.depthAtt = std::make_unique<APVTS::SliderAttachment> (p.state, spec (routePid (r, 2)).id, *row.depth);
+        row.bipolar = std::make_unique<ParamToggle> (p, routePid (r, 3), "BI");
+        row.bipolar->setTooltip ("Bipolar: the source swings the target both ways around its knob value.");
+        addAndMakeVisible (*row.bipolar);
+        row.clear = std::make_unique<juce::TextButton> ("X");
+        row.clear->setTooltip ("Clear this route");
+        row.clear->onClick = [this, r]
+        {
+            proc.setParamValue (routePid (r, 0), 0); proc.setParamValue (routePid (r, 1), 0);
+            proc.setParamValue (routePid (r, 2), 0); proc.setParamValue (routePid (r, 3), 0);
+        };
+        addAndMakeVisible (*row.clear);
+    }
+}
+
+void MatrixPanel::chooseTarget (int route)
+{
+    // Grouped menu: global, haunt, then one submenu per module.
+    juce::PopupMenu m;
+    const auto& dests = modDestinations();
+    const auto names = choicesFor (M1_DST);
+    m.addItem ("None", [this, route] { proc.setParamValue (routePid (route, 1), 0.0f); });
+    juce::PopupMenu global, haunt;
+    std::array<juce::PopupMenu, MT_Count> perModule;
+    for (size_t i = 1; i < dests.size(); ++i)
+    {
+        const int pid = dests[i];
+        const int m2 = spec (pid).module;
+        auto action = [this, route, i] { proc.setParamValue (routePid (route, 1), (float) i); };
+        if (m2 > 0) perModule[(size_t) m2].addItem (spec (pid).name, action);
+        else if (pid >= W1_RATE && pid <= W4_NERVE) haunt.addItem (spec (pid).name, action);
+        else global.addItem (spec (pid).name, action);
+    }
+    m.addSubMenu ("Global", global);
+    m.addSubMenu ("Wanderers", haunt);
+    m.addSeparator();
+    m.addSectionHeader ("Spirit");
+    for (int t = 1; t < MT_Count; ++t)
+    {
+        if (t == MT_Shroud) m.addSectionHeader ("Body");
+        m.addSubMenu (moduleInfo (t).name, perModule[(size_t) t]);
+    }
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (rows[(size_t) route].target.get()));
+}
+
+void MatrixPanel::resized()
+{
+    auto r = getLocalBounds().reduced (10, 6);
+    r.removeFromTop (22);
+    for (auto& row : rows)
+    {
+        auto line = r.removeFromTop (38).reduced (0, 5);
+        line.removeFromLeft (18);
+        row.source->setBounds (line.removeFromLeft (96));
+        line.removeFromLeft (6);
+        row.target->setBounds (line.removeFromLeft (124));
+        line.removeFromLeft (8);
+        row.clear->setBounds (line.removeFromRight (24));
+        line.removeFromRight (4);
+        row.bipolar->setBounds (line.removeFromRight (30));
+        line.removeFromRight (6);
+        row.depth->setBounds (line);
+    }
+}
+
+void MatrixPanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().reduced (10, 6);
+    auto head = r.removeFromTop (22);
+    head.removeFromLeft (18);
+    theme::drawLabel (g, "Source", head.removeFromLeft (102));
+    theme::drawLabel (g, "Target", head.removeFromLeft (132));
+    theme::drawLabel (g, "Depth", head);
+    for (int i = 0; i < kNumRoutes; ++i)
+    {
+        auto line = r.removeFromTop (38);
+        const int src = (int) proc.paramValue (routePid (i, 0));
+        g.setColour (src > 0 ? theme::sourceColour (src) : theme::textDim);
+        g.setFont (theme::font (12.0f, true));
+        g.drawText (juce::String (i + 1), line.removeFromLeft (16), juce::Justification::centred);
+    }
+}
+
+void MatrixPanel::refresh()
+{
+    const auto names = choicesFor (M1_DST);
+    for (int r = 0; r < kNumRoutes; ++r)
+    {
+        auto& row = rows[(size_t) r];
+        const int idx = (int) proc.paramValue (routePid (r, 1));
+        if (idx != row.shownTarget)
+        {
+            row.shownTarget = idx;
+            row.target->setButtonText (idx > 0 ? names[idx] : juce::String ("Choose target"));
+            repaint();
+        }
+    }
+}
+
+// =============================================================================
+// ModulePanel
+// =============================================================================
+ModulePanel::ModulePanel (GhostProcessor& p) : proc (p) {}
+
+void ModulePanel::rebuild()
+{
+    controls.clear();
+    knobs.clear();
+    pickers.clear();
+    bypass.reset();
+    shownSlot = proc.ui.selectedSlot;
+    shownType = (int) proc.paramValue (slotTypePid (shownSlot));
+
+    if (shownType <= MT_None)
+    {
+        // One-click module chooser for an empty slot.
+        for (int t = 1; t < MT_Count; ++t)
+        {
+            auto* b = pickers.add (new juce::TextButton (moduleInfo (t).name));
+            b->setTooltip (moduleInfo (t).tagline);
+            b->getProperties().set ("accent", (juce::int64) theme::familyColour (t).getARGB());
+            b->onClick = [this, t]
+            {
+                // A module lives in one slot: move it here if it is used elsewhere.
+                for (int s = 0; s < kNumSlots; ++s)
+                    if (s != shownSlot && (int) proc.paramValue (slotTypePid (s)) == t) proc.setParamValue (slotTypePid (s), 0.0f);
+                proc.setParamValue (slotTypePid (shownSlot), (float) t);
+                if (onModuleChosen) onModuleChosen();
+            };
+            addAndMakeVisible (b);
+        }
+    }
+    else
+    {
+        bypass = std::make_unique<ParamToggle> (proc, slotBypassPid (shownSlot), "BYPASS");
+        bypass->getProperties().set ("accent", (juce::int64) theme::danger.getARGB());
+        addAndMakeVisible (*bypass);
+        for (int pid : paramsForModule (shownType))
+        {
+            const auto& sp = spec (pid);
+            if (juce::String (sp.id).endsWith ("_feed"))
+            {
+                auto* c = new ParamCombo (proc, pid, "Feed");
+                c->box.setTooltip ("Full: the whole signal. Transients: only the hits. Sustain: everything except the hits.");
+                c->setComponentID ("feed");
+                addAndMakeVisible (controls.add (c));
+            }
+            else if (sp.kind == Kind::Choice)
+                addAndMakeVisible (controls.add (new ParamCombo (proc, pid)));
+            else if (sp.kind == Kind::Bool)
+            {
+                auto* t = new ParamToggle (proc, pid);
+                t->setComponentID ("toggle");
+                addAndMakeVisible (controls.add (t));
+            }
+            else
+            {
+                auto* k = new ParamKnob (proc, pid);
+                k->setComponentID ("knob");
+                knobs.add (k);
+                addAndMakeVisible (controls.add (k));
+            }
+        }
+    }
+    resized();
+    repaint();
+}
+
+void ModulePanel::resized()
+{
+    auto r = getLocalBounds().reduced (12, 8);
+    auto head = r.removeFromTop (30);
+    if (shownType <= MT_None)
+    {
+        r.removeFromTop (6);
+        auto spiritRow = r.removeFromTop (34), bodyRow = r.removeFromTop (40).withTrimmedTop (6);
+        int i = 0;
+        for (auto* b : pickers)
+        {
+            const bool isSpirit = moduleInfo (i + 1).spirit;
+            auto& row = isSpirit ? spiritRow : bodyRow;
+            const int count = isSpirit ? 5 : 8;
+            b->setBounds (row.removeFromLeft (std::min (130, (r.getWidth()) / count)).reduced (3, 0));
+            ++i;
+        }
+        return;
+    }
+    if (bypass) bypass->setBounds (head.removeFromRight (78).reduced (0, 2));
+
+    // Left column(s): Feed, choices and toggles. Right: knobs (one or two rows).
+    juce::Array<juce::Component*> side;
+    for (auto* c : controls)
+        if (c->getComponentID() == "feed") side.add (c);
+    for (auto* c : controls)
+        if (c->getComponentID() != "feed" && c->getComponentID() != "knob") side.add (c);
+    const int columns = side.size() > 3 ? 2 : (side.isEmpty() ? 0 : 1);
+    auto left = r.removeFromLeft (columns * 128);
+    r.removeFromLeft (columns > 0 ? 8 : 0);
+    for (int i = 0; i < side.size(); ++i)
+    {
+        const int col = columns == 2 ? i % 2 : 0, row = columns == 2 ? i / 2 : i;
+        auto* c = side[i];
+        const int h = c->getComponentID() == "toggle" ? 28 : 42;
+        c->setBounds (left.getX() + col * 128, left.getY() + row * 45 + (h == 28 ? 14 : 0), 122, h);
+    }
+    const int n = knobs.size();
+    if (n == 0) return;
+    int perRow = n, rowsN = 1;
+    if ((float) r.getWidth() / (float) n < 66.0f) { rowsN = 2; perRow = (n + 1) / 2; }
+    const int kw = std::min (84, r.getWidth() / perRow), kh = r.getHeight() / rowsN;
+    for (int i = 0; i < n; ++i)
+        knobs[i]->setBounds (r.getX() + (i % perRow) * kw, r.getY() + (i / perRow) * kh, kw, kh);
+}
+
+void ModulePanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().reduced (12, 8);
+    auto head = r.removeFromTop (30);
+    const int t = shownType;
+    g.setColour (t > 0 ? theme::familyColour (t) : theme::text);
+    g.setFont (theme::font (17.0f, true));
+    const juce::String title = t > 0 ? juce::String (moduleInfo (t).name) : "Slot " + juce::String (shownSlot + 1) + " is empty";
+    g.drawText (title, head.removeFromLeft (150), juce::Justification::centredLeft);
+    g.setColour (theme::textDim);
+    g.setFont (theme::font (12.5f));
+    g.drawText (t > 0 ? juce::String (moduleInfo (t).tagline) : juce::String ("Choose a module. Spirit modules haunt; Body modules are everyday tools."),
+                head.withTrimmedRight (t > 0 ? 90 : 0), juce::Justification::centredLeft, true);
+    if (t <= 0)
+    {
+        r.removeFromTop (6);
+        theme::drawLabel (g, "Spirit", r.removeFromTop (12).withX (r.getRight() - 60), juce::Justification::centredRight, theme::spirit);
+    }
+}
+
+void ModulePanel::refresh()
+{
+    if (proc.ui.selectedSlot != shownSlot || (int) proc.paramValue (slotTypePid (proc.ui.selectedSlot)) != shownType)
+        rebuild();
+    for (auto* k : knobs) k->refresh();
+}
+
+// =============================================================================
+// ChainStrip
+// =============================================================================
+class ChainStrip::Tile final : public juce::Component, public juce::DragAndDropTarget, public juce::SettableTooltipClient
+{
+public:
+    Tile (GhostProcessor& p, ChainStrip& o, int s) : proc (p), owner (o), slot (s)
+    {
+        setTooltip ("Click to edit. Click the name again (or right-click) to change the module. Drag onto another slot to reorder. The dot bypasses.");
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const int type = (int) proc.paramValue (slotTypePid (slot));
+        const bool selected = proc.ui.selectedSlot == slot;
+        const bool bypassed = proc.paramValue (slotBypassPid (slot)) >= 0.5f;
+        auto r = getLocalBounds().toFloat().reduced (2.0f);
+        const auto fam = theme::familyColour (type);
+        g.setColour (selected ? theme::panelHi.brighter (0.06f) : theme::panelHi);
+        g.fillRoundedRectangle (r, 8.0f);
+        if (type > 0 && ! bypassed && level > 0.02f)
+        {
+            g.setColour (fam.withAlpha (0.08f + 0.25f * level));
+            g.fillRoundedRectangle (r.withTop (r.getBottom() - r.getHeight() * level), 8.0f);
+        }
+        g.setColour (dropHover ? theme::ecto : (selected ? fam : theme::line));
+        g.drawRoundedRectangle (r, 8.0f, selected || dropHover ? 1.6f : 1.0f);
+
+        auto inner = r.reduced (8.0f, 6.0f);
+        auto top = inner.removeFromTop (14.0f);
+        g.setColour (theme::textDim);
+        g.setFont (theme::font (11.0f, true));
+        g.drawText (juce::String (slot + 1), top, juce::Justification::centredLeft);
+        if (type > 0)
+        {
+            power = top.removeFromRight (14.0f);
+            g.setColour (bypassed ? theme::danger : theme::ecto);
+            if (bypassed) g.drawEllipse (power.reduced (2.0f), 1.5f);
+            else g.fillEllipse (power.reduced (3.0f));
+        }
+        g.setColour (type > 0 ? (bypassed ? theme::textDim : fam) : theme::textDim);
+        g.setFont (theme::font (type > 0 ? 13.5f : 12.0f, type > 0));
+        g.drawText (type > 0 ? juce::String (moduleInfo (type).name) : juce::String ("+ Add"), inner.removeFromTop (30.0f),
+                    juce::Justification::centred);
+        if (type > 0)
+        {
+            g.setFont (theme::font (10.5f));
+            g.setColour (theme::textDim);
+            g.drawText (bypassed ? "BYPASSED" : (moduleInfo (type).spirit ? "SPIRIT" : "BODY"), inner, juce::Justification::centredTop);
+        }
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        const int type = (int) proc.paramValue (slotTypePid (slot));
+        if (type > 0 && power.expanded (4.0f).contains (e.position) && ! e.mods.isPopupMenu())
+        {
+            proc.setParamValue (slotBypassPid (slot), proc.paramValue (slotBypassPid (slot)) >= 0.5f ? 0.0f : 1.0f);
+            return;
+        }
+        const bool wasSelected = proc.ui.selectedSlot == slot;
+        proc.ui.selectedSlot = slot;
+        owner.repaint();
+        for (auto* t : owner.tiles) t->repaint();
+        if (owner.onSelectionChanged) owner.onSelectionChanged();
+        if (e.mods.isPopupMenu() || (wasSelected && type > 0)) showMenu();
+    }
+
+    void mouseDrag (const juce::MouseEvent& e) override
+    {
+        if (e.getDistanceFromDragStart() < 6) return;
+        if (auto* c = juce::DragAndDropContainer::findParentDragContainerFor (this))
+            if (! c->isDragAndDropActive())
+            {
+                juce::Image img (juce::Image::ARGB, getWidth(), getHeight(), true);
+                { juce::Graphics g (img); paint (g); }
+                c->startDragging ("ghostslot:" + juce::String (slot), this, juce::ScaledImage (img));
+            }
+    }
+
+    bool isInterestedInDragSource (const SourceDetails& d) override { return d.description.toString().startsWith ("ghostslot:"); }
+    void itemDragEnter (const SourceDetails&) override { dropHover = true; repaint(); }
+    void itemDragExit (const SourceDetails&) override  { dropHover = false; repaint(); }
+    void itemDropped (const SourceDetails& d) override
+    {
+        dropHover = false;
+        const int from = d.description.toString().fromFirstOccurrenceOf (":", false, false).getIntValue();
+        proc.swapSlots (from, slot);
+        if (proc.ui.selectedSlot == from) proc.ui.selectedSlot = slot;
+        if (owner.onSelectionChanged) owner.onSelectionChanged();
+        owner.repaint();
+    }
+
+    void showMenu()
+    {
+        juce::PopupMenu m;
+        const int current = (int) proc.paramValue (slotTypePid (slot));
+        m.addItem ("Empty", current != 0, false, [this] { proc.setParamValue (slotTypePid (slot), 0.0f); });
+        m.addSectionHeader ("Spirit");
+        for (int t = 1; t < MT_Count; ++t)
+        {
+            if (t == MT_Shroud) m.addSectionHeader ("Body");
+            int usedIn = -1;
+            for (int s = 0; s < kNumSlots; ++s)
+                if (s != slot && (int) proc.paramValue (slotTypePid (s)) == t) usedIn = s;
+            const juce::String label = juce::String (moduleInfo (t).name) + (usedIn >= 0 ? "  (move from slot " + juce::String (usedIn + 1) + ")" : juce::String());
+            m.addItem (label, true, t == current, [this, t, usedIn]
+            {
+                if (usedIn >= 0) proc.swapSlots (usedIn, slot);
+                else proc.setParamValue (slotTypePid (slot), (float) t);
+                if (owner.onSelectionChanged) owner.onSelectionChanged();
+            });
+        }
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+    }
+
+    void refresh()
+    {
+        const float l = proc.engine.feed.slotLevel[(size_t) slot].load();
+        const int type = (int) proc.paramValue (slotTypePid (slot));
+        const bool byp = proc.paramValue (slotBypassPid (slot)) >= 0.5f;
+        if (std::abs (l - level) > 0.02f || type != shownType || byp != shownBypass)
+        {
+            level = l; shownType = type; shownBypass = byp;
+            repaint();
+        }
+    }
+
+private:
+    GhostProcessor& proc;
+    ChainStrip& owner;
+    const int slot;
+    juce::Rectangle<float> power;
+    float level = 0;
+    int shownType = -1;
+    bool shownBypass = false, dropHover = false;
+};
+
+ChainStrip::ChainStrip (GhostProcessor& p) : proc (p)
+{
+    for (int s = 0; s < kNumSlots; ++s)
+        addAndMakeVisible (tiles.add (new Tile (p, *this, s)));
+}
+
+ChainStrip::~ChainStrip() = default;
+
+void ChainStrip::resized()
+{
+    auto r = getLocalBounds().reduced (10, 6);
+    r.removeFromTop (18);
+    const int gap = 12;
+    const int w = (r.getWidth() - gap * (kNumSlots - 1)) / kNumSlots;
+    for (int s = 0; s < kNumSlots; ++s)
+        tiles[s]->setBounds (r.getX() + s * (w + gap), r.getY(), w, r.getHeight());
+}
+
+void ChainStrip::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().reduced (10, 6);
+    const bool parallel = proc.paramValue (GL_ROUTING) >= 0.5f;
+    theme::drawLabel (g, parallel ? "Chain: parallel (every slot hears the input)" : "Chain: seance (in series, left to right)", r.removeFromTop (16));
+    // Connectors between tiles.
+    g.setColour (theme::textDim.withAlpha (0.7f));
+    for (int s = 0; s + 1 < kNumSlots; ++s)
+    {
+        const auto a = tiles[s]->getBounds(), b = tiles[s + 1]->getBounds();
+        const float x0 = (float) a.getRight(), x1 = (float) b.getX(), y = (float) a.getCentreY();
+        if (parallel)
+        {
+            g.drawLine (x0 + 2, (float) a.getY() + 8, x1 - 2, (float) a.getY() + 8, 1.0f);
+            g.drawLine (x0 + 2, (float) a.getBottom() - 8, x1 - 2, (float) a.getBottom() - 8, 1.0f);
+        }
+        else
+        {
+            juce::Path arrow;
+            arrow.addArrow ({ x0 + 1, y, x1 - 1, y }, 1.2f, 6.0f, 4.0f);
+            g.fillPath (arrow);
+        }
+    }
+}
+
+void ChainStrip::refresh()
+{
+    for (auto* t : tiles) t->refresh();
+    const int routing = (int) proc.paramValue (GL_ROUTING);
+    if (routing != shownRouting) { shownRouting = routing; repaint(); }
+}
+
+// =============================================================================
+// FxPanel
+// =============================================================================
+FxPanel::FxPanel (GhostProcessor& p)
+    : proc (p), manifest (p, GL_MANIFEST, "Manifest", true),
+      rewindLen (p, FX_REWIND_LEN, "Rewind"), spiritRate (p, FX_SPIRIT_RATE, "Spirit Box")
+{
+    manifest.setTooltip ("Manifest: one knob that possesses everything. Feedback climbs, the shadow drops an octave, "
+                         "the stereo field opens to 200% and the spectral tail hangs forever. Drag a mod source onto it for build-ups.");
+    addAndMakeVisible (manifest);
+    struct Def { int pid; const char* title; const char* hint; juce::Colour c; };
+    const Def defs[] = {
+        { FX_BANISH, "Banish", "Sucks the tail out with a reverse swell over one beat, then silence. A drop transition.", theme::danger },
+        { FX_POSSESS, "Possess", "Throws Manifest to 100% while held, then snaps back.", theme::manifest },
+        { FX_GRAB, "Grave Grab", "Freezes the current moment while held, then lets it decay.", theme::mist },
+        { FX_SPIRIT, "Spirit Box", "Radio-scan through the sound in beat-synced steps, with static.", juce::Colour (0xfff5e76b) },
+        { FX_REWIND, "Rewind", "Replays the last beat (or 1/2 or 2) backwards while held.", theme::spirit },
+    };
+    for (auto& d : defs)
+        addAndMakeVisible (pads.add (new HoldPad (p, d.pid, d.title, d.hint, d.c)));
+    addAndMakeVisible (rewindLen);
+    addAndMakeVisible (spiritRate);
+}
+
+void FxPanel::resized()
+{
+    auto r = getLocalBounds().reduced (12, 8);
+    r.removeFromTop (16);
+    manifest.setBounds (r.removeFromLeft (118));
+    r.removeFromLeft (10);
+    // Three pads on top; two pads plus the two option boxes underneath.
+    const int padW = r.getWidth() / 3;
+    auto top = r.removeFromTop (r.getHeight() * 2 / 5), bottom = r.withTrimmedTop (6);
+    for (int i = 0; i < 3; ++i) pads[i]->setBounds (top.removeFromLeft (padW).reduced (3, 0));
+    pads[3]->setBounds (bottom.removeFromLeft (padW).reduced (3, 0));
+    pads[4]->setBounds (bottom.removeFromLeft (padW).reduced (3, 0));
+    auto combos = bottom.reduced (3, 0);
+    rewindLen.setBounds (combos.removeFromTop (combos.getHeight() / 2));
+    spiritRate.setBounds (combos);
+}
+
+void FxPanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().reduced (12, 8);
+    auto head = r.removeFromTop (14);
+    theme::drawLabel (g, "Manifest", head.removeFromLeft (118), juce::Justification::centredLeft, theme::manifest);
+    head.removeFromLeft (10);
+    theme::drawLabel (g, "Special FX (hold; right-click latches)", head);
+}
+
+void FxPanel::refresh()
+{
+    manifest.refresh();
+    for (auto* p : pads) p->refresh();
+}
+
+// =============================================================================
+// OutputPanel
+// =============================================================================
+OutputPanel::OutputPanel (GhostProcessor& p)
+    : proc (p), tilt (p, GL_TILT), mix (p, GL_MIX, "Mix"), output (p, GL_OUTPUT, "Output")
+{
+    mix.setTooltip ("Global dry/wet. With Afterlife on, the wet only comes through in the silence.");
+    addAndMakeVisible (tilt);
+    addAndMakeVisible (mix);
+    addAndMakeVisible (output);
+    addAndMakeVisible (inMeter);
+    addAndMakeVisible (outMeter);
+}
+
+void OutputPanel::resized()
+{
+    auto r = getLocalBounds().reduced (12, 6);
+    r.removeFromTop (18);
+    auto meters = r.removeFromRight (48);
+    r.removeFromBottom (14);
+    inMeter.setBounds (meters.removeFromLeft (14).withTrimmedBottom (16).translated (4, 0));
+    meters.removeFromLeft (12);
+    outMeter.setBounds (meters.removeFromLeft (14).withTrimmedBottom (16).translated (4, 0));
+    for (auto* k : { &tilt, &mix, &output })
+        k->setBounds (r.removeFromLeft (r.getWidth() / (k == &tilt ? 3 : (k == &mix ? 2 : 1))));
+}
+
+void OutputPanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().reduced (12, 6);
+    theme::drawLabel (g, "Output", r.removeFromTop (16));
+    auto meters = r.removeFromRight (48);
+    auto ml = meters.removeFromBottom (14);
+    g.setColour (theme::textDim);
+    g.setFont (theme::font (10.0f, true));
+    g.drawText ("IN", ml.removeFromLeft (22), juce::Justification::centred);
+    g.drawText ("OUT", ml, juce::Justification::centred);
+    auto info = r.removeFromBottom (14);
+    const int lat = proc.engine.feed.latency.load();
+    const double ms = proc.getSampleRate() > 0 ? lat / proc.getSampleRate() * 1000.0 : 0.0;
+    g.setFont (theme::font (11.0f));
+    g.drawText ("Latency " + juce::String (ms, 1) + " ms", info, juce::Justification::centredLeft);
+    if (shownGr > 0.01f)
+    {
+        g.setColour (theme::danger);
+        g.drawText ("Limiting " + juce::String (-20.0f * std::log10 (1.0f - shownGr), 1) + " dB", info, juce::Justification::centredRight);
+    }
+}
+
+void OutputPanel::refresh()
+{
+    for (auto* k : { &tilt, &mix, &output }) k->refresh();
+    auto& f = proc.engine.feed;
+    inMeter.setLevel (f.inLevel.load());
+    outMeter.setLevel (f.outLevel.load());
+    const float gr = f.gainReduction.load();
+    const int lat = f.latency.load();
+    if (std::abs (gr - shownGr) > 0.01f || lat != shownLatency)
+    {
+        shownGr = gr; shownLatency = lat;
+        repaint (getLocalBounds().removeFromBottom (24));
+    }
+}
+
+// =============================================================================
+// TopBar
+// =============================================================================
+TopBar::TopBar (GhostProcessor& p) : proc (p), afterlife (p, GL_AFTERLIFE, "AFTERLIFE")
+{
+    for (auto* b : { &prev, &next, &presetButton, &save, &seance, &parallel, &reseed, &settings })
+        addAndMakeVisible (b);
+    addAndMakeVisible (afterlife);
+    prev.onClick = [this] { step (-1); };
+    next.onClick = [this] { step (1); };
+    presetButton.onClick = [this] { showPresetMenu(); };
+    save.onClick = [this] { savePreset(); };
+    seance.setTooltip ("Seance: modules run in series, left to right.");
+    parallel.setTooltip ("Parallel: every slot hears the same input and their effects are summed. Combine with slot-level mod sources for Cross-Haunt.");
+    seance.onClick = [this] { proc.setParamValue (GL_ROUTING, 0.0f); };
+    parallel.onClick = [this] { proc.setParamValue (GL_ROUTING, 1.0f); };
+    afterlife.setTooltip ("Afterlife: the effects only come through when you stop playing. The ghost lives in the silence.");
+    reseed.setTooltip ("New seed: every random choice (Wanderers, grains, bursts) changes, and renders stay repeatable.");
+    reseed.onClick = [this]
+    {
+        const int seed = (int) proc.paramValue (GL_SEED);
+        proc.setParamValue (GL_SEED, (float) (1 + (int) (rng::hash ((uint32_t) seed, 0x5EEDu) % 9999u)));
+    };
+    settings.onClick = [this] { showSettings(); };
+}
+
+void TopBar::resized()
+{
+    auto r = getLocalBounds().reduced (12, 12);
+    r.removeFromLeft (196);
+    prev.setBounds (r.removeFromLeft (30));
+    r.removeFromLeft (4);
+    presetButton.setBounds (r.removeFromLeft (250));
+    r.removeFromLeft (4);
+    next.setBounds (r.removeFromLeft (30));
+    r.removeFromLeft (6);
+    save.setBounds (r.removeFromLeft (58));
+    settings.setBounds (r.removeFromRight (92));
+    r.removeFromRight (8);
+    reseed.setBounds (r.removeFromRight (74));
+    r.removeFromRight (80); // seed readout
+    afterlife.setBounds (r.removeFromRight (100));
+    r.removeFromRight (8);
+    parallel.setBounds (r.removeFromRight (86));
+    seance.setBounds (r.removeFromRight (76));
+}
+
+void TopBar::paint (juce::Graphics& g)
+{
+    g.fillAll (theme::bg);
+    g.setColour (theme::line);
+    g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
+    // Wordmark with a soft ectoplasm glow.
+    auto mark = getLocalBounds().reduced (14, 8).removeFromLeft (190);
+    g.setFont (theme::font (26.0f, true));
+    for (int i = 3; i >= 1; --i)
+    {
+        g.setColour (theme::ecto.withAlpha (0.07f));
+        g.drawText ("GHOST", mark.translated (0, 0).expanded (i, 0), juce::Justification::centredLeft);
+    }
+    g.setColour (theme::text);
+    g.drawText ("GHOST", mark, juce::Justification::centredLeft);
+    g.setColour (theme::textDim);
+    g.setFont (theme::font (11.0f, true));
+    g.drawText ("LOWKEI AUDIO", mark.withTrimmedLeft (96), juce::Justification::centredLeft);
+    // Seed readout.
+    auto seedArea = reseed.getBounds().translated (-80, 0).withWidth (76);
+    theme::drawLabel (g, "Seed " + juce::String ((int) proc.paramValue (GL_SEED)), seedArea, juce::Justification::centredRight, theme::text);
+}
+
+void TopBar::refresh()
+{
+    const auto name = proc.getPresetName();
+    if (name != shownPreset) { shownPreset = name; presetButton.setButtonText (name); }
+    const int seed = (int) proc.paramValue (GL_SEED);
+    if (seed != shownSeed) { shownSeed = seed; repaint(); }
+    const int routing = (int) proc.paramValue (GL_ROUTING);
+    if (routing != shownRouting)
+    {
+        shownRouting = routing;
+        seance.setToggleState (routing == 0, juce::dontSendNotification);
+        parallel.setToggleState (routing == 1, juce::dontSendNotification);
+    }
+}
+
+void TopBar::step (int delta)
+{
+    const int n = (int) factoryPresets().size();
+    proc.loadFactoryPreset (((proc.getCurrentProgram() + delta) % n + n) % n);
+}
+
+void TopBar::showPresetMenu()
+{
+    juce::PopupMenu m;
+    const auto& list = factoryPresets();
+    for (auto& cat : presetCategories())
+    {
+        juce::PopupMenu sub;
+        for (int i = 0; i < (int) list.size(); ++i)
+            if (list[(size_t) i].category == cat)
+                sub.addItem (list[(size_t) i].name, true, proc.getPresetName() == list[(size_t) i].name,
+                             [this, i] { proc.loadFactoryPreset (i); });
+        m.addSubMenu (cat, sub);
+    }
+    m.addSeparator();
+    juce::PopupMenu user;
+    for (auto& f : proc.userPresets())
+        user.addItem (f.getFileNameWithoutExtension(), [this, f] { proc.loadUserPreset (f); });
+    if (proc.userPresets().isEmpty()) user.addItem ("No user presets yet", false, false, nullptr);
+    m.addSubMenu ("User", user);
+    m.addItem ("Open user preset folder", [] { userPresetFolder().createDirectory(); userPresetFolder().startAsProcess(); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton));
+}
+
+void TopBar::savePreset()
+{
+    auto* w = new juce::AlertWindow ("Save preset", "Name your preset. It will appear under User.", juce::MessageBoxIconType::NoIcon, this);
+    w->addTextEditor ("name", proc.getPresetName());
+    w->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    w->enterModalState (true, juce::ModalCallbackFunction::create ([this, w] (int result)
+    {
+        if (result == 1)
+        {
+            const auto name = w->getTextEditorContents ("name").trim();
+            if (! proc.saveUserPreset (name))
+                juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Preset not saved",
+                                                        "Ghost could not write to " + userPresetFolder().getFullPathName());
+        }
+    }), true);
+}
+
+void TopBar::showSettings()
+{
+    juce::PopupMenu m;
+    m.addItem ("Reduced motion", true, proc.ui.reducedMotion, [this]
+    {
+        proc.ui.reducedMotion = ! proc.ui.reducedMotion;
+        if (onSettingsChanged) onSettingsChanged();
+    });
+   #if JUCE_WINDOWS
+    m.addItem ("GPU rendering (Direct2D)", true, proc.ui.gpuRenderer, [this]
+    {
+        proc.ui.gpuRenderer = ! proc.ui.gpuRenderer;
+        if (onSettingsChanged) onSettingsChanged();
+    });
+   #endif
+    juce::PopupMenu size;
+    for (float s : { 0.75f, 1.0f, 1.25f, 1.5f })
+        size.addItem (juce::String ((int) (s * 100)) + "%", true, std::abs (proc.ui.scale - s) < 0.01f, [this, s]
+        {
+            proc.ui.scale = s;
+            proc.ui.scaleChosen = true;
+            if (onSettingsChanged) onSettingsChanged();
+        });
+    m.addSubMenu ("Window size", size);
+    m.addSeparator();
+    m.addItem ("Ghost " + juce::String (JucePlugin_VersionString) + " by LowKei Audio", false, false, nullptr);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&settings));
+}
+
+// =============================================================================
+// StandaloneBar
+// =============================================================================
+StandaloneBar::StandaloneBar (GhostProcessor& p) : proc (p)
+{
+    for (auto* b : { &load, &play, &loop, &tap }) addAndMakeVisible (b);
+    loop.setClickingTogglesState (true);
+    loop.setToggleState (proc.filePlayer().isLooping(), juce::dontSendNotification);
+    bpm.setSliderStyle (juce::Slider::LinearHorizontal);
+    bpm.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 22);
+    addAndMakeVisible (bpm);
+    bpmAtt = std::make_unique<APVTS::SliderAttachment> (p.state, spec (GL_BPM).id, bpm);
+    bpm.setNumDecimalPlacesToDisplay (1);
+    load.setTooltip ("Load a loop or track (WAV, AIFF, FLAC, OGG, MP3) to hear Ghost without a DAW.");
+    tap.setTooltip ("Tap the tempo. Used by synced effects when no host tempo is available.");
+    load.onClick = [this]
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Load audio", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this] (const juce::FileChooser& fc)
+        {
+            const auto f = fc.getResult();
+            if (f.existsAsFile())
+            {
+                if (proc.filePlayer().load (f)) proc.filePlayer().setPlaying (true);
+                else juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Could not open file", f.getFileName());
+            }
+        });
+    };
+    play.onClick = [this] { proc.filePlayer().setPlaying (! proc.filePlayer().isPlaying()); };
+    loop.onClick = [this] { proc.filePlayer().setLooping (loop.getToggleState()); };
+    tap.onClick = [this] { proc.setTapTempo(); };
+}
+
+void StandaloneBar::resized()
+{
+    auto r = getLocalBounds().reduced (12, 8);
+    load.setBounds (r.removeFromLeft (100));
+    r.removeFromLeft (6);
+    play.setBounds (r.removeFromLeft (70));
+    r.removeFromLeft (6);
+    loop.setBounds (r.removeFromLeft (60));
+    tap.setBounds (r.removeFromRight (56));
+    r.removeFromRight (6);
+    bpm.setBounds (r.removeFromRight (230));
+}
+
+void StandaloneBar::paint (juce::Graphics& g)
+{
+    g.fillAll (theme::bg);
+    g.setColour (theme::line);
+    g.drawHorizontalLine (0, 0.0f, (float) getWidth());
+    auto r = getLocalBounds().reduced (12, 8);
+    r.removeFromLeft (100 + 6 + 70 + 6 + 60 + 12);
+    r.removeFromRight (56 + 6 + 230 + 12 + 40); // tap, bpm slider and its label
+    auto& fp = proc.filePlayer();
+    g.setColour (theme::panelHi);
+    g.fillRoundedRectangle (r.toFloat(), 5.0f);
+    if (fp.hasFile())
+    {
+        g.setColour (theme::ecto.withAlpha (0.18f));
+        g.fillRoundedRectangle (r.toFloat().withWidth ((float) r.getWidth() * (float) fp.progress()), 5.0f);
+    }
+    g.setColour (fp.hasFile() ? theme::text : theme::textDim);
+    g.setFont (theme::font (12.0f));
+    g.drawText (fp.hasFile() ? fp.fileName() : juce::String ("No audio loaded. Live input is processed too."), r.reduced (10, 0), juce::Justification::centredLeft, true);
+    theme::drawLabel (g, "BPM", bpm.getBounds().translated (-40, 0).withWidth (36), juce::Justification::centredRight);
+}
+
+void StandaloneBar::refresh()
+{
+    auto& fp = proc.filePlayer();
+    play.setButtonText (fp.isPlaying() ? "STOP" : "PLAY");
+    const double pr = fp.progress();
+    if (std::abs (pr - shownProgress) > 0.002) { shownProgress = pr; repaint(); }
+}
+} // namespace ghost

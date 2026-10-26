@@ -1,0 +1,50 @@
+<#
+  Builds Ghost on Windows (VST3 + standalone) and runs the test tools.
+
+  Requirements (one-time):
+    * Visual Studio 2022 or Build Tools 2022 with "Desktop development with C++"
+    * CMake 3.22+ (included with Visual Studio) and Git
+
+  Usage (from the repo folder, in PowerShell):
+    .\build-windows.ps1            # build + tests
+    .\build-windows.ps1 -Install   # also copy Ghost.vst3 into C:\Program Files\Common Files\VST3
+                                   # (run PowerShell as Administrator for -Install)
+    .\build-windows.ps1 -SkipTests
+#>
+param(
+    [switch]$Install,
+    [switch]$SkipTests
+)
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+Write-Host "Configuring..." -ForegroundColor Cyan
+cmake -B build -G "Visual Studio 17 2022" -A x64 -DGHOST_BUILD_TESTS=ON
+if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
+
+Write-Host "Building (first build downloads JUCE and takes several minutes)..." -ForegroundColor Cyan
+cmake --build build --config Release --parallel --target Ghost_VST3 Ghost_Standalone GhostTests GhostHostCheck
+if ($LASTEXITCODE -ne 0) { throw "Build failed" }
+
+$vst3 = "build\Ghost_artefacts\Release\VST3\Ghost.vst3"
+$exe  = "build\Ghost_artefacts\Release\Standalone\Ghost.exe"
+
+if (-not $SkipTests) {
+    Write-Host "Running DSP and preset tests..." -ForegroundColor Cyan
+    & build\GhostTests_artefacts\Release\GhostTests.exe
+    if ($LASTEXITCODE -ne 0) { throw "GhostTests failed" }
+    Write-Host "Running host check..." -ForegroundColor Cyan
+    & build\GhostHostCheck_artefacts\Release\GhostHostCheck.exe $vst3
+    if ($LASTEXITCODE -ne 0) { throw "GhostHostCheck failed" }
+}
+
+if ($Install) {
+    $dest = "C:\Program Files\Common Files\VST3"
+    Write-Host "Installing to $dest ..." -ForegroundColor Cyan
+    Copy-Item -Recurse -Force $vst3 $dest
+}
+
+Write-Host ""
+Write-Host "Done." -ForegroundColor Green
+Write-Host "  VST3:       $vst3"
+Write-Host "  Standalone: $exe"

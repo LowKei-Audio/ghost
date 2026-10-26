@@ -1,0 +1,228 @@
+#include "Params.h"
+
+namespace ghost
+{
+namespace
+{
+const ParamSpec kSpecs[] = {
+#define GHOST_SPEC(e, id, name, kind, mn, mx, def, centre, unit, module, flags, choices) \
+    { id, name, Kind::kind, (float) (mn), (float) (mx), (float) (def), (float) (centre), unit, module, flags, choices },
+    GHOST_PARAMS(GHOST_SPEC)
+#undef GHOST_SPEC
+};
+static_assert (sizeof (kSpecs) / sizeof (kSpecs[0]) == NUM_PARAMS, "spec table out of sync");
+
+const ModuleInfo kModules[MT_Count] = {
+    { "Empty",       false, "Choose a module for this slot." },
+    { "Ectoplasm",   true,  "Spectral freeze and smear. Haunts the silence after you stop playing." },
+    { "Apparition",  true,  "Granular pitch shadows that stay in key, with reverse whispers." },
+    { "Phantasm",    true,  "Through-zero flanger and asymmetric phaser that passes through you." },
+    { "Poltergeist", true,  "Shatters transients into clattering lo-fi bursts." },
+    { "Veil",        true,  "Puts the sound in the next room, behind a wall or underwater." },
+    { "Shroud",      false, "Filter with resonance, drive and a one-knob DJ mode." },
+    { "Echo",        false, "Tempo-synced delay: digital, tape or ping-pong." },
+    { "Crypt",       false, "Reverb: room, plate, hall or chamber." },
+    { "Haze",        false, "Chorus, ensemble and vibrato." },
+    { "Wither",      false, "Saturation, tape warmth, wavefolding and bitcrush." },
+    { "Pulse",       false, "Synced tremolo, auto-pan and trance gate." },
+    { "Breath",      false, "Sidechain-style pump locked to the beat. No sidechain needed." },
+    { "Tether",      false, "Stereo width, mid/side balance and mono low end." },
+};
+
+juce::String trimFloat (float v, int decimals)
+{
+    return juce::String (v, decimals);
+}
+} // namespace
+
+const ParamSpec& spec (int pid)          { return kSpecs[pid]; }
+bool isMorphable (int pid)               { return (kSpecs[pid].flags & 1) != 0; }
+bool isModDestination (int pid)          { return (kSpecs[pid].flags & 2) != 0; }
+
+juce::StringArray modSourceNames()
+{
+    return { "None",
+             "Wanderer 1", "Wanderer 2", "Wanderer 3", "Wanderer 4",
+             "EVP", "EVP Inverted", "Spectral Trigger", "Silence", "Transient",
+             "Slot 1 Level", "Slot 2 Level", "Slot 3 Level", "Slot 4 Level",
+             "Slot 5 Level", "Slot 6 Level", "Slot 7 Level", "Slot 8 Level",
+             "Manifest", "Planchette X", "Planchette Y" };
+}
+
+juce::String modSourceShortName (int src)
+{
+    static const char* names[] = { "-", "W1", "W2", "W3", "W4", "EVP", "EVP-", "SPEC", "SILENCE", "HIT",
+                                   "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "MANIFEST", "PX", "PY" };
+    return juce::isPositiveAndBelow (src, (int) MS_Count) ? names[src] : "-";
+}
+
+const std::vector<int>& modDestinations()
+{
+    static const std::vector<int> list = []
+    {
+        std::vector<int> l { -1 }; // index 0 = None
+        for (int i = 0; i < NUM_PARAMS; ++i)
+            if (isModDestination (i))
+                l.push_back (i);
+        return l;
+    }();
+    return list;
+}
+
+int destIndexForParam (int pid)
+{
+    static const std::vector<int> lookup = []
+    {
+        std::vector<int> l ((size_t) NUM_PARAMS, 0);
+        const auto& d = modDestinations();
+        for (size_t i = 1; i < d.size(); ++i)
+            l[(size_t) d[i]] = (int) i;
+        return l;
+    }();
+    return juce::isPositiveAndBelow (pid, (int) NUM_PARAMS) ? lookup[(size_t) pid] : 0;
+}
+
+const ModuleInfo& moduleInfo (int type)
+{
+    return kModules[juce::jlimit (0, (int) MT_Count - 1, type)];
+}
+
+juce::StringArray moduleNames()
+{
+    juce::StringArray s;
+    for (auto& m : kModules)
+        s.add (m.name);
+    return s;
+}
+
+const std::vector<int>& paramsForModule (int type)
+{
+    static const std::vector<std::vector<int>> lists = []
+    {
+        std::vector<std::vector<int>> l ((size_t) MT_Count);
+        for (int i = 0; i < NUM_PARAMS; ++i)
+            if (kSpecs[i].module > 0)
+                l[(size_t) kSpecs[i].module].push_back (i);
+        return l;
+    }();
+    return lists[(size_t) juce::jlimit (0, (int) MT_Count - 1, type)];
+}
+
+juce::StringArray choicesFor (int pid)
+{
+    const juce::String c (kSpecs[pid].choices);
+    if (c == "@SRC")
+        return modSourceNames();
+    if (c == "@MODULES")
+        return moduleNames();
+    if (c == "@DST")
+    {
+        juce::StringArray s;
+        s.add ("None");
+        const auto& d = modDestinations();
+        for (size_t i = 1; i < d.size(); ++i)
+        {
+            const auto& sp = kSpecs[d[i]];
+            const juce::String prefix = sp.module > 0 ? juce::String (moduleInfo (sp.module).name) + " " : juce::String();
+            s.add (prefix + sp.name);
+        }
+        return s;
+    }
+    return juce::StringArray::fromTokens (c, "|", "");
+}
+
+juce::NormalisableRange<float> rangeFor (int pid)
+{
+    const auto& s = kSpecs[pid];
+    switch (s.kind)
+    {
+        case Kind::Choice: return { 0.0f, (float) juce::jmax (1, choicesFor (pid).size() - 1), 1.0f };
+        case Kind::Bool:   return { 0.0f, 1.0f, 1.0f };
+        case Kind::Int:    return { s.min, s.max, 1.0f };
+        case Kind::Float:  break;
+    }
+    juce::NormalisableRange<float> r (s.min, s.max);
+    if (s.centre > s.min && s.centre < s.max)
+        r.setSkewForCentre (s.centre);
+    return r;
+}
+
+juce::String formatValue (int pid, float v, int)
+{
+    const auto& s = kSpecs[pid];
+    if (s.kind == Kind::Choice)
+    {
+        const auto c = choicesFor (pid);
+        return c[juce::jlimit (0, c.size() - 1, (int) std::lround (v))];
+    }
+    if (s.kind == Kind::Bool)
+        return v >= 0.5f ? "On" : "Off";
+    if (s.kind == Kind::Int)
+        return juce::String ((int) std::lround (v));
+
+    const juce::String unit (s.unit);
+    if (pid == TE_MONO && v < 20.0f)
+        return "Off";
+    if (unit == "%")
+        return juce::String ((int) std::lround (v * 100.0f)) + "%";
+    if (unit == "dB")
+        return (v > 0.05f ? "+" : "") + trimFloat (v, 1) + " dB";
+    if (unit == "Hz")
+        return v >= 1000.0f ? trimFloat (v / 1000.0f, 2) + " kHz"
+                            : (v < 10.0f ? trimFloat (v, 2) : juce::String ((int) std::lround (v))) + " Hz";
+    if (unit == "ms")
+        return v >= 1000.0f ? trimFloat (v / 1000.0f, 2) + " s"
+                            : (v < 10.0f ? trimFloat (v, 1) : juce::String ((int) std::lround (v))) + " ms";
+    if (unit == "s")   return trimFloat (v, 2) + " s";
+    if (unit == "st")  return (v > 0.05f ? "+" : "") + trimFloat (v, 1) + " st";
+    if (unit == "x")   return trimFloat (v, 1) + "x";
+    if (unit == "bit") return trimFloat (v, 1) + " bit";
+    if (unit == "bpm") return trimFloat (v, 1) + " BPM";
+    if (unit == "/s")  return trimFloat (v, 1) + " /s";
+    if (unit == "pan")
+    {
+        if (std::abs (v) < 0.01f) return "C";
+        return (v < 0 ? "L " : "R ") + juce::String ((int) std::lround (std::abs (v) * 100.0f));
+    }
+    if (unit == "dj")
+    {
+        if (std::abs (v) < 0.02f) return "Off";
+        return (v < 0 ? "LP " : "HP ") + juce::String ((int) std::lround (std::abs (v) * 100.0f)) + "%";
+    }
+    return trimFloat (v, 2);
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+    for (int i = 0; i < NUM_PARAMS; ++i)
+    {
+        const auto& s = kSpecs[i];
+        const juce::ParameterID pid { s.id, 1 };
+        juce::String name (s.name);
+        if (s.module > 0)
+            name = juce::String (moduleInfo (s.module).name) + " " + name;
+
+        switch (s.kind)
+        {
+            case Kind::Float:
+            {
+                auto attrs = juce::AudioParameterFloatAttributes()
+                                 .withStringFromValueFunction ([i] (float v, int n) { return formatValue (i, v, n); });
+                layout.add (std::make_unique<juce::AudioParameterFloat> (pid, name, rangeFor (i), s.def, attrs));
+                break;
+            }
+            case Kind::Choice:
+                layout.add (std::make_unique<juce::AudioParameterChoice> (pid, name, choicesFor (i), (int) s.def));
+                break;
+            case Kind::Bool:
+                layout.add (std::make_unique<juce::AudioParameterBool> (pid, name, s.def >= 0.5f));
+                break;
+            case Kind::Int:
+                layout.add (std::make_unique<juce::AudioParameterInt> (pid, name, (int) s.min, (int) s.max, (int) s.def));
+                break;
+        }
+    }
+    return layout;
+}
+} // namespace ghost

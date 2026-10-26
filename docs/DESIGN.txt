@@ -1,0 +1,272 @@
+Ghost: Design Specification (v1)
+
+LowKei Audio. VST3 plugin and Windows standalone. Phase 1 (design) approved 2026-10-26; Phase 2
+(build) delivered as v1.0.0.
+
+----------------------------------------------------------------------------------------------------
+
+1. Identity
+
+Ghost is the plugin that lives in the silence. Most effects work while you play. Ghost’s signature
+is that it comes alive when you stop: tails bloom in the gaps, the wisp appears in the empty room,
+and Afterlife lets the effects through only when the input goes quiet.
+
+This positions Ghost apart from its siblings: Hall of Illusions (ghost voices, echoes) and Cascade
+(granular and spectral).
+
+----------------------------------------------------------------------------------------------------
+
+2. Signal flow
+
+    input -> [32-sample grid FIFO] -> modulation sources (from the dry input)
+          -> parameter bank (host value -> Spirit Board morph -> Manifest -> mod matrix)
+          -> 8-slot chain (Seance: series | Parallel: summed differences)
+          -> Room (pan + distance) -> global mix / Afterlife -> tilt
+          -> Grave Grab overlay -> Rewind / Spirit Box / Banish -> output gain -> safety limiter
+
+-   Processing always happens in whole 32-sample chunks aligned to the absolute timeline. This makes
+    renders bit-identical whatever the host’s block size, so an offline bounce matches real-time
+    playback. The cost is 32 samples of reported latency.
+-   All randomness is hashed from (seed, timeline position). Reseed changes every random choice, and
+    renders stay repeatable.
+-   Ectoplasm adds latency equal to its frame size (2048 samples; 512 in Low Latency mode). The dry
+    path, parallel branches and Feed splits are all compensated, and the host is told immediately
+    when the latency changes.
+-   When the host bypasses Ghost, the dry signal is delayed by the same latency. Switching
+    crossfades over 256 samples.
+
+----------------------------------------------------------------------------------------------------
+
+3. Modules
+
+Spirit (haunted)
+
+  -----------------------------------------------------------------------------------------------------
+  Module                            Core                              Key controls
+  --------------------------------- --------------------------------- ---------------------------------
+  Ectoplasm                         STFT spectral body with a         Freeze, Smear, Decay (to
+                                    phase-vocoder frequency per bin.  infinite), Decay Shape, Tilt,
+                                    Max-hold swell,                   Haunt Silence, Quality (Eco / HQ
+                                    frequency-dependent decay,        / Low Latency)
+                                    non-accumulating phase shimmer,   
+                                    sustain auto-gain.                
+
+  Apparition                        Granular pitch from a 4.5 s       Pitch, Grain Size, Density, Pitch
+                                    buffer, up to 64 grains, scale    Spread, Reverse, Scale, Key,
+                                    quantisation. Formant mode: YIN   Delay, Feedback, Width, Formant,
+                                    pitch detection with sub-sample   Quality
+                                    interpolation plus                
+                                    pitch-synchronous grains centred  
+                                    on pitch marks.                   
+
+  Phantasm                          Through-zero flanger and 6-stage  Mode, Sync, Rate, Depth,
+                                    asymmetric phaser; Pass-Through   Feedback, Asymmetry, Stereo,
+                                    (pan + Doppler + air loss sweep). Pass-Through, Pass Speed
+
+  Poltergeist                       Transient detector (fast vs slow  Sensitivity, Bits, Downsample,
+                                    envelope) triggers bursts of      Burst Length, Repeats, Spacing,
+                                    crushed, pitched, panned,         Chaos, Decay
+                                    sometimes reversed echoes that    
+                                    stop dead.                        
+
+  Veil                              Distance and occlusion: Next      Mode, Distance, Occlusion, Wobble
+                                    Room, Behind Wall, Underwater,    
+                                    Old Radio.                        
+  -----------------------------------------------------------------------------------------------------
+
+Body (everyday)
+
+  -----------------------------------------------------------------------------------------------------
+  Module                            Core                              Key controls
+  --------------------------------- --------------------------------- ---------------------------------
+  Shroud                            TPT state-variable filter, 12/24  Type, Slope, Cutoff, Resonance,
+                                    dB, drive, DJ mode (low-pass left DJ Filter, Drive
+                                    of centre, high-pass right)       
+
+  Echo                              Cubic-interpolated delay up to    Mode, Sync (13 note values),
+                                    6.5 s; Digital, Tape (glide, wow, Time, Feedback, Low/High Cut,
+                                    flutter, saturation), Ping-Pong   Wow, Ducking, Width
+
+  Crypt                             8-line FDN with Hadamard mixing,  Type, Size, Decay (T60),
+                                    4-stage input diffusion, damping, Pre-Delay, Damping, Low Cut,
+                                    modulation                        Movement, Width
+
+  Haze                              Chorus (quadrature), Ensemble (3  Mode, Rate, Depth, Delay,
+                                    voices + shimmer), Vibrato        Feedback, Width
+
+  Wither                            Tape, Tube (asymmetric,           Mode, Drive, Tone, Bits,
+                                    DC-blocked), Fold, Crush; 2x/4x   Downsample, Oversampling, Trim
+                                    polyphase oversampling            
+
+  Pulse                             Tremolo, Auto-Pan, 16-step Gate   Mode, Sync, Rate, Depth, Shape,
+                                    with 8 patterns                   Gate Pattern, Smooth, Stereo
+                                                                      Phase
+
+  Breath                            Beat-locked pump curve            Rate, Depth, Duck Speed,
+                                                                      Recovery, Offset
+
+  Tether                            Mid/side width, mid and side      Width, Mid, Side, Mono Below,
+                                    gain, Linkwitz-Riley mono-below,  Balance
+                                    balance                           
+  -----------------------------------------------------------------------------------------------------
+
+Common to every module:
+
+-   Mix. Equal-power for decorrelated effects (Ectoplasm, Apparition, Phantasm, Echo, Crypt, Haze);
+    linear where the wet signal is correlated with the dry.
+-   Feed. Full, Transients or Sustain. A split processes only that part of the signal, and the rest
+    bypasses the module, latency-compensated.
+-   Bypass. Per slot.
+
+A module can sit in only one slot. Choosing it for another slot moves it.
+
+----------------------------------------------------------------------------------------------------
+
+4. Modulation (Haunt)
+
+  ---------------------------------------------------------------------------------------------------
+  Source                                            Behaviour
+  ------------------------------------------------- -------------------------------------------------
+  Wanderer 1-4                                      Smooth value noise (Catmull-Rom). Speed, Min,
+                                                    Max, Nerve (adds a faster layer). Phase
+                                                    integrates speed and is re-anchored to the
+                                                    timeline after a seek.
+
+  EVP / EVP Inverted                                Envelope follower with attack and release.
+
+  Spectral Trigger                                  Band-passed envelope (low and high edges).
+
+  Silence                                           1 when the input stays under the threshold for
+                                                    the hold time.
+
+  Transient                                         Pulse on each detected hit.
+
+  Slot 1-8 Level                                    What each slot adds to the signal (Cross-Haunt).
+
+  Manifest, Planchette X/Y                          The macro and the board position.
+  ---------------------------------------------------------------------------------------------------
+
+-   Routes. 8 routes, each with a source, a target (108 destinations), a depth of -100% to +100%,
+    and a bipolar switch.
+-   Drag and drop. Dragging a source chip onto a knob creates or reuses a route.
+-   Knob display. Each knob shows one coloured band per route and a live position dot.
+
+----------------------------------------------------------------------------------------------------
+
+5. Combos
+
+-   Seance: series routing.
+-   Parallel: every slot hears the input; the slots’ differences are summed.
+-   Cross-Haunt: slot-level sources modulating other slots (for example the reverb level shrinking
+    grain size).
+-   Manifest: fixed targets in v1. User-editable curves are planned for v1.1. At 100%:
+
+  Target                At Manifest 100%
+  --------------------- --------------------------------------
+  Echo feedback         0.92
+  Apparition feedback   0.8
+  Apparition pitch      -12 semitones from its current value
+  Apparition density    40
+  Apparition spread     50%
+  Tether width          200%
+  Ectoplasm decay       infinite
+  Ectoplasm smear       90%
+  Phantasm depth        100%
+  Phantasm feedback     85%
+  Crypt decay           12 s
+  Haze depth            90%
+  Poltergeist chaos     100%
+  Veil wobble           80%
+
+-   Afterlife: the global wet amount is multiplied by the Silence detector.
+-   Spirit Board: bilinear morph across corners A-D of all morphable parameters. Uncaptured corners
+    follow the knobs. Summon creates seeded variations. Spirit Mode drives the planchette from
+    Wanderers 1 and 2.
+
+----------------------------------------------------------------------------------------------------
+
+6. Special FX (momentary, automatable)
+
+  ---------------------------------------------------------------------------------------------------
+  Pad                                               Behaviour
+  ------------------------------------------------- -------------------------------------------------
+  Banish                                            Captures the last beat, plays it backwards with a
+                                                    rising gain, then silence until released.
+
+  Possess                                           Forces Manifest to 100% (30 ms swell, 80 ms
+                                                    release).
+
+  Grave Grab                                        A dedicated Ectoplasm overlay captures the output
+                                                    spectrum (two frames, so the pitch is exact) and
+                                                    sustains it; 1.8 s release. Also triggered by
+                                                    holding the mist in the Room.
+
+  Spirit Box                                        Beat-synced stepped band-pass (320 Hz-3.8 kHz)
+                                                    with static and tuning gaps.
+
+  Rewind                                            Loops the last 1/2, 1 or 2 beats backwards, with
+                                                    seam fades.
+  ---------------------------------------------------------------------------------------------------
+
+Right-click a pad to latch it.
+
+----------------------------------------------------------------------------------------------------
+
+7. Interface
+
+-   Size and scaling.
+    -   Fixed 1180 x 760 layout (plus a 44 px standalone bar), scaled as a whole: 60-200%, fixed
+        aspect ratio.
+    -   The first open fits the screen; your chosen size is remembered.
+    -   One 30 fps frame timer (15 fps with Reduced Motion), paused while the window is hidden.
+    -   Software rendering by default, with an optional Direct2D renderer on Windows.
+-   The Room.
+    -   Fog sprites generated once from fractal noise. Density follows the wet level, colour follows
+        the spectral centroid, size follows 16 spectrum bands.
+    -   A wisp with a trail, drag and fling physics that writes the Room parameters, and a
+        base-position marker when modulated.
+    -   Grain particles, hit cracks and jolt, a Grave Grab frost overlay, a Manifest slice glitch,
+        and a face at full Manifest.
+-   Right panel tabs: Spirit Board, Haunt and Matrix.
+-   Lower panels: the module editor (generated from the parameter table; empty slots show a
+    one-click module picker), Manifest and the FX pads, the chain strip (select, change, drag to
+    reorder, bypass, live level), and the output section (tilt, mix, output, meters, limiter and
+    latency readout).
+-   Top bar: presets (factory categories, user presets, save), Seance and Parallel, Afterlife, seed
+    and reseed, settings.
+-   Standalone bar: load audio, play, loop, BPM, tap. Live input is processed too.
+-   Tooltips on every control.
+
+----------------------------------------------------------------------------------------------------
+
+8. Decisions made during the build
+
+1.  “Ouija” became “Spirit Board” in the interface and parameter names. Ouija is a Hasbro trademark,
+    a risk for a commercial product. The internal parameter ids are unchanged.
+2.  The macro is called Manifest, avoiding a clash with the Possession plugin.
+3.  32-sample grid FIFO. Bit-identical renders across block sizes cost 0.7 ms of always-on latency.
+4.  Default chain: Apparition, Phantasm, Echo, Crypt. Ghost makes sound on first load, with no
+    latency-adding module.
+5.  Level matching. Module wet levels were calibrated by measurement, and the 43 presets sit within
+    about 2 dB of the input. The limiter (ceiling -0.3 dBFS, instant attack, 80 ms release) is a
+    safety net only.
+6.  Ectoplasm sustain auto-gain keeps long decays from piling up louder than the input. Freeze is
+    exempt.
+7.  Bypass stays latency-aligned and crossfades.
+
+----------------------------------------------------------------------------------------------------
+
+9. Parameter rules
+
+-   211 parameters, all automatable.
+-   Parameter ids carry version hint 1 and are locked.
+-   New parameters go only at the end of GHOST_PARAMS, because the mod-target list is derived from
+    table order.
+
+----------------------------------------------------------------------------------------------------
+
+10. v1.1 backlog
+
+-   Echo of the Dead: replay the last phrase before silence, ghosted.
+-   Spectral paint on a spectrogram.
+-   User-editable Manifest curves.

@@ -1,0 +1,202 @@
+#include "Presets.h"
+
+namespace ghost
+{
+namespace
+{
+using V = std::vector<std::pair<int, float>>;
+
+// Helpers that keep the preset list readable.
+std::pair<int, float> slot (int s, int type)  { return { slotTypePid (s), (float) type }; }
+V chain (std::initializer_list<int> types)
+{
+    V v;
+    int s = 0;
+    for (int t : types) v.push_back (slot (s++, t));
+    for (; s < kNumSlots; ++s) v.push_back (slot (s, MT_None));
+    return v;
+}
+V route (int r, int src, int dstPid, float amount, bool bipolar = false)
+{
+    return { { routePid (r, 0), (float) src }, { routePid (r, 1), (float) destIndexForParam (dstPid) },
+             { routePid (r, 2), amount }, { routePid (r, 3), bipolar ? 1.0f : 0.0f } };
+}
+V operator+ (V a, const V& b) { a.insert (a.end(), b.begin(), b.end()); return a; }
+
+std::vector<FactoryPreset> build()
+{
+    std::vector<FactoryPreset> p;
+    auto add = [&p] (const char* cat, const char* name, V v) { p.push_back ({ name, cat, std::move (v) }); };
+
+    const char* everyday = "Everyday";
+    add (everyday, "First Haunting", {});
+    add (everyday, "Vocal Plate", chain ({ MT_Shroud, MT_Crypt }) + V {
+        { SH_TYPE, 1 }, { SH_CUTOFF, 110 }, { SH_SLOPE, 0 },
+        { CR_TYPE, 1 }, { CR_DECAY, 1.8f }, { CR_PREDELAY, 25 }, { CR_LOWCUT, 250 }, { CR_DAMP, 0.4f }, { CR_MIX, 0.22f } });
+    add (everyday, "Slap Back", chain ({ MT_Echo }) + V {
+        { EO_MODE, 1 }, { EO_SYNC, 0 }, { EO_TIME, 110 }, { EO_FEEDBACK, 0.15f }, { EO_WOW, 0.1f }, { EO_MIX, 0.3f } });
+    add (everyday, "Dotted Eighth Throw", chain ({ MT_Echo }) + V {
+        { EO_MODE, 2 }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.45f }, { EO_HP, 250 }, { EO_LP, 6000 }, { EO_DUCK, 0.6f }, { EO_MIX, 0.28f } });
+    add (everyday, "DJ Filter", chain ({ MT_Shroud }) + V { { SH_TYPE, 4 }, { SH_DJ, 0 }, { SH_RESO, 0.35f }, { SH_SLOPE, 1 } });
+    add (everyday, "Lo-Fi Drums", chain ({ MT_Wither, MT_Shroud, MT_Tether }) + V {
+        { WI_MODE, 3 }, { WI_BITS, 8 }, { WI_RATE, 3 }, { WI_MIX, 0.7f },
+        { SH_TYPE, 0 }, { SH_CUTOFF, 6000 }, { SH_SLOPE, 0 }, { TE_WIDTH, 0.8f } });
+    add (everyday, "Wide Pad Chorus", chain ({ MT_Haze, MT_Tether }) + V {
+        { HZ_MODE, 1 }, { HZ_RATE, 0.4f }, { HZ_DEPTH, 0.5f }, { HZ_WIDTH, 1 }, { HZ_MIX, 0.5f }, { TE_WIDTH, 1.4f } });
+    add (everyday, "Tape Warmth", chain ({ MT_Wither }) + V { { WI_MODE, 0 }, { WI_DRIVE, 0.35f }, { WI_TONE, -0.2f }, { WI_OS, 1 } });
+    add (everyday, "Hall Bloom", chain ({ MT_Crypt }) + V {
+        { CR_TYPE, 2 }, { CR_DECAY, 4.5f }, { CR_SIZE, 0.7f }, { CR_PREDELAY, 40 }, { CR_MIX, 0.3f } });
+    add (everyday, "Pump It", chain ({ MT_Breath }) + V { { BR_SYNC, 0 }, { BR_DEPTH, 0.7f }, { BR_RELEASE, 0.55f } });
+    add (everyday, "Trance Gate", chain ({ MT_Pulse }) + V {
+        { PU_MODE, 2 }, { PU_SYNC, 3 }, { PU_PATTERN, 4 }, { PU_DEPTH, 0.9f }, { PU_SMOOTH, 0.15f } });
+    add (everyday, "Mono Bass Fix", chain ({ MT_Tether }) + V { { TE_MONO, 140 }, { TE_WIDTH, 1.2f } });
+    add (everyday, "Auto-Pan Groove", chain ({ MT_Pulse }) + V { { PU_MODE, 1 }, { PU_SYNC, 9 }, { PU_DEPTH, 0.8f } });
+
+    const char* evp = "Electronic Voice Phenomena";
+    add (evp, "Spirit Box Scanner", chain ({ MT_Phantasm, MT_Shroud }) + V {
+        { PH_MODE, 1 }, { PH_RATE, 3.0f }, { PH_DEPTH, 0.9f }, { PH_FEEDBACK, 0.6f }, { PH_MIX, 0.8f },
+        { SH_TYPE, 2 }, { SH_CUTOFF, 1400 }, { SH_RESO, 0.45f }, { SH_MIX, 0.7f },
+        { W4_RATE, 4.0f }, { W4_NERVE, 0.9f } } + route (0, MS_W4, PH_RATE, 0.4f, true) + route (1, MS_W4, SH_CUTOFF, 0.25f, true));
+    add (evp, "Whisper in the Walls", chain ({ MT_Apparition, MT_Ectoplasm }) + V {
+        { AP_PITCH, 0 }, { AP_REVERSE, 0.6f }, { AP_SPREAD, 0.3f }, { AP_SIZE, 60 }, { AP_DENSITY, 30 }, { AP_MIX, 0 },
+        { EC_SMEAR, 0.8f }, { EC_DECAY, 0.7f }, { EC_MIX, 0.4f }, { EC_TILT, 0.6f },
+        { HA_SPEC_LOW, 5000 }, { HA_SPEC_HIGH, 12000 } } + route (0, MS_Spectral, AP_MIX, 0.8f));
+    add (evp, "Demon Familiar", chain ({ MT_Apparition, MT_Ectoplasm }) + V {
+        { AP_PITCH, -12 }, { AP_FORMANT, 1 }, { AP_SCALE, 5 }, { AP_MIX, 0.45f }, { AP_SPREAD, 0 },
+        { EC_SMEAR, 0.5f }, { EC_DECAY, 0.6f }, { EC_MIX, 0.35f } });
+    add (evp, "Lost Transmission", chain ({ MT_Wither, MT_Veil }) + V {
+        { WI_MODE, 3 }, { WI_FEED, 1 }, { WI_BITS, 5 }, { WI_RATE, 8 },
+        { VE_MODE, 3 }, { VE_DISTANCE, 0.5f }, { VE_WOBBLE, 0.5f },
+        { W3_RATE, 0.8f }, { W3_NERVE, 0.7f } } + route (0, MS_W3, GL_OUTPUT, -0.25f));
+
+    const char* ecto = "Ectoplasm";
+    add (ecto, "Seance Circle", chain ({ MT_Ectoplasm, MT_Apparition, MT_Crypt }) + V {
+        { EC_MIX, 1 }, { EC_DECAY, 0.95f }, { EC_SMEAR, 0.7f }, { EC_QUALITY, 1 },
+        { AP_PITCH, 0 }, { AP_SPREAD, 0.05f }, { AP_MIX, 0.3f }, { AP_SIZE, 250 }, { AP_DENSITY, 8 },
+        { CR_TYPE, 2 }, { CR_MIX, 0.3f }, { CR_DECAY, 6 } } + route (0, MS_W1, AP_PITCH, 0.05f, true));
+    add (ecto, "Cold Spot", chain ({ MT_Apparition, MT_Ectoplasm }) + V {
+        { GL_AFTERLIFE, 1 }, { AP_REVERSE, 1 }, { AP_PITCH, 0 }, { AP_MIX, 0.6f }, { AP_SIZE, 300 },
+        { EC_MIX, 0.8f }, { EC_DECAY, 0.8f }, { EC_TILT, -0.4f } });
+    add (ecto, "Fading Memory", chain ({ MT_Wither, MT_Phantasm, MT_Shroud, MT_Veil }) + V {
+        { WI_MODE, 0 }, { WI_DRIVE, 0.2f }, { PH_MODE, 0 }, { PH_DEPTH, 0.3f }, { PH_RATE, 0.1f }, { PH_MIX, 0.35f },
+        { SH_TYPE, 0 }, { SH_CUTOFF, 3500 }, { SH_SLOPE, 0 }, { VE_MODE, 0 }, { VE_DISTANCE, 0.6f } });
+    add (ecto, "White Lady Hollow", chain ({ MT_Phantasm, MT_Crypt, MT_Tether }) + V {
+        { PH_MODE, 1 }, { PH_STEREO, 1 }, { PH_SKEW, 0.8f }, { PH_MIX, 0.7f },
+        { CR_TYPE, 2 }, { CR_DECAY, 5 }, { CR_MIX, 0.45f }, { TE_MID, -12 }, { TE_WIDTH, 2 } });
+
+    const char* pg = "Poltergeist";
+    add (pg, "Kitchen Cabinet Poltergeist", chain ({ MT_Poltergeist }) + V {
+        { PG_SENS, 0.7f }, { PG_REPEATS, 6 }, { PG_CHAOS, 0.8f }, { PG_BITS, 5 }, { PG_DOWN, 6 }, { PG_MIX, 0.8f } });
+    add (pg, "Planchette Dance", chain ({ MT_Apparition, MT_Pulse }) + V {
+        { AP_PITCH, 0 }, { AP_DENSITY, 8 }, { AP_SIZE, 120 }, { AP_REVERSE, 0.5f }, { AP_MIX, 0.55f },
+        { PU_MODE, 2 }, { PU_SYNC, 3 }, { PU_PATTERN, 6 }, { PU_DEPTH, 0.6f } } + route (0, MS_W1, AP_REVERSE, 0.5f, true));
+    add (pg, "Footsteps in the Hallway", chain ({ MT_Echo, MT_Wither, MT_Veil }) + V {
+        { EO_MODE, 1 }, { EO_FEEDBACK, 0.55f }, { EO_SYNC, 9 }, { EO_MIX, 0.45f },
+        { WI_MODE, 3 }, { WI_RATE, 6 }, { WI_BITS, 9 }, { WI_MIX, 0.6f }, { VE_MODE, 1 }, { VE_DISTANCE, 0.4f } });
+
+    const char* dp = "Demonic Possession";
+    add (dp, "Complete Exorcism", chain ({ MT_Apparition, MT_Phantasm, MT_Ectoplasm, MT_Echo, MT_Tether }) + V {
+        { GL_MANIFEST, 0.5f }, { AP_PITCH, -12 }, { AP_MIX, 0.5f }, { PH_MIX, 0.5f }, { EC_MIX, 0.6f },
+        { EO_FEEDBACK, 0.6f }, { EO_MIX, 0.4f } });
+    add (dp, "Sleep Paralysis", chain ({ MT_Ectoplasm, MT_Veil }) + V {
+        { EC_DECAY, 0.9f }, { EC_SMEAR, 0.9f }, { EC_MIX, 0.7f }, { VE_MODE, 2 }, { VE_DISTANCE, 0.2f } }
+        + route (0, MS_EVP, VE_DISTANCE, 0.8f));
+    add (dp, "Banshee Shriek", chain ({ MT_Apparition, MT_Haze, MT_Crypt }) + V {
+        { AP_PITCH, 19 }, { AP_SPREAD, 0.1f }, { AP_FEEDBACK, 0.75f }, { AP_SCALE, 6 }, { AP_MIX, 0.5f },
+        { HZ_MODE, 2 }, { HZ_DEPTH, 0.3f }, { HZ_MIX, 0.4f }, { CR_TYPE, 2 }, { CR_MIX, 0.35f } });
+    add (dp, "Manifestation", chain ({ MT_Ectoplasm, MT_Apparition, MT_Crypt, MT_Tether }) + V {
+        { GL_MANIFEST, 0.7f }, { EC_MIX, 0.5f }, { AP_MIX, 0.4f }, { CR_MIX, 0.3f } });
+
+    const char* combos = "Combos";
+    add (combos, "Afterlife Bloom", chain ({ MT_Ectoplasm, MT_Crypt }) + V {
+        { GL_AFTERLIFE, 1 }, { EC_MIX, 1 }, { EC_DECAY, 0.85f }, { CR_TYPE, 2 }, { CR_MIX, 0.5f } });
+    add (combos, "Transient Split", chain ({ MT_Poltergeist, MT_Ectoplasm, MT_Echo }) + V {
+        { PG_FEED, 1 }, { PG_MIX, 0.6f }, { EC_FEED, 2 }, { EC_MIX, 0.5f }, { EO_FEED, 1 }, { EO_MIX, 0.35f } });
+    add (combos, "Cross-Haunt", chain ({ MT_Crypt, MT_Apparition }) + V {
+        { GL_ROUTING, 1 }, { CR_TYPE, 2 }, { CR_MIX, 0.6f }, { AP_SIZE, 300 }, { AP_MIX, 0.6f }, { AP_DENSITY, 20 } }
+        + route (0, MS_Slot1, AP_SIZE, -0.6f) + route (1, MS_Slot1, AP_SPREAD, 0.5f));
+    add (combos, "Wandering Wisp", chain ({ MT_Haze, MT_Crypt }) + V { { HZ_MIX, 0.3f }, { CR_MIX, 0.35f } }
+        + route (0, MS_W1, GL_ROOM_X, 0.8f, true) + route (1, MS_W2, GL_ROOM_DEPTH, 0.5f));
+    add (combos, "Underwater Chorus", chain ({ MT_Haze, MT_Veil }) + V {
+        { HZ_MODE, 1 }, { HZ_MIX, 0.6f }, { VE_MODE, 2 }, { VE_DISTANCE, 0.45f }, { VE_WOBBLE, 0.6f } });
+    add (combos, "Broken Radio", chain ({ MT_Veil, MT_Wither, MT_Pulse }) + V {
+        { VE_MODE, 3 }, { WI_MODE, 3 }, { WI_BITS, 7 }, { PU_MODE, 2 }, { PU_PATTERN, 7 }, { PU_SYNC, 3 }, { PU_DEPTH, 0.5f } });
+    add (combos, "Reverse Shadows", chain ({ MT_Apparition, MT_Crypt }) + V {
+        { AP_REVERSE, 1 }, { AP_SIZE, 300 }, { AP_DENSITY, 6 }, { AP_PITCH, 0 }, { AP_MIX, 0.5f }, { CR_MIX, 0.3f } });
+    add (combos, "Through the Wall", chain ({ MT_Veil, MT_Breath }) + V { { VE_MODE, 1 }, { VE_DISTANCE, 0.5f }, { BR_DEPTH, 0.5f } });
+    add (combos, "Grain Storm", chain ({ MT_Apparition, MT_Tether }) + V {
+        { AP_DENSITY, 50 }, { AP_SIZE, 40 }, { AP_SPREAD, 0.6f }, { AP_PITCH, 12 }, { AP_MIX, 0.5f }, { AP_QUALITY, 1 }, { TE_WIDTH, 1.6f } });
+    add (combos, "Phantom Flange", chain ({ MT_Phantasm }) + V {
+        { PH_MODE, 0 }, { PH_SYNC, 3 }, { PH_DEPTH, 0.9f }, { PH_FEEDBACK, 0.6f }, { PH_PASS, 0.5f }, { PH_MIX, 0.6f } });
+    add (combos, "Shimmer Crypt", chain ({ MT_Apparition, MT_Crypt }) + V {
+        { AP_PITCH, 12 }, { AP_FEEDBACK, 0.5f }, { AP_MIX, 0.4f }, { AP_SCALE, 5 }, { CR_TYPE, 2 }, { CR_DECAY, 6 }, { CR_MIX, 0.45f } });
+
+    const char* perf = "Performance";
+    add (perf, "Drop Builder", chain ({ MT_Shroud, MT_Echo, MT_Crypt }) + V {
+        { SH_TYPE, 4 }, { SH_RESO, 0.4f }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.5f }, { EO_MIX, 0.25f }, { CR_MIX, 0.25f } });
+    add (perf, "Live Ghost (Low Latency)", chain ({ MT_Ectoplasm, MT_Echo }) + V {
+        { EC_QUALITY, 2 }, { EC_MIX, 0.5f }, { EO_MIX, 0.25f } });
+    add (perf, "Riser Possession", chain ({ MT_Apparition, MT_Phantasm, MT_Echo, MT_Tether }) + V {
+        { AP_PITCH, 12 }, { AP_MIX, 0.3f }, { PH_SYNC, 4 }, { EO_FEEDBACK, 0.5f } }
+        + route (0, MS_W1, GL_MANIFEST, 0.4f));
+    add (perf, "Empty Room", chain ({}));
+
+    // Output trims so presets land within a couple of dB of the input
+    // (measured with the test runner's reference material).
+    const std::pair<const char*, float> trims[] = {
+        { "Spirit Box Scanner", 4.5f }, { "Lost Transmission", 11.0f }, { "Fading Memory", 4.5f },
+        { "Planchette Dance", 3.5f }, { "Footsteps in the Hallway", 5.5f }, { "Sleep Paralysis", 5.5f },
+        { "Underwater Chorus", 4.5f }, { "Broken Radio", 10.5f }, { "Through the Wall", 8.0f },
+        { "Riser Possession", -1.5f }, { "Phantom Flange", -2.0f }, { "White Lady Hollow", -5.0f },
+        { "Manifestation", -2.5f },
+    };
+    for (auto& [name, db] : trims)
+        for (auto& preset : p)
+            if (preset.name == name) preset.values.push_back ({ GL_OUTPUT, db });
+    return p;
+}
+} // namespace
+
+const std::vector<FactoryPreset>& factoryPresets()
+{
+    static const std::vector<FactoryPreset> list = build();
+    return list;
+}
+
+juce::StringArray presetCategories()
+{
+    juce::StringArray cats;
+    for (auto& p : factoryPresets()) cats.addIfNotAlreadyThere (p.category);
+    return cats;
+}
+
+void setParam (juce::AudioProcessorValueTreeState& state, int pid, float plainValue)
+{
+    if (auto* p = state.getParameter (spec (pid).id))
+    {
+        const float norm = p->convertTo0to1 (plainValue);
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (norm);
+        p->endChangeGesture();
+    }
+}
+
+void applyPreset (juce::AudioProcessorValueTreeState& state, const FactoryPreset& preset)
+{
+    for (int i = 0; i < NUM_PARAMS; ++i)
+    {
+        if (i == GL_BPM) continue; // the standalone tempo is a setting, not part of the sound
+        if (auto* p = state.getParameter (spec (i).id))
+            if (std::abs (p->getValue() - p->getDefaultValue()) > 1.0e-6f)
+                p->setValueNotifyingHost (p->getDefaultValue());
+    }
+    for (auto& [pid, value] : preset.values)
+        setParam (state, pid, value);
+}
+
+juce::File userPresetFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+        .getChildFile ("LowKei Audio").getChildFile ("Ghost").getChildFile ("Presets");
+}
+} // namespace ghost

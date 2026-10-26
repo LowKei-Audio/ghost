@@ -1,0 +1,346 @@
+#pragma once
+// Ghost parameter table.
+//
+// Every parameter is declared exactly once in GHOST_PARAMS below. The macro
+// expands into the Pid enum (fast index used by the DSP) and the spec table
+// (used to build the host-facing parameters, the GUI and the mod matrix).
+//
+// RELEASE RULES — saved projects and presets depend on these:
+//   * Never change or reuse an existing id string.
+//   * Append new parameters at the END of the list only. The mod-matrix
+//     destination list is derived from table order, so inserting in the
+//     middle would re-point existing modulation routes.
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <vector>
+
+namespace ghost
+{
+enum class Kind { Float, Choice, Bool, Int };
+
+// Flags
+constexpr int F0 = 0;      // plain parameter
+constexpr int FD = 2;      // can be a mod-matrix destination
+constexpr int FM = 1 | 2;  // morphable by the Ouija pad + mod destination
+
+// Module types. Order is the slot menu order and is saved in projects.
+enum ModuleType : int
+{
+    MT_None = 0,
+    MT_Ectoplasm, MT_Apparition, MT_Phantasm, MT_Poltergeist, MT_Veil,       // Spirit
+    MT_Shroud, MT_Echo, MT_Crypt, MT_Haze, MT_Wither, MT_Pulse, MT_Breath,   // Body
+    MT_Tether,
+    MT_Count
+};
+
+constexpr int G = -1; // global (not owned by a module)
+
+#define GHOST_FEED  "Full|Transients|Sustain"
+#define GHOST_NOTES "Free|1/32|1/16T|1/16|1/16D|1/8T|1/8|1/8D|1/4T|1/4|1/4D|1/2|1/1"
+#define GHOST_LFOSYNC "Free|4 Bars|2 Bars|1 Bar|1/2|1/4|1/8|1/16"
+
+// X(enum, id, name, kind, min, max, default, skewCentre(0=linear), unit, module, flags, choices)
+#define GHOST_PARAMS(X) \
+    /* ---- Global ---- */ \
+    X(GL_MIX,        "mix",        "Mix",            Float, 0, 1, 1, 0, "%",  G, FD, "") \
+    X(GL_OUTPUT,     "output",     "Output",         Float, -24, 12, 0, 0, "dB", G, FD, "") \
+    X(GL_TILT,       "tilt",       "Tilt",           Float, -6, 6, 0, 0, "dB", G, FD, "") \
+    X(GL_ROUTING,    "routing",    "Routing",        Choice, 0, 1, 0, 0, "", G, F0, "Seance|Parallel") \
+    X(GL_AFTERLIFE,  "afterlife",  "Afterlife",      Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(GL_SEED,       "seed",       "Seed",           Int, 1, 9999, 1313, 0, "", G, F0, "") \
+    X(GL_BPM,        "bpm",        "Internal BPM",   Float, 40, 240, 120, 0, "bpm", G, F0, "") \
+    X(GL_MANIFEST,   "manifest",   "Manifest",       Float, 0, 1, 0, 0, "%", G, FD, "") \
+    X(GL_ROOM_X,     "room_x",     "Room Position",  Float, -1, 1, 0, 0, "pan", G, FM, "") \
+    X(GL_ROOM_DEPTH, "room_depth", "Room Distance",  Float, 0, 1, 0, 0, "%", G, FM, "") \
+    X(GL_OUIJA_ON,   "ouija_on",   "Spirit Board",          Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(GL_OUIJA_SPIRIT,"ouija_spirit","Spirit Mode",  Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(GL_OUIJA_X,    "ouija_x",    "Planchette X",   Float, 0, 1, 0.5f, 0, "%", G, FD, "") \
+    X(GL_OUIJA_Y,    "ouija_y",    "Planchette Y",   Float, 0, 1, 0.5f, 0, "%", G, FD, "") \
+    /* ---- Haunt sources ---- */ \
+    X(HA_PRES_THRESH, "presence_thresh", "Silence Threshold", Float, -80, -20, -50, 0, "dB", G, F0, "") \
+    X(HA_PRES_RELEASE,"presence_release","Silence Hold",      Float, 20, 3000, 400, 300, "ms", G, F0, "") \
+    X(HA_EVP_ATTACK,  "evp_attack",  "EVP Attack",   Float, 1, 300, 10, 30, "ms", G, F0, "") \
+    X(HA_EVP_RELEASE, "evp_release", "EVP Release",  Float, 10, 3000, 250, 300, "ms", G, F0, "") \
+    X(HA_SPEC_LOW,    "spec_low",    "Trigger Low",  Float, 40, 16000, 2000, 1000, "Hz", G, F0, "") \
+    X(HA_SPEC_HIGH,   "spec_high",   "Trigger High", Float, 80, 20000, 5000, 2000, "Hz", G, F0, "") \
+    X(W1_RATE, "w1_rate", "Wanderer 1 Speed", Float, 0.01f, 10, 0.15f, 0.5f, "Hz", G, FD, "") \
+    X(W1_MIN,  "w1_min",  "Wanderer 1 Min",   Float, 0, 1, 0, 0, "%", G, FD, "") \
+    X(W1_MAX,  "w1_max",  "Wanderer 1 Max",   Float, 0, 1, 1, 0, "%", G, FD, "") \
+    X(W1_NERVE,"w1_nerve","Wanderer 1 Nerve", Float, 0, 1, 0.25f, 0, "%", G, FD, "") \
+    X(W2_RATE, "w2_rate", "Wanderer 2 Speed", Float, 0.01f, 10, 0.11f, 0.5f, "Hz", G, FD, "") \
+    X(W2_MIN,  "w2_min",  "Wanderer 2 Min",   Float, 0, 1, 0, 0, "%", G, FD, "") \
+    X(W2_MAX,  "w2_max",  "Wanderer 2 Max",   Float, 0, 1, 1, 0, "%", G, FD, "") \
+    X(W2_NERVE,"w2_nerve","Wanderer 2 Nerve", Float, 0, 1, 0.25f, 0, "%", G, FD, "") \
+    X(W3_RATE, "w3_rate", "Wanderer 3 Speed", Float, 0.01f, 10, 0.6f, 0.5f, "Hz", G, FD, "") \
+    X(W3_MIN,  "w3_min",  "Wanderer 3 Min",   Float, 0, 1, 0, 0, "%", G, FD, "") \
+    X(W3_MAX,  "w3_max",  "Wanderer 3 Max",   Float, 0, 1, 1, 0, "%", G, FD, "") \
+    X(W3_NERVE,"w3_nerve","Wanderer 3 Nerve", Float, 0, 1, 0.5f, 0, "%", G, FD, "") \
+    X(W4_RATE, "w4_rate", "Wanderer 4 Speed", Float, 0.01f, 10, 2.0f, 0.5f, "Hz", G, FD, "") \
+    X(W4_MIN,  "w4_min",  "Wanderer 4 Min",   Float, 0, 1, 0, 0, "%", G, FD, "") \
+    X(W4_MAX,  "w4_max",  "Wanderer 4 Max",   Float, 0, 1, 1, 0, "%", G, FD, "") \
+    X(W4_NERVE,"w4_nerve","Wanderer 4 Nerve", Float, 0, 1, 0.8f, 0, "%", G, FD, "") \
+    /* ---- Mod matrix (8 routes) ---- */ \
+    X(M1_SRC, "mod1_src", "Route 1 Source", Choice, 0, 1, 0, 0, "", G, F0, "@SRC") \
+    X(M1_DST, "mod1_dst", "Route 1 Target", Choice, 0, 1, 0, 0, "", G, F0, "@DST") \
+    X(M1_AMT, "mod1_amt", "Route 1 Depth",  Float, -1, 1, 0, 0, "%", G, F0, "") \
+    X(M1_BI,  "mod1_bi",  "Route 1 Bipolar",Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(M2_SRC, "mod2_src", "Route 2 Source", Choice, 0, 1, 0, 0, "", G, F0, "@SRC") \
+    X(M2_DST, "mod2_dst", "Route 2 Target", Choice, 0, 1, 0, 0, "", G, F0, "@DST") \
+    X(M2_AMT, "mod2_amt", "Route 2 Depth",  Float, -1, 1, 0, 0, "%", G, F0, "") \
+    X(M2_BI,  "mod2_bi",  "Route 2 Bipolar",Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(M3_SRC, "mod3_src", "Route 3 Source", Choice, 0, 1, 0, 0, "", G, F0, "@SRC") \
+    X(M3_DST, "mod3_dst", "Route 3 Target", Choice, 0, 1, 0, 0, "", G, F0, "@DST") \
+    X(M3_AMT, "mod3_amt", "Route 3 Depth",  Float, -1, 1, 0, 0, "%", G, F0, "") \
+    X(M3_BI,  "mod3_bi",  "Route 3 Bipolar",Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(M4_SRC, "mod4_src", "Route 4 Source", Choice, 0, 1, 0, 0, "", G, F0, "@SRC") \
+    X(M4_DST, "mod4_dst", "Route 4 Target", Choice, 0, 1, 0, 0, "", G, F0, "@DST") \
+    X(M4_AMT, "mod4_amt", "Route 4 Depth",  Float, -1, 1, 0, 0, "%", G, F0, "") \
+    X(M4_BI,  "mod4_bi",  "Route 4 Bipolar",Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(M5_SRC, "mod5_src", "Route 5 Source", Choice, 0, 1, 0, 0, "", G, F0, "@SRC") \
+    X(M5_DST, "mod5_dst", "Route 5 Target", Choice, 0, 1, 0, 0, "", G, F0, "@DST") \
+    X(M5_AMT, "mod5_amt", "Route 5 Depth",  Float, -1, 1, 0, 0, "%", G, F0, "") \
+    X(M5_BI,  "mod5_bi",  "Route 5 Bipolar",Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(M6_SRC, "mod6_src", "Route 6 Source", Choice, 0, 1, 0, 0, "", G, F0, "@SRC") \
+    X(M6_DST, "mod6_dst", "Route 6 Target", Choice, 0, 1, 0, 0, "", G, F0, "@DST") \
+    X(M6_AMT, "mod6_amt", "Route 6 Depth",  Float, -1, 1, 0, 0, "%", G, F0, "") \
+    X(M6_BI,  "mod6_bi",  "Route 6 Bipolar",Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(M7_SRC, "mod7_src", "Route 7 Source", Choice, 0, 1, 0, 0, "", G, F0, "@SRC") \
+    X(M7_DST, "mod7_dst", "Route 7 Target", Choice, 0, 1, 0, 0, "", G, F0, "@DST") \
+    X(M7_AMT, "mod7_amt", "Route 7 Depth",  Float, -1, 1, 0, 0, "%", G, F0, "") \
+    X(M7_BI,  "mod7_bi",  "Route 7 Bipolar",Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(M8_SRC, "mod8_src", "Route 8 Source", Choice, 0, 1, 0, 0, "", G, F0, "@SRC") \
+    X(M8_DST, "mod8_dst", "Route 8 Target", Choice, 0, 1, 0, 0, "", G, F0, "@DST") \
+    X(M8_AMT, "mod8_amt", "Route 8 Depth",  Float, -1, 1, 0, 0, "%", G, F0, "") \
+    X(M8_BI,  "mod8_bi",  "Route 8 Bipolar",Bool, 0, 1, 0, 0, "", G, F0, "") \
+    /* ---- Slots (8) ---- */ \
+    X(S1_TYPE, "slot1", "Slot 1", Choice, 0, 1, MT_Apparition, 0, "", G, F0, "@MODULES") \
+    X(S1_BYP,  "slot1_bypass", "Slot 1 Bypass", Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(S2_TYPE, "slot2", "Slot 2", Choice, 0, 1, MT_Phantasm, 0, "", G, F0, "@MODULES") \
+    X(S2_BYP,  "slot2_bypass", "Slot 2 Bypass", Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(S3_TYPE, "slot3", "Slot 3", Choice, 0, 1, MT_Echo, 0, "", G, F0, "@MODULES") \
+    X(S3_BYP,  "slot3_bypass", "Slot 3 Bypass", Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(S4_TYPE, "slot4", "Slot 4", Choice, 0, 1, MT_Crypt, 0, "", G, F0, "@MODULES") \
+    X(S4_BYP,  "slot4_bypass", "Slot 4 Bypass", Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(S5_TYPE, "slot5", "Slot 5", Choice, 0, 1, 0, 0, "", G, F0, "@MODULES") \
+    X(S5_BYP,  "slot5_bypass", "Slot 5 Bypass", Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(S6_TYPE, "slot6", "Slot 6", Choice, 0, 1, 0, 0, "", G, F0, "@MODULES") \
+    X(S6_BYP,  "slot6_bypass", "Slot 6 Bypass", Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(S7_TYPE, "slot7", "Slot 7", Choice, 0, 1, 0, 0, "", G, F0, "@MODULES") \
+    X(S7_BYP,  "slot7_bypass", "Slot 7 Bypass", Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(S8_TYPE, "slot8", "Slot 8", Choice, 0, 1, 0, 0, "", G, F0, "@MODULES") \
+    X(S8_BYP,  "slot8_bypass", "Slot 8 Bypass", Bool, 0, 1, 0, 0, "", G, F0, "") \
+    /* ---- Special FX (momentary) ---- */ \
+    X(FX_BANISH,  "fx_banish",  "Banish",        Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(FX_POSSESS, "fx_possess", "Possess Throw", Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(FX_GRAB,    "fx_grab",    "Grave Grab",    Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(FX_SPIRIT,  "fx_spirit",  "Spirit Box",    Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(FX_REWIND,  "fx_rewind",  "Rewind",        Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(FX_REWIND_LEN, "fx_rewind_len", "Rewind Length", Choice, 0, 1, 1, 0, "", G, F0, "1/2 Beat|1 Beat|2 Beats") \
+    X(FX_SPIRIT_RATE,"fx_spirit_rate","Spirit Box Rate", Choice, 0, 1, 1, 0, "", G, F0, "1/8|1/16|1/32") \
+    /* ---- Ectoplasm (spectral freeze / smear) ---- */ \
+    X(EC_FREEZE,  "ecto_freeze",  "Freeze",       Bool, 0, 1, 0, 0, "", MT_Ectoplasm, F0, "") \
+    X(EC_SMEAR,   "ecto_smear",   "Smear",        Float, 0, 1, 0.5f, 0, "%", MT_Ectoplasm, FM, "") \
+    X(EC_DECAY,   "ecto_decay",   "Decay",        Float, 0, 1, 0.6f, 0, "%", MT_Ectoplasm, FM, "") \
+    X(EC_SHAPE,   "ecto_shape",   "Decay Shape",  Float, 0, 1, 0.5f, 0, "%", MT_Ectoplasm, FM, "") \
+    X(EC_TILT,    "ecto_tilt",    "Tilt",         Float, -1, 1, 0, 0, "", MT_Ectoplasm, FM, "") \
+    X(EC_AUTOCAP, "ecto_autocap", "Haunt Silence",Bool, 0, 1, 1, 0, "", MT_Ectoplasm, F0, "") \
+    X(EC_QUALITY, "ecto_quality", "Quality",      Choice, 0, 1, 0, 0, "", MT_Ectoplasm, F0, "Eco|HQ|Low Latency") \
+    X(EC_FEED,    "ecto_feed",    "Feed",         Choice, 0, 1, 0, 0, "", MT_Ectoplasm, F0, GHOST_FEED) \
+    X(EC_MIX,     "ecto_mix",     "Mix",          Float, 0, 1, 0.5f, 0, "%", MT_Ectoplasm, FM, "") \
+    /* ---- Apparition (granular pitch) ---- */ \
+    X(AP_PITCH,   "app_pitch",    "Pitch",        Float, -24, 24, -12, 0, "st", MT_Apparition, FM, "") \
+    X(AP_SIZE,    "app_size",     "Grain Size",   Float, 10, 500, 120, 100, "ms", MT_Apparition, FM, "") \
+    X(AP_DENSITY, "app_density",  "Density",      Float, 1, 60, 12, 12, "/s", MT_Apparition, FM, "") \
+    X(AP_SPREAD,  "app_spread",   "Pitch Spread", Float, 0, 1, 0.1f, 0, "%", MT_Apparition, FM, "") \
+    X(AP_REVERSE, "app_reverse",  "Reverse",      Float, 0, 1, 0.25f, 0, "%", MT_Apparition, FM, "") \
+    X(AP_SCALE,   "app_scale",    "Scale",        Choice, 0, 1, 1, 0, "", MT_Apparition, F0, "Free|Chromatic|Major|Minor|Pentatonic|Octaves|Fifths") \
+    X(AP_KEY,     "app_key",      "Key",          Choice, 0, 1, 0, 0, "", MT_Apparition, F0, "C|C#|D|D#|E|F|F#|G|G#|A|A#|B") \
+    X(AP_DELAY,   "app_delay",    "Delay",        Float, 0, 2000, 60, 300, "ms", MT_Apparition, FM, "") \
+    X(AP_FEEDBACK,"app_feedback", "Feedback",     Float, 0, 0.9f, 0.2f, 0, "%", MT_Apparition, FM, "") \
+    X(AP_WIDTH,   "app_width",    "Width",        Float, 0, 1, 0.7f, 0, "%", MT_Apparition, FM, "") \
+    X(AP_FORMANT, "app_formant",  "Formant",      Bool, 0, 1, 0, 0, "", MT_Apparition, F0, "") \
+    X(AP_QUALITY, "app_quality",  "Quality",      Choice, 0, 1, 0, 0, "", MT_Apparition, F0, "Eco|HQ") \
+    X(AP_FEED,    "app_feed",     "Feed",         Choice, 0, 1, 0, 0, "", MT_Apparition, F0, GHOST_FEED) \
+    X(AP_MIX,     "app_mix",      "Mix",          Float, 0, 1, 0.35f, 0, "%", MT_Apparition, FM, "") \
+    /* ---- Phantasm (through-zero flanger + asymmetric phaser) ---- */ \
+    X(PH_MODE,    "ph_mode",      "Mode",         Choice, 0, 1, 2, 0, "", MT_Phantasm, F0, "Flange|Phase|Both") \
+    X(PH_SYNC,    "ph_sync",      "Sync",         Choice, 0, 1, 0, 0, "", MT_Phantasm, F0, GHOST_LFOSYNC) \
+    X(PH_RATE,    "ph_rate",      "Rate",         Float, 0.01f, 10, 0.25f, 0.5f, "Hz", MT_Phantasm, FM, "") \
+    X(PH_DEPTH,   "ph_depth",     "Depth",        Float, 0, 1, 0.6f, 0, "%", MT_Phantasm, FM, "") \
+    X(PH_FEEDBACK,"ph_feedback",  "Feedback",     Float, -0.95f, 0.95f, 0.3f, 0, "%", MT_Phantasm, FM, "") \
+    X(PH_SKEW,    "ph_skew",      "Asymmetry",    Float, 0, 1, 0.3f, 0, "%", MT_Phantasm, FM, "") \
+    X(PH_STEREO,  "ph_stereo",    "Stereo",       Float, 0, 1, 0.5f, 0, "%", MT_Phantasm, FM, "") \
+    X(PH_PASS,    "ph_pass",      "Pass-Through", Float, 0, 1, 0, 0, "%", MT_Phantasm, FM, "") \
+    X(PH_PASSRATE,"ph_passrate",  "Pass Speed",   Float, 0.02f, 2, 0.1f, 0.2f, "Hz", MT_Phantasm, FM, "") \
+    X(PH_FEED,    "ph_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Phantasm, F0, GHOST_FEED) \
+    X(PH_MIX,     "ph_mix",       "Mix",          Float, 0, 1, 0.35f, 0, "%", MT_Phantasm, FM, "") \
+    /* ---- Poltergeist (transient shatter) ---- */ \
+    X(PG_SENS,    "pg_sens",      "Sensitivity",  Float, 0, 1, 0.5f, 0, "%", MT_Poltergeist, FM, "") \
+    X(PG_BITS,    "pg_bits",      "Bits",         Float, 2, 16, 6, 0, "bit", MT_Poltergeist, FM, "") \
+    X(PG_DOWN,    "pg_down",      "Downsample",   Float, 1, 32, 4, 6, "x", MT_Poltergeist, FM, "") \
+    X(PG_LENGTH,  "pg_length",    "Burst Length", Float, 10, 600, 120, 120, "ms", MT_Poltergeist, FM, "") \
+    X(PG_REPEATS, "pg_repeats",   "Repeats",      Float, 1, 12, 4, 0, "", MT_Poltergeist, FM, "") \
+    X(PG_SPACING, "pg_spacing",   "Spacing",      Float, 10, 300, 45, 60, "ms", MT_Poltergeist, FM, "") \
+    X(PG_CHAOS,   "pg_chaos",     "Chaos",        Float, 0, 1, 0.4f, 0, "%", MT_Poltergeist, FM, "") \
+    X(PG_DECAY,   "pg_decay",     "Decay",        Float, 0, 1, 0.5f, 0, "%", MT_Poltergeist, FM, "") \
+    X(PG_FEED,    "pg_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Poltergeist, F0, GHOST_FEED) \
+    X(PG_MIX,     "pg_mix",       "Mix",          Float, 0, 1, 0.5f, 0, "%", MT_Poltergeist, FM, "") \
+    /* ---- Veil (distance / occlusion) ---- */ \
+    X(VE_MODE,    "veil_mode",    "Mode",         Choice, 0, 1, 0, 0, "", MT_Veil, F0, "Next Room|Behind Wall|Underwater|Old Radio") \
+    X(VE_DISTANCE,"veil_distance","Distance",     Float, 0, 1, 0.5f, 0, "%", MT_Veil, FM, "") \
+    X(VE_OCCLUDE, "veil_occlusion","Occlusion",   Float, 0, 1, 0.5f, 0, "%", MT_Veil, FM, "") \
+    X(VE_WOBBLE,  "veil_wobble",  "Wobble",       Float, 0, 1, 0.2f, 0, "%", MT_Veil, FM, "") \
+    X(VE_FEED,    "veil_feed",    "Feed",         Choice, 0, 1, 0, 0, "", MT_Veil, F0, GHOST_FEED) \
+    X(VE_MIX,     "veil_mix",     "Mix",          Float, 0, 1, 1, 0, "%", MT_Veil, FM, "") \
+    /* ---- Shroud (filter) ---- */ \
+    X(SH_TYPE,    "sh_type",      "Type",         Choice, 0, 1, 0, 0, "", MT_Shroud, F0, "Low-Pass|High-Pass|Band-Pass|Notch|DJ") \
+    X(SH_SLOPE,   "sh_slope",     "Slope",        Choice, 0, 1, 1, 0, "", MT_Shroud, F0, "12 dB|24 dB") \
+    X(SH_CUTOFF,  "sh_cutoff",    "Cutoff",       Float, 20, 20000, 2000, 1000, "Hz", MT_Shroud, FM, "") \
+    X(SH_RESO,    "sh_reso",      "Resonance",    Float, 0, 1, 0.2f, 0, "%", MT_Shroud, FM, "") \
+    X(SH_DJ,      "sh_dj",        "DJ Filter",    Float, -1, 1, 0, 0, "dj", MT_Shroud, FM, "") \
+    X(SH_DRIVE,   "sh_drive",     "Drive",        Float, 0, 1, 0, 0, "%", MT_Shroud, FM, "") \
+    X(SH_FEED,    "sh_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Shroud, F0, GHOST_FEED) \
+    X(SH_MIX,     "sh_mix",       "Mix",          Float, 0, 1, 1, 0, "%", MT_Shroud, FM, "") \
+    /* ---- Echo (delay) ---- */ \
+    X(EO_MODE,    "ec_mode",      "Mode",         Choice, 0, 1, 0, 0, "", MT_Echo, F0, "Digital|Tape|Ping-Pong") \
+    X(EO_SYNC,    "ec_sync",      "Sync",         Choice, 0, 1, 7, 0, "", MT_Echo, F0, GHOST_NOTES) \
+    X(EO_TIME,    "ec_time",      "Time",         Float, 1, 2000, 375, 300, "ms", MT_Echo, FM, "") \
+    X(EO_FEEDBACK,"ec_feedback",  "Feedback",     Float, 0, 0.98f, 0.4f, 0, "%", MT_Echo, FM, "") \
+    X(EO_HP,      "ec_hp",        "Low Cut",      Float, 20, 2000, 120, 200, "Hz", MT_Echo, FM, "") \
+    X(EO_LP,      "ec_lp",        "High Cut",     Float, 500, 20000, 9000, 4000, "Hz", MT_Echo, FM, "") \
+    X(EO_WOW,     "ec_wow",       "Wow",          Float, 0, 1, 0.2f, 0, "%", MT_Echo, FM, "") \
+    X(EO_DUCK,    "ec_duck",      "Ducking",      Float, 0, 1, 0, 0, "%", MT_Echo, FM, "") \
+    X(EO_WIDTH,   "ec_width",     "Width",        Float, 0, 1, 1, 0, "%", MT_Echo, FM, "") \
+    X(EO_FEED,    "ec_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Echo, F0, GHOST_FEED) \
+    X(EO_MIX,     "ec_mix",       "Mix",          Float, 0, 1, 0.3f, 0, "%", MT_Echo, FM, "") \
+    /* ---- Crypt (reverb) ---- */ \
+    X(CR_TYPE,    "cr_type",      "Type",         Choice, 0, 1, 1, 0, "", MT_Crypt, F0, "Room|Plate|Hall|Chamber") \
+    X(CR_SIZE,    "cr_size",      "Size",         Float, 0, 1, 0.5f, 0, "%", MT_Crypt, FM, "") \
+    X(CR_DECAY,   "cr_decay",     "Decay",        Float, 0.1f, 20, 2.5f, 2, "s", MT_Crypt, FM, "") \
+    X(CR_PREDELAY,"cr_predelay",  "Pre-Delay",    Float, 0, 250, 20, 40, "ms", MT_Crypt, FM, "") \
+    X(CR_DAMP,    "cr_damp",      "Damping",      Float, 0, 1, 0.5f, 0, "%", MT_Crypt, FM, "") \
+    X(CR_LOWCUT,  "cr_lowcut",    "Low Cut",      Float, 20, 1000, 150, 150, "Hz", MT_Crypt, FM, "") \
+    X(CR_MOD,     "cr_mod",       "Movement",     Float, 0, 1, 0.3f, 0, "%", MT_Crypt, FM, "") \
+    X(CR_WIDTH,   "cr_width",     "Width",        Float, 0, 1, 1, 0, "%", MT_Crypt, FM, "") \
+    X(CR_FEED,    "cr_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Crypt, F0, GHOST_FEED) \
+    X(CR_MIX,     "cr_mix",       "Mix",          Float, 0, 1, 0.25f, 0, "%", MT_Crypt, FM, "") \
+    /* ---- Haze (chorus / ensemble / vibrato) ---- */ \
+    X(HZ_MODE,    "hz_mode",      "Mode",         Choice, 0, 1, 0, 0, "", MT_Haze, F0, "Chorus|Ensemble|Vibrato") \
+    X(HZ_RATE,    "hz_rate",      "Rate",         Float, 0.05f, 8, 0.6f, 0.8f, "Hz", MT_Haze, FM, "") \
+    X(HZ_DEPTH,   "hz_depth",     "Depth",        Float, 0, 1, 0.5f, 0, "%", MT_Haze, FM, "") \
+    X(HZ_DELAY,   "hz_delay",     "Delay",        Float, 2, 30, 8, 8, "ms", MT_Haze, FM, "") \
+    X(HZ_FEEDBACK,"hz_feedback",  "Feedback",     Float, 0, 0.9f, 0, 0, "%", MT_Haze, FM, "") \
+    X(HZ_WIDTH,   "hz_width",     "Width",        Float, 0, 1, 0.8f, 0, "%", MT_Haze, FM, "") \
+    X(HZ_FEED,    "hz_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Haze, F0, GHOST_FEED) \
+    X(HZ_MIX,     "hz_mix",       "Mix",          Float, 0, 1, 0.5f, 0, "%", MT_Haze, FM, "") \
+    /* ---- Wither (saturation / lo-fi) ---- */ \
+    X(WI_MODE,    "wi_mode",      "Mode",         Choice, 0, 1, 0, 0, "", MT_Wither, F0, "Tape|Tube|Fold|Crush") \
+    X(WI_DRIVE,   "wi_drive",     "Drive",        Float, 0, 1, 0.3f, 0, "%", MT_Wither, FM, "") \
+    X(WI_TONE,    "wi_tone",      "Tone",         Float, -1, 1, 0, 0, "", MT_Wither, FM, "") \
+    X(WI_BITS,    "wi_bits",      "Bits",         Float, 2, 16, 10, 0, "bit", MT_Wither, FM, "") \
+    X(WI_RATE,    "wi_rate",      "Downsample",   Float, 1, 32, 1, 4, "x", MT_Wither, FM, "") \
+    X(WI_OS,      "wi_os",        "Oversampling", Choice, 0, 1, 0, 0, "", MT_Wither, F0, "Off|2x|4x") \
+    X(WI_TRIM,    "wi_trim",      "Trim",         Float, -24, 6, 0, 0, "dB", MT_Wither, FM, "") \
+    X(WI_FEED,    "wi_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Wither, F0, GHOST_FEED) \
+    X(WI_MIX,     "wi_mix",       "Mix",          Float, 0, 1, 1, 0, "%", MT_Wither, FM, "") \
+    /* ---- Pulse (tremolo / auto-pan / gate) ---- */ \
+    X(PU_MODE,    "pu_mode",      "Mode",         Choice, 0, 1, 0, 0, "", MT_Pulse, F0, "Tremolo|Auto-Pan|Gate") \
+    X(PU_SYNC,    "pu_sync",      "Sync",         Choice, 0, 1, 6, 0, "", MT_Pulse, F0, GHOST_NOTES) \
+    X(PU_RATE,    "pu_rate",      "Rate",         Float, 0.1f, 20, 4, 4, "Hz", MT_Pulse, FM, "") \
+    X(PU_DEPTH,   "pu_depth",     "Depth",        Float, 0, 1, 0.7f, 0, "%", MT_Pulse, FM, "") \
+    X(PU_SHAPE,   "pu_shape",     "Shape",        Choice, 0, 1, 0, 0, "", MT_Pulse, F0, "Sine|Triangle|Square|Saw Up|Saw Down") \
+    X(PU_PATTERN, "pu_pattern",   "Gate Pattern", Choice, 0, 1, 4, 0, "", MT_Pulse, F0, "Straight|Offbeat|Gallop|Stutter|Trance A|Trance B|Broken|Sparse") \
+    X(PU_SMOOTH,  "pu_smooth",    "Smooth",       Float, 0, 1, 0.2f, 0, "%", MT_Pulse, FM, "") \
+    X(PU_PHASE,   "pu_phase",     "Stereo Phase", Float, 0, 1, 0, 0, "%", MT_Pulse, FM, "") \
+    X(PU_FEED,    "pu_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Pulse, F0, GHOST_FEED) \
+    X(PU_MIX,     "pu_mix",       "Mix",          Float, 0, 1, 1, 0, "%", MT_Pulse, FM, "") \
+    /* ---- Breath (synced pump) ---- */ \
+    X(BR_SYNC,    "br_sync",      "Rate",         Choice, 0, 1, 0, 0, "", MT_Breath, F0, "1/4|1/2|1 Bar|2 Bars") \
+    X(BR_DEPTH,   "br_depth",     "Depth",        Float, 0, 1, 0.6f, 0, "%", MT_Breath, FM, "") \
+    X(BR_ATTACK,  "br_attack",    "Duck Speed",   Float, 0, 1, 0.3f, 0, "%", MT_Breath, FM, "") \
+    X(BR_RELEASE, "br_release",   "Recovery",     Float, 0, 1, 0.5f, 0, "%", MT_Breath, FM, "") \
+    X(BR_OFFSET,  "br_offset",    "Offset",       Float, 0, 1, 0, 0, "%", MT_Breath, FM, "") \
+    X(BR_FEED,    "br_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Breath, F0, GHOST_FEED) \
+    X(BR_MIX,     "br_mix",       "Mix",          Float, 0, 1, 1, 0, "%", MT_Breath, FM, "") \
+    /* ---- Tether (stereo utility) ---- */ \
+    X(TE_WIDTH,   "te_width",     "Width",        Float, 0, 2, 1, 0, "%", MT_Tether, FM, "") \
+    X(TE_MID,     "te_mid",       "Mid",          Float, -12, 12, 0, 0, "dB", MT_Tether, FM, "") \
+    X(TE_SIDE,    "te_side",      "Side",         Float, -12, 12, 0, 0, "dB", MT_Tether, FM, "") \
+    X(TE_MONO,    "te_mono",      "Mono Below",   Float, 0, 400, 0, 120, "Hz", MT_Tether, FM, "") \
+    X(TE_BALANCE, "te_balance",   "Balance",      Float, -1, 1, 0, 0, "pan", MT_Tether, FM, "") \
+    X(TE_FEED,    "te_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Tether, F0, GHOST_FEED) \
+    X(TE_MIX,     "te_mix",       "Mix",          Float, 0, 1, 1, 0, "%", MT_Tether, FM, "")
+
+enum Pid : int
+{
+#define GHOST_ENUM(e, ...) e,
+    GHOST_PARAMS(GHOST_ENUM)
+#undef GHOST_ENUM
+    NUM_PARAMS
+};
+
+struct ParamSpec
+{
+    const char* id;
+    const char* name;
+    Kind kind;
+    float min, max, def, centre;
+    const char* unit;
+    int module;
+    int flags;
+    const char* choices;
+};
+
+const ParamSpec& spec (int pid);
+bool isMorphable (int pid);
+bool isModDestination (int pid);
+
+/** Resolves a parameter's choice list, including the generated lists
+    (@SRC mod sources, @DST mod targets, @MODULES slot modules). */
+juce::StringArray choicesFor (int pid);
+
+/** Range used both by the host parameter and by the DSP. */
+juce::NormalisableRange<float> rangeFor (int pid);
+
+/** Formats a plain value for display using the parameter's unit. */
+juce::String formatValue (int pid, float plain, int maxChars = 16);
+
+juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
+
+// ---- Mod matrix ----------------------------------------------------------
+enum ModSource : int
+{
+    MS_None = 0,
+    MS_W1, MS_W2, MS_W3, MS_W4,
+    MS_EVP, MS_EVPInv, MS_Spectral, MS_Silence, MS_Transient,
+    MS_Slot1, MS_Slot2, MS_Slot3, MS_Slot4, MS_Slot5, MS_Slot6, MS_Slot7, MS_Slot8,
+    MS_Manifest, MS_OuijaX, MS_OuijaY,
+    MS_Count
+};
+juce::StringArray modSourceNames();
+juce::String modSourceShortName (int src);
+
+/** Mod-target choice index (0 = None) -> Pid. */
+const std::vector<int>& modDestinations();
+/** Pid -> mod-target choice index, or 0 when the parameter is not a target. */
+int destIndexForParam (int pid);
+
+// ---- Modules --------------------------------------------------------------
+struct ModuleInfo
+{
+    const char* name;
+    bool spirit;            // Spirit family (haunted) vs Body (everyday)
+    const char* tagline;    // one line shown in the module panel
+};
+const ModuleInfo& moduleInfo (int type);
+juce::StringArray moduleNames();       // includes "Empty" for MT_None
+const std::vector<int>& paramsForModule (int type);
+
+constexpr int kNumSlots = 8;
+constexpr int kNumRoutes = 8;
+constexpr int kNumWanderers = 4;
+inline int slotTypePid (int slot)   { return S1_TYPE + slot * 2; }
+inline int slotBypassPid (int slot) { return S1_BYP + slot * 2; }
+inline int routePid (int route, int field) { return M1_SRC + route * 4 + field; } // field: 0 src,1 dst,2 amt,3 bi
+inline int wandererPid (int w, int field)  { return W1_RATE + w * 4 + field; }    // field: 0 rate,1 min,2 max,3 nerve
+} // namespace ghost

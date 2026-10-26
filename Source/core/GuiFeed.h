@@ -1,0 +1,32 @@
+#pragma once
+// Lock-free telemetry from the audio thread to the GUI. The audio thread only
+// stores relaxed atomics; the GUI polls at its frame rate. Nothing here is read
+// back by the DSP, so the GUI can never change the sound.
+
+#include "Params.h"
+#include "../dsp/Module.h"
+#include <array>
+#include <atomic>
+
+namespace ghost
+{
+struct GuiFeed
+{
+    static constexpr int kBands = 16;
+
+    std::atomic<float> inLevel { 0 }, outLevel { 0 }, wetLevel { 0 }, gainReduction { 0 };
+    std::atomic<float> silence { 1 }, evp { 0 }, spectral { 0 }, transientPulse { 0 };
+    std::atomic<float> manifest { 0 }, ouijaX { 0.5f }, ouijaY { 0.5f }, centroid { 0.3f };
+    std::atomic<uint32_t> hits { 0 };
+    std::atomic<bool> ectoFrozen { false }, grabActive { false };
+    std::atomic<int> latency { 0 };
+    std::array<std::atomic<float>, kNumSlots> slotLevel {};
+    std::array<std::atomic<float>, kNumWanderers> wander {};
+    std::array<std::atomic<float>, NUM_PARAMS> effNorm {};
+    std::array<std::atomic<float>, kBands> bands {};
+    GrainEventSink grains;
+
+    static void put (std::atomic<float>& a, float v) noexcept { a.store (v, std::memory_order_relaxed); }
+    static float get (const std::atomic<float>& a) noexcept   { return a.load (std::memory_order_relaxed); }
+};
+} // namespace ghost
