@@ -14,6 +14,9 @@ defaults:
   run:
     shell: pwsh
 
+permissions:
+  contents: write   # needed to publish a Release on version tags
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -82,6 +85,23 @@ jobs:
         with:
           name: Ghost-Windows-x64
           path: dist/*.zip
+
+      # On a version tag, publish a GitHub Release with the tested zips.
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = @"
+          Ghost $env:GITHUB_REF_NAME for Windows x64 by LowKei Audio.
+
+          - Ghost-VST3-Windows-x64.zip: copy Ghost.vst3 into C:\Program Files\Common Files\VST3, then rescan plugins in your DAW.
+          - Ghost-Standalone-Windows-x64.zip: Ghost.exe, runs without a DAW.
+
+          Built, tested and validated with pluginval (strictness 10) by this workflow.
+          "@
+          gh release create $env:GITHUB_REF_NAME dist\Ghost-VST3-Windows-x64.zip dist\Ghost-Standalone-Windows-x64.zip `
+            --repo $env:GITHUB_REPOSITORY --title "Ghost $env:GITHUB_REF_NAME" --notes $notes
 
       - name: Upload logs
         if: always()
