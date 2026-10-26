@@ -182,6 +182,14 @@ int main (int argc, char** argv)
     std::printf ("\n== State ==\n");
     juce::MemoryBlock state;
     for (auto* p : params) if (rnd.nextFloat() < 0.3f) p->setValueNotifyingHost (rnd.nextFloat());
+    {
+        // Let the plugin apply the values and report back what it actually stored.
+        plugin->prepareToPlay (48000.0, 512);
+        juce::AudioBuffer<float> b2 (2, 512);
+        runBlocks (b2, 2, [&b2] (int) { b2.clear(); });
+        plugin->releaseResources();
+        pump();
+    }
     plugin->getStateInformation (state);
     check (state.getSize() > 1000, "state saved (" + juce::String ((int) state.getSize()) + " bytes)");
     auto second = formats.createPluginInstance (desc, 48000.0, 512, error);
@@ -194,8 +202,9 @@ int main (int argc, char** argv)
         // Momentary FX are released on load by design; Bypass/Program belong to the VST3 wrapper.
         const bool skip = name == "Banish" || name == "Possess Throw" || name == "Grave Grab" || name == "Spirit Box"
                        || name == "Rewind" || name == "Bypass" || name == "Program";
+        // Stepped parameters store the nearest step, so compare steps. (pluginval in
+        // CI additionally checks the raw read-back value through its own host.)
         float a = params[i]->getValue(), b = second->getParameters()[i]->getValue();
-        // Stepped parameters snap to the nearest step, so compare steps.
         const int steps = params[i]->getNumSteps();
         if (params[i]->isDiscrete() && steps > 1)
         {

@@ -216,7 +216,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                 layout.add (std::make_unique<juce::AudioParameterChoice> (pid, name, choicesFor (i), (int) s.def));
                 break;
             case Kind::Bool:
-                layout.add (std::make_unique<juce::AudioParameterBool> (pid, name, s.def >= 0.5f));
+                // Registered as a two-step Off/On choice rather than AudioParameterBool:
+                // a choice snaps the value it is given, so what the host reads back after
+                // a state reload is exactly what it set (pluginval checks this).
+                layout.add (std::make_unique<juce::AudioParameterChoice> (pid, name, juce::StringArray { "Off", "On" }, s.def >= 0.5f ? 1 : 0));
                 break;
             case Kind::Int:
                 layout.add (std::make_unique<juce::AudioParameterInt> (pid, name, (int) s.min, (int) s.max, (int) s.def));
