@@ -7,6 +7,11 @@ name: Build Windows
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Publish a GitHub Release with this tag (e.g. v1.0.0). Leave empty for a test build."
+        required: false
+        default: ""
   push:
     tags: [ "v*" ]
 
@@ -88,20 +93,22 @@ jobs:
 
       # On a version tag, publish a GitHub Release with the tested zips.
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag != '' && inputs.release_tag || github.ref_name }}
         run: |
           $notes = @"
-          Ghost $env:GITHUB_REF_NAME for Windows x64 by LowKei Audio.
+          Ghost $env:TAG for Windows x64 by LowKei Audio.
 
           - Ghost-VST3-Windows-x64.zip: copy Ghost.vst3 into C:\Program Files\Common Files\VST3, then rescan plugins in your DAW.
           - Ghost-Standalone-Windows-x64.zip: Ghost.exe, runs without a DAW.
 
           Built, tested and validated with pluginval (strictness 10) by this workflow.
           "@
-          gh release create $env:GITHUB_REF_NAME dist\Ghost-VST3-Windows-x64.zip dist\Ghost-Standalone-Windows-x64.zip `
-            --repo $env:GITHUB_REPOSITORY --title "Ghost $env:GITHUB_REF_NAME" --notes $notes
+          # --target creates the tag on this exact commit when it does not exist yet.
+          gh release create $env:TAG dist\Ghost-VST3-Windows-x64.zip dist\Ghost-Standalone-Windows-x64.zip `
+            --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --title "Ghost $env:TAG" --notes $notes
 
       - name: Upload logs
         if: always()
