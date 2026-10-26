@@ -2,7 +2,7 @@
   Builds Ghost on Windows (VST3 + standalone) and runs the test tools.
 
   Requirements (one-time):
-    * Visual Studio 2022 or Build Tools 2022 with "Desktop development with C++"
+    * Visual Studio (2022 or newer) or its Build Tools with "Desktop development with C++"
     * CMake 3.22+ (included with Visual Studio) and Git
 
   Usage (from the repo folder, in PowerShell):
@@ -19,7 +19,8 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 Write-Host "Configuring..." -ForegroundColor Cyan
-cmake -B build -G "Visual Studio 17 2022" -A x64 -DGHOST_BUILD_TESTS=ON
+# No -G: CMake picks the newest Visual Studio installed.
+cmake -B build -A x64 -DGHOST_BUILD_TESTS=ON
 if ($LASTEXITCODE -ne 0) { throw "CMake configure failed" }
 
 Write-Host "Building (first build downloads JUCE and takes several minutes)..." -ForegroundColor Cyan
