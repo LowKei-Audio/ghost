@@ -304,6 +304,10 @@ juce::NormalisableRange<float> rangeFor (int pid);
 
 /** Formats a plain value for display using the parameter's unit. */
 juce::String formatValue (int pid, float plain, int maxChars = 16);
+/** The inverse of formatValue: parses typed text ("6%", "1.2 kHz", "L 30",
+    "HP 40%", "Off") back to a plain value, so hosts that let you type a value
+    (and CLAP's text round-trip check) get exactly what the display shows. */
+float parseValue (int pid, const juce::String& text);
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 

@@ -1,10 +1,10 @@
 ; Ghost Windows installer (Inno Setup 6). Same layout as the other LowKei Audio plug-ins.
-; Built by CI: iscc /DAppVersion=1.0.1 /DBuildDir=..\build installer\Ghost.iss
-; Installs the VST3 plug-in to the standard shared folder (every DAW scans it)
-; and, optionally, the standalone app with a Start menu shortcut.
+; Built by CI: iscc /DAppVersion=1.1.0 /DBuildDir=..\build installer\Ghost.iss
+; Installs the VST3 and CLAP plug-ins to the standard shared folders (every DAW
+; scans them) and, optionally, the standalone app with a Start menu shortcut.
 
 #ifndef AppVersion
-  #define AppVersion "1.0.1"
+  #define AppVersion "1.1.0"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\build"
@@ -33,16 +33,18 @@ UninstallDisplayName=Ghost {#AppVersion}
 UninstallDisplayIcon={app}\Ghost.exe
 
 [Types]
-Name: "full"; Description: "VST3 plug-in and standalone app"
-Name: "plugins"; Description: "Plug-in only"
+Name: "full"; Description: "VST3 and CLAP plug-ins plus the standalone app"
+Name: "plugins"; Description: "Plug-ins only"
 Name: "custom"; Description: "Custom"; Flags: iscustom
 
 [Components]
 Name: "vst3"; Description: "VST3 plug-in (Serato Studio, FL Studio, Ableton Live, Cubase, Studio One)"; Types: full plugins custom
+Name: "clap"; Description: "CLAP plug-in (Bitwig Studio, Reaper, FL Studio)"; Types: full plugins custom
 Name: "standalone"; Description: "Standalone app with the audition player (no DAW needed)"; Types: full
 
 [Files]
 Source: "{#Artefacts}\VST3\Ghost.vst3\*"; DestDir: "{commoncf64}\VST3\Ghost.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#Artefacts}\CLAP\Ghost.clap"; DestDir: "{commoncf64}\CLAP"; Components: clap; Flags: ignoreversion
 Source: "{#Artefacts}\Standalone\Ghost.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
 Source: "..\README.pdf"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme

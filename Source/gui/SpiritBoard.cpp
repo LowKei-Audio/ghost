@@ -89,15 +89,15 @@ void SpiritBoard::paint (juce::Graphics& g)
         const bool valid = proc.cornerValid (k);
         if (on && valid)
         {
-            g.setColour (theme::ecto.withAlpha (0.15f + 0.6f * w[k]));
+            g.setColour (theme::display::ecto.withAlpha (0.15f + 0.6f * w[k]));
             g.drawLine ({ pp, cc }, 1.0f + 2.0f * w[k]);
         }
         const auto circle = juce::Rectangle<float> (30.0f, 30.0f).withCentre (cc);
-        g.setColour (valid ? theme::ecto.withAlpha (on ? 0.3f : 0.15f) : theme::panelHi);
+        g.setColour (valid ? theme::display::ecto.withAlpha (on ? 0.3f : 0.15f) : theme::display::panelHi);
         g.fillEllipse (circle);
-        g.setColour (valid ? theme::ecto : juce::Colour (0xff8a7553));
+        g.setColour (valid ? theme::display::ecto : juce::Colour (0xff8a7553));
         g.drawEllipse (circle, 1.2f);
-        g.setColour (valid ? theme::text : theme::textDim);
+        g.setColour (valid ? theme::display::text : theme::display::textDim);
         g.setFont (theme::font (13.0f, true));
         g.drawText (juce::String::charToString ((juce::juce_wchar) ('A' + k)), circle, juce::Justification::centred);
     }
@@ -116,7 +116,7 @@ void SpiritBoard::paint (juce::Graphics& g)
     const auto lens = juce::Rectangle<float> (13.0f, 13.0f).withCentre (pp.translated (0.0f, -2.0f));
     g.setColour (juce::Colour (0xff0e0b09));
     g.fillEllipse (lens);
-    g.setColour (theme::ecto.withAlpha (on ? 0.8f : 0.3f));
+    g.setColour (theme::display::ecto.withAlpha (on ? 0.8f : 0.3f));
     g.drawEllipse (lens, 1.2f);
 
     // Side panel text.
@@ -130,7 +130,7 @@ void SpiritBoard::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colours::black.withAlpha (0.35f));
         g.fillRoundedRectangle (b, 14.0f);
-        theme::drawLabel (g, "Board off", b.toNearestInt(), juce::Justification::centred, theme::text, 13.0f);
+        theme::drawLabel (g, "Board off", b.toNearestInt(), juce::Justification::centred, theme::display::text, 13.0f);
     }
 }
 

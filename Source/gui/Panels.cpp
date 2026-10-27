@@ -427,7 +427,9 @@ public:
         owner.repaint();
         for (auto* t : owner.tiles) t->repaint();
         if (owner.onSelectionChanged) owner.onSelectionChanged();
-        if (e.mods.isPopupMenu() || (wasSelected && type > 0)) showMenu();
+        // Pro: a second click (or right-click) changes the module. Easy has no
+        // module panel, so every click opens the module menu.
+        if (e.mods.isPopupMenu() || owner.isEasy() || (wasSelected && type > 0)) showMenu();
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
@@ -504,6 +506,13 @@ ChainStrip::ChainStrip (GhostProcessor& p) : proc (p)
 {
     for (int s = 0; s < kNumSlots; ++s)
         addAndMakeVisible (tiles.add (new Tile (p, *this, s)));
+    // Routing lives with the chain it describes.
+    seance.setTooltip ("Seance: modules run in series, left to right.");
+    parallel.setTooltip ("Parallel: every slot hears the same input and their effects are summed. Combine with slot-level mod sources for Cross-Haunt.");
+    seance.onClick = [this] { proc.setParamValue (GL_ROUTING, 0.0f); };
+    parallel.onClick = [this] { proc.setParamValue (GL_ROUTING, 1.0f); };
+    addAndMakeVisible (seance);
+    addAndMakeVisible (parallel);
 }
 
 ChainStrip::~ChainStrip() = default;
@@ -511,7 +520,11 @@ ChainStrip::~ChainStrip() = default;
 void ChainStrip::resized()
 {
     auto r = getLocalBounds().reduced (10, 6);
-    r.removeFromTop (18);
+    auto head = r.removeFromTop (20);
+    parallel.setBounds (head.removeFromRight (78).withTrimmedBottom (2));
+    head.removeFromRight (4);
+    seance.setBounds (head.removeFromRight (70).withTrimmedBottom (2));
+    r.removeFromTop (4);
     const int gap = 12;
     const int w = (r.getWidth() - gap * (kNumSlots - 1)) / kNumSlots;
     for (int s = 0; s < kNumSlots; ++s)
@@ -522,7 +535,8 @@ void ChainStrip::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().reduced (10, 6);
     const bool parallel = proc.paramValue (GL_ROUTING) >= 0.5f;
-    theme::drawLabel (g, parallel ? "Chain: parallel (every slot hears the input)" : "Chain: seance (in series, left to right)", r.removeFromTop (16));
+    theme::drawLabel (g, parallel ? "Chain: parallel (every slot hears the input)" : "Chain: seance (in series, left to right)",
+                      r.removeFromTop (18).withTrimmedRight (160));
     // Connectors between tiles.
     g.setColour (theme::textDim.withAlpha (0.7f));
     for (int s = 0; s + 1 < kNumSlots; ++s)
@@ -547,7 +561,87 @@ void ChainStrip::refresh()
 {
     for (auto* t : tiles) t->refresh();
     const int routing = (int) proc.paramValue (GL_ROUTING);
-    if (routing != shownRouting) { shownRouting = routing; repaint(); }
+    if (routing != shownRouting)
+    {
+        shownRouting = routing;
+        seance.setToggleState (routing == 0, juce::dontSendNotification);
+        parallel.setToggleState (routing == 1, juce::dontSendNotification);
+        repaint();
+    }
+}
+
+// =============================================================================
+// SlotMixPanel (Easy view)
+// =============================================================================
+namespace
+{
+    /** The Mix parameter of a module type (every module has one), or -1. */
+    int mixPidFor (int type)
+    {
+        if (type <= MT_None) return -1;
+        for (int pid : paramsForModule (type))
+            if (juce::String (spec (pid).id).endsWith ("_mix")) return pid;
+        return -1;
+    }
+}
+
+SlotMixPanel::SlotMixPanel (GhostProcessor& p) : proc (p)
+{
+    shownType.fill (-1);
+}
+
+void SlotMixPanel::rebuild (int slot)
+{
+    const int type = (int) proc.paramValue (slotTypePid (slot));
+    shownType[(size_t) slot] = type;
+    knobs[(size_t) slot].reset();
+    if (const int pid = mixPidFor (type); pid >= 0)
+    {
+        knobs[(size_t) slot] = std::make_unique<ParamKnob> (proc, pid, juce::String (moduleInfo (type).name));
+        addAndMakeVisible (*knobs[(size_t) slot]);
+    }
+    resized();
+    repaint();
+}
+
+void SlotMixPanel::resized()
+{
+    auto r = getLocalBounds().reduced (12, 8);
+    r.removeFromTop (18);
+    const int w = r.getWidth() / kNumSlots;
+    for (int s = 0; s < kNumSlots; ++s)
+        if (knobs[(size_t) s] != nullptr)
+            knobs[(size_t) s]->setBounds (r.getX() + s * w + (w - std::min (w, 104)) / 2, r.getY(), std::min (w, 104), r.getHeight());
+}
+
+void SlotMixPanel::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().reduced (12, 8);
+    theme::drawLabel (g, "Slot mix: how much of each effect you hear", r.removeFromTop (16));
+    const int w = r.getWidth() / kNumSlots;
+    for (int s = 0; s < kNumSlots; ++s)
+    {
+        auto cell = juce::Rectangle<int> (r.getX() + s * w, r.getY(), w, r.getHeight());
+        g.setColour (theme::textDim);
+        g.setFont (theme::font (11.0f, true));
+        g.drawText (juce::String (s + 1), cell.removeFromTop (14).withTrimmedLeft (6), juce::Justification::centredLeft);
+        if (knobs[(size_t) s] == nullptr)
+            theme::drawLabel (g, "Empty", cell, juce::Justification::centred);
+        if (s > 0)
+        {
+            g.setColour (theme::line);
+            g.drawVerticalLine (cell.getX(), (float) cell.getY() + 10.0f, (float) cell.getBottom() - 10.0f);
+        }
+    }
+}
+
+void SlotMixPanel::refresh()
+{
+    for (int s = 0; s < kNumSlots; ++s)
+    {
+        if ((int) proc.paramValue (slotTypePid (s)) != shownType[(size_t) s]) rebuild (s);
+        if (knobs[(size_t) s] != nullptr) knobs[(size_t) s]->refresh();
+    }
 }
 
 // =============================================================================
@@ -565,7 +659,7 @@ FxPanel::FxPanel (GhostProcessor& p)
         { FX_BANISH, "Banish", "Sucks the tail out with a reverse swell over one beat, then silence. A drop transition.", theme::danger },
         { FX_POSSESS, "Possess", "Throws Manifest to 100% while held, then snaps back.", theme::manifest },
         { FX_GRAB, "Grave Grab", "Freezes the current moment while held, then lets it decay.", theme::mist },
-        { FX_SPIRIT, "Spirit Box", "Radio-scan through the sound in beat-synced steps, with static.", juce::Colour (0xfff5e76b) },
+        { FX_SPIRIT, "Spirit Box", "Radio-scan through the sound in beat-synced steps, with static.", theme::sourceColour (MS_Spectral) },
         { FX_REWIND, "Rewind", "Replays the last beat (or 1/2 or 2) backwards while held.", theme::spirit },
     };
     for (auto& d : defs)
@@ -578,6 +672,20 @@ void FxPanel::resized()
 {
     auto r = getLocalBounds().reduced (12, 8);
     r.removeFromTop (16);
+    if (getHeight() > 250)
+    {
+        // Tall (Easy view): a big Manifest on top, the pads two by two underneath.
+        manifest.setBounds (r.removeFromTop (150).withSizeKeepingCentre (150, 150));
+        r.removeFromTop (22);
+        const int rowH = r.getHeight() / 3, colW = r.getWidth() / 2;
+        for (int i = 0; i < 5; ++i)
+            pads[i]->setBounds (r.getX() + (i % 2) * colW, r.getY() + (i / 2) * rowH, colW, rowH - 6);
+        auto combos = juce::Rectangle<int> (r.getX() + colW, r.getY() + 2 * rowH, colW, rowH - 6).reduced (3, 0);
+        rewindLen.setBounds (combos.removeFromTop (combos.getHeight() / 2));
+        spiritRate.setBounds (combos);
+        for (int i = 0; i < 5; ++i) pads[i]->setBounds (pads[i]->getBounds().reduced (3, 0));
+        return;
+    }
     manifest.setBounds (r.removeFromLeft (118));
     r.removeFromLeft (10);
     // Three pads on top; two pads plus the two option boxes underneath.
@@ -595,6 +703,12 @@ void FxPanel::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().reduced (12, 8);
     auto head = r.removeFromTop (14);
+    if (getHeight() > 250)
+    {
+        theme::drawLabel (g, "Manifest", head, juce::Justification::centredLeft, theme::manifest);
+        theme::drawLabel (g, "Special FX (hold; right-click latches)", r.withTrimmedTop (152).removeFromTop (16));
+        return;
+    }
     theme::drawLabel (g, "Manifest", head.removeFromLeft (118), juce::Justification::centredLeft, theme::manifest);
     head.removeFromLeft (10);
     theme::drawLabel (g, "Special FX (hold; right-click latches)", head);
@@ -675,17 +789,35 @@ void OutputPanel::refresh()
 // =============================================================================
 TopBar::TopBar (GhostProcessor& p) : proc (p), afterlife (p, GL_AFTERLIFE, "AFTERLIFE")
 {
-    for (auto* b : { &prev, &next, &presetButton, &save, &seance, &parallel, &reseed, &settings })
+    for (auto* b : { &prev, &next, &presetButton, &save, &slotA, &slotB, &copy, &reseed, &settings, &easyButton, &proButton })
         addAndMakeVisible (b);
     addAndMakeVisible (afterlife);
     prev.onClick = [this] { step (-1); };
     next.onClick = [this] { step (1); };
     presetButton.onClick = [this] { showPresetMenu(); };
     save.onClick = [this] { savePreset(); };
-    seance.setTooltip ("Seance: modules run in series, left to right.");
-    parallel.setTooltip ("Parallel: every slot hears the same input and their effects are summed. Combine with slot-level mod sources for Cross-Haunt.");
-    seance.onClick = [this] { proc.setParamValue (GL_ROUTING, 0.0f); };
-    parallel.onClick = [this] { proc.setParamValue (GL_ROUTING, 1.0f); };
+
+    // A/B compare + morph. The slots and the morph position are session state
+    // (saved with the project), never part of a preset.
+    for (auto* b : { &slotA, &slotB })
+    {
+        b->setRadioGroupId (0xAB);
+        b->setClickingTogglesState (true);
+    }
+    slotA.setTooltip ("Sound A. Switch between A and B to compare two versions of your sound.");
+    slotB.setTooltip ("Sound B. The first visit starts as a copy of A, so nothing is lost.");
+    slotA.onClick = [this] { proc.selectSlot (0); };
+    slotB.onClick = [this] { proc.selectSlot (1); };
+    copy.setTooltip ("Copy the sound you hear into the other slot.");
+    copy.onClick = [this] { proc.copyActiveToOtherSlot(); };
+    morph.setSliderStyle (juce::Slider::LinearHorizontal);
+    morph.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    morph.setRange (0.0, 1.0);
+    morph.setDoubleClickReturnValue (true, 0.0);
+    morph.setTooltip ("Morph: blends every control between A (left) and B (right). Switches and module choices flip halfway.");
+    morph.onValueChange = [this] { if (morph.isMouseButtonDown()) proc.morph ((float) morph.getValue()); };
+    addAndMakeVisible (morph);
+
     afterlife.setTooltip ("Afterlife: the effects only come through when you stop playing. The ghost lives in the silence.");
     reseed.setTooltip ("New seed: every random choice (Wanderers, grains, bursts) changes, and renders stay repeatable.");
     reseed.onClick = [this]
@@ -693,28 +825,54 @@ TopBar::TopBar (GhostProcessor& p) : proc (p), afterlife (p, GL_AFTERLIFE, "AFTE
         const int seed = (int) proc.paramValue (GL_SEED);
         proc.setParamValue (GL_SEED, (float) (1 + (int) (rng::hash ((uint32_t) seed, 0x5EEDu) % 9999u)));
     };
+
+    // Easy / Pro: a view choice, saved with the session, not automatable.
+    for (auto* b : { &easyButton, &proButton })
+    {
+        b->setRadioGroupId (0xE5);
+        b->setClickingTogglesState (true);
+    }
+    easyButton.setTooltip ("Easy: the Room, Manifest, the special FX and one Mix knob per slot.");
+    proButton.setTooltip ("Pro: every control, including each module's panel, the Spirit Board, Haunt and the mod matrix.");
+    auto setMode = [this] (bool pro)
+    {
+        if (proc.ui.proMode == pro) return;
+        proc.ui.proMode = pro;
+        if (onModeChanged) onModeChanged();
+    };
+    easyButton.onClick = [setMode] { setMode (false); };
+    proButton.onClick = [setMode] { setMode (true); };
     settings.onClick = [this] { showSettings(); };
 }
 
 void TopBar::resized()
 {
     auto r = getLocalBounds().reduced (12, 12);
-    r.removeFromLeft (196);
-    prev.setBounds (r.removeFromLeft (30));
+    r.removeFromLeft (190);
+    prev.setBounds (r.removeFromLeft (28));
     r.removeFromLeft (4);
-    presetButton.setBounds (r.removeFromLeft (250));
+    presetButton.setBounds (r.removeFromLeft (172));
     r.removeFromLeft (4);
-    next.setBounds (r.removeFromLeft (30));
+    next.setBounds (r.removeFromLeft (28));
     r.removeFromLeft (6);
-    save.setBounds (r.removeFromLeft (58));
-    settings.setBounds (r.removeFromRight (92));
+    save.setBounds (r.removeFromLeft (52));
+    r.removeFromLeft (14);
+    slotA.setBounds (r.removeFromLeft (30));
+    r.removeFromLeft (3);
+    slotB.setBounds (r.removeFromLeft (30));
+    r.removeFromLeft (5);
+    copy.setBounds (r.removeFromLeft (50));
+    r.removeFromLeft (8);
+    morph.setBounds (r.removeFromLeft (96).withTrimmedTop (12).translated (0, 2));
+
+    settings.setBounds (r.removeFromRight (84));
     r.removeFromRight (8);
-    reseed.setBounds (r.removeFromRight (74));
-    r.removeFromRight (80); // seed readout
-    afterlife.setBounds (r.removeFromRight (100));
-    r.removeFromRight (8);
-    parallel.setBounds (r.removeFromRight (86));
-    seance.setBounds (r.removeFromRight (76));
+    proButton.setBounds (r.removeFromRight (46));
+    easyButton.setBounds (r.removeFromRight (50));
+    r.removeFromRight (10);
+    reseed.setBounds (r.removeFromRight (68));
+    r.removeFromRight (70); // seed readout
+    afterlife.setBounds (r.removeFromRight (92));
 }
 
 void TopBar::paint (juce::Graphics& g)
@@ -723,20 +881,21 @@ void TopBar::paint (juce::Graphics& g)
     g.setColour (theme::line);
     g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
     // Wordmark with a soft ectoplasm glow.
-    auto mark = getLocalBounds().reduced (14, 8).removeFromLeft (190);
+    auto mark = getLocalBounds().reduced (14, 8).removeFromLeft (186);
     g.setFont (theme::font (26.0f, true));
     for (int i = 3; i >= 1; --i)
     {
         g.setColour (theme::ecto.withAlpha (0.07f));
-        g.drawText ("GHOST", mark.translated (0, 0).expanded (i, 0), juce::Justification::centredLeft);
+        g.drawText ("GHOST", mark.expanded (i, 0), juce::Justification::centredLeft);
     }
     g.setColour (theme::text);
     g.drawText ("GHOST", mark, juce::Justification::centredLeft);
     g.setColour (theme::textDim);
     g.setFont (theme::font (11.0f, true));
     g.drawText ("LOWKEI AUDIO", mark.withTrimmedLeft (96), juce::Justification::centredLeft);
-    // Seed readout.
-    auto seedArea = reseed.getBounds().translated (-80, 0).withWidth (76);
+    // Morph label above its slider, and the seed readout.
+    theme::drawLabel (g, "Morph A-B", morph.getBounds().withY (8).withHeight (14), juce::Justification::centred, theme::textDim, 10.0f);
+    auto seedArea = reseed.getBounds().translated (-70, 0).withWidth (66);
     theme::drawLabel (g, "Seed " + juce::String ((int) proc.paramValue (GL_SEED)), seedArea, juce::Justification::centredRight, theme::text);
 }
 
@@ -746,12 +905,20 @@ void TopBar::refresh()
     if (name != shownPreset) { shownPreset = name; presetButton.setButtonText (name); }
     const int seed = (int) proc.paramValue (GL_SEED);
     if (seed != shownSeed) { shownSeed = seed; repaint(); }
-    const int routing = (int) proc.paramValue (GL_ROUTING);
-    if (routing != shownRouting)
+    if (proc.getActiveSlot() != shownSlot)
     {
-        shownRouting = routing;
-        seance.setToggleState (routing == 0, juce::dontSendNotification);
-        parallel.setToggleState (routing == 1, juce::dontSendNotification);
+        shownSlot = proc.getActiveSlot();
+        slotA.setToggleState (shownSlot == 0, juce::dontSendNotification);
+        slotB.setToggleState (shownSlot == 1, juce::dontSendNotification);
+        copy.setButtonText (shownSlot == 0 ? "A > B" : "B > A");
+    }
+    if (! morph.isMouseButtonDown() && std::abs ((float) morph.getValue() - proc.getMorph()) > 1.0e-4f)
+        morph.setValue (proc.getMorph(), juce::dontSendNotification);
+    if (proc.ui.proMode != shownPro || ! (easyButton.getToggleState() || proButton.getToggleState()))
+    {
+        shownPro = proc.ui.proMode;
+        easyButton.setToggleState (! shownPro, juce::dontSendNotification);
+        proButton.setToggleState (shownPro, juce::dontSendNotification);
     }
 }
 
@@ -826,6 +993,23 @@ void TopBar::showSettings()
             if (onSettingsChanged) onSettingsChanged();
         });
     m.addSubMenu ("Window size", size);
+
+    // Theme: a per-user choice (every Ghost window follows it). The editor
+    // notices the change on its next frame and redraws in the new palette.
+    juce::PopupMenu themeMenu;
+    const auto choice = theme::loadChoice();
+    const std::pair<theme::Choice, const char*> themes[] = { { theme::Choice::FollowSystem, "Follow system" },
+                                                             { theme::Choice::Dark, "Dark" },
+                                                             { theme::Choice::Light, "Light" } };
+    for (auto& [c, name] : themes)
+        themeMenu.addItem (name, true, choice == c, [c] { theme::saveChoice (c); theme::apply (theme::wantsDark (c)); });
+    m.addSubMenu ("Theme", themeMenu);
+
+    m.addSeparator();
+    const int mapped = proc.midiLearn.numMappings();
+    m.addItem ("Forget all MIDI mappings" + (mapped > 0 ? " (" + juce::String (mapped) + ")" : juce::String()), mapped > 0, false,
+               [this] { proc.midiLearn.clearAll(); });
+    m.addItem ("MIDI: right-click a knob or switch to learn. Notes 36-40 play the pads.", false, false, nullptr);
     m.addSeparator();
     m.addItem ("Ghost " + juce::String (JucePlugin_VersionString) + " by LowKei Audio", false, false, nullptr);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&settings));

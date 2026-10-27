@@ -4,10 +4,10 @@ namespace ghost
 {
 // ---- Content ----------------------------------------------------------------
 GhostContent::GhostContent (GhostProcessor& p)
-    : proc (p), topBar (p), room (p), board (p), haunt (p), matrix (p), modulePanel (p), fx (p), chain (p), output (p)
+    : proc (p), topBar (p), room (p), board (p), haunt (p), matrix (p), modulePanel (p), fx (p), slotMix (p), chain (p), output (p)
 {
     setOpaque (true);
-    for (auto* c : std::initializer_list<juce::Component*> { &topBar, &room, &board, &haunt, &matrix, &modulePanel, &fx, &chain, &output })
+    for (auto* c : std::initializer_list<juce::Component*> { &topBar, &room, &board, &haunt, &matrix, &modulePanel, &fx, &slotMix, &chain, &output })
         addAndMakeVisible (c);
     for (auto* t : { &tabBoard, &tabHaunt, &tabMatrix })
     {
@@ -24,6 +24,7 @@ GhostContent::GhostContent (GhostProcessor& p)
     chain.onSelectionChanged = [this] { modulePanel.refresh(); };
     modulePanel.onModuleChosen = [this] { chain.refresh(); };
     topBar.onSettingsChanged = [this] { if (onSettingsChanged) onSettingsChanged(); };
+    topBar.onModeChanged = [this] { applyMode(); };
 
     if (proc.isStandalone())
     {
@@ -31,15 +32,28 @@ GhostContent::GhostContent (GhostProcessor& p)
         addAndMakeVisible (*standaloneBar);
     }
     setSize (kWidth, kHeight + (standaloneBar ? kStandaloneBar : 0));
-    showTab (proc.ui.rightTab);
+    applyMode();
+}
+
+void GhostContent::applyMode()
+{
+    const bool pro = proc.ui.proMode;
+    for (auto* c : std::initializer_list<juce::Component*> { &tabBoard, &tabHaunt, &tabMatrix, &modulePanel })
+        c->setVisible (pro);
+    slotMix.setVisible (! pro);
+    chain.setEasy (! pro);
+    showTab (proc.ui.rightTab); // hides the right-hand panels in Easy
+    resized();
+    repaint();
 }
 
 void GhostContent::showTab (int tab)
 {
     proc.ui.rightTab = juce::jlimit (0, 2, tab);
-    board.setVisible (proc.ui.rightTab == 0);
-    haunt.setVisible (proc.ui.rightTab == 1);
-    matrix.setVisible (proc.ui.rightTab == 2);
+    const bool pro = proc.ui.proMode;
+    board.setVisible (pro && proc.ui.rightTab == 0);
+    haunt.setVisible (pro && proc.ui.rightTab == 1);
+    matrix.setVisible (pro && proc.ui.rightTab == 2);
     tabBoard.setToggleState (proc.ui.rightTab == 0, juce::dontSendNotification);
     tabHaunt.setToggleState (proc.ui.rightTab == 1, juce::dontSendNotification);
     tabMatrix.setToggleState (proc.ui.rightTab == 2, juce::dontSendNotification);
@@ -49,6 +63,15 @@ void GhostContent::resized()
 {
     auto r = juce::Rectangle<int> (0, 0, kWidth, kHeight);
     topBar.setBounds (r.removeFromTop (56));
+    if (proc.ui.proMode) layoutPro (r);
+    else                 layoutEasy (r);
+    if (standaloneBar)
+        standaloneBar->setBounds (0, kHeight, kWidth, kStandaloneBar);
+}
+
+void GhostContent::layoutPro (juce::Rectangle<int> r)
+{
+    mixArea = {};
     auto middle = r.removeFromTop (410).reduced (10, 8);
     roomArea = middle.removeFromLeft (712);
     room.setBounds (roomArea);
@@ -78,16 +101,35 @@ void GhostContent::resized()
     outputArea = bottom;
     chain.setBounds (chainArea);
     output.setBounds (outputArea);
+}
 
-    if (standaloneBar)
-        standaloneBar->setBounds (0, kHeight, kWidth, kStandaloneBar);
+void GhostContent::layoutEasy (juce::Rectangle<int> r)
+{
+    rightArea = moduleArea = {};
+    // The Room takes the big space; Manifest and the pads stand beside it.
+    auto middle = r.removeFromTop (444).reduced (10, 8);
+    roomArea = middle.removeFromLeft (800);
+    room.setBounds (roomArea);
+    middle.removeFromLeft (10);
+    fxArea = middle;
+    fx.setBounds (fxArea);
+
+    mixArea = r.removeFromTop (140).reduced (10, 0);
+    slotMix.setBounds (mixArea);
+
+    auto bottom = r.reduced (10, 8);
+    chainArea = bottom.removeFromLeft (792);
+    bottom.removeFromLeft (10);
+    outputArea = bottom;
+    chain.setBounds (chainArea);
+    output.setBounds (outputArea);
 }
 
 void GhostContent::paint (juce::Graphics& g)
 {
     g.fillAll (theme::bg);
-    theme::drawPanel (g, rightArea.toFloat());
-    theme::drawPanel (g, moduleArea.toFloat());
+    for (auto area : { rightArea, moduleArea, mixArea })
+        if (! area.isEmpty()) theme::drawPanel (g, area.toFloat());
     theme::drawPanel (g, fxArea.toFloat());
     theme::drawPanel (g, chainArea.toFloat());
     theme::drawPanel (g, outputArea.toFloat());
@@ -102,7 +144,8 @@ void GhostContent::tick (float dt)
     if (board.isVisible()) board.refresh();
     if (haunt.isVisible()) haunt.refresh();
     if (matrix.isVisible()) matrix.refresh();
-    modulePanel.refresh();
+    if (modulePanel.isVisible()) modulePanel.refresh();
+    if (slotMix.isVisible()) slotMix.refresh();
     fx.refresh();
     chain.refresh();
     output.refresh();
@@ -110,14 +153,13 @@ void GhostContent::tick (float dt)
 }
 
 // ---- Editor -------------------------------------------------------------------
-GhostEditor::GhostEditor (GhostProcessor& p) : AudioProcessorEditor (p), proc (p), content (p)
+GhostEditor::GhostEditor (GhostProcessor& p) : AudioProcessorEditor (p), proc (p)
 {
+    // Theme: the user's choice (Follow system by default), shared by every Ghost window.
+    theme::apply (theme::wantsDark (theme::loadChoice()));
+    juce::Desktop::getInstance().addDarkModeSettingListener (this);
     setLookAndFeel (&lnf);
-    content.setLookAndFeel (&lnf);
-    addAndMakeVisible (content);
-    tooltips = std::make_unique<juce::TooltipWindow> (&content, 700);
-    tooltips->setLookAndFeel (&lnf);
-    content.onSettingsChanged = [this] { applySettings(); };
+    buildContent();
 
     const double aspect = (double) GhostContent::kWidth / (double) baseHeight();
     setResizable (true, true);
@@ -143,9 +185,36 @@ GhostEditor::GhostEditor (GhostProcessor& p) : AudioProcessorEditor (p), proc (p
 GhostEditor::~GhostEditor()
 {
     stopTimer();
+    juce::Desktop::getInstance().removeDarkModeSettingListener (this);
     tooltips.reset();
-    content.setLookAndFeel (nullptr);
+    if (content) content->setLookAndFeel (nullptr);
+    content.reset();
     setLookAndFeel (nullptr);
+}
+
+void GhostEditor::buildContent()
+{
+    // Rebuilt from scratch on a theme change, so every colour picked up at
+    // construction (accents, pads, look-and-feel ids) comes from the new palette.
+    tooltips.reset();
+    if (content) content->setLookAndFeel (nullptr);
+    content.reset();
+    lnf.applyColours();
+    content = std::make_unique<GhostContent> (proc);
+    content->setLookAndFeel (&lnf);
+    content->onSettingsChanged = [this] { applySettings(); };
+    addAndMakeVisible (*content);
+    tooltips = std::make_unique<juce::TooltipWindow> (content.get(), 700);
+    tooltips->setLookAndFeel (&lnf);
+    shownThemeGeneration = theme::generation;
+    resized();
+}
+
+void GhostEditor::darkModeSettingChanged()
+{
+    // Only "Follow system" follows the OS; the rebuild happens on the next frame.
+    if (theme::loadChoice() == theme::Choice::FollowSystem)
+        theme::apply (juce::Desktop::getInstance().isDarkModeActive());
 }
 
 int GhostEditor::baseHeight() const
@@ -155,9 +224,10 @@ int GhostEditor::baseHeight() const
 
 void GhostEditor::resized()
 {
+    if (content == nullptr || getWidth() <= 0) return;
     const float s = (float) getWidth() / (float) GhostContent::kWidth;
-    content.setTransform (juce::AffineTransform::scale (s));
-    content.setBounds (0, 0, GhostContent::kWidth, baseHeight());
+    content->setTransform (juce::AffineTransform::scale (s));
+    content->setBounds (0, 0, GhostContent::kWidth, baseHeight());
     if (std::abs (s - proc.ui.scale) > 0.005f) proc.ui.scaleChosen = true; // the user resized the window
     proc.ui.scale = s;
 }
@@ -189,8 +259,12 @@ void GhostEditor::timerCallback()
     const double now = juce::Time::getMillisecondCounterHiRes();
     const float dt = (float) juce::jlimit (0.0, 0.1, (now - lastTick) * 0.001);
     lastTick = now;
+    // A theme change (OS setting, Settings menu, or another Ghost window) rebuilds
+    // the controls here, outside any menu callback that belongs to them.
+    if (theme::generation != shownThemeGeneration)
+        buildContent();
     if (! isShowing()) return; // nothing to draw: costs nothing while hidden
-    content.tick (dt);
+    content->tick (dt);
 }
 } // namespace ghost
 

@@ -251,7 +251,7 @@ void RoomView::renderScene (juce::Graphics& g)
         const float y = (p.y + 0.04f * std::cos (time * p.speed * 4.1f + p.phase)) * h + off.y;
         const float size = p.scale * h * (0.85f + 0.6f * energy);
         const float alpha = juce::jlimit (0.0f, 0.6f, 0.06f + 0.32f * wet + 0.18f * energy + 0.2f * grabGlow);
-        g.setColour (tint.interpolatedWith (theme::mist, grabGlow).withAlpha (alpha));
+        g.setColour (tint.interpolatedWith (theme::display::mist, grabGlow).withAlpha (alpha));
         g.drawImage (sprites[(size_t) p.image], juce::Rectangle<float> (size * 1.6f, size).withCentre ({ x, y }),
                      juce::RectanglePlacement::stretchToFit, true);
     }
@@ -260,7 +260,7 @@ void RoomView::renderScene (juce::Graphics& g)
     for (const auto& q : particles)
     {
         const float a = juce::jlimit (0.0f, 1.0f, q.life / q.maxLife);
-        g.setColour ((q.reverse ? theme::manifest : theme::spirit).withAlpha (0.7f * a));
+        g.setColour ((q.reverse ? theme::display::manifest : theme::display::spirit).withAlpha (0.7f * a));
         g.fillEllipse (juce::Rectangle<float> (q.size, q.size).withCentre ({ q.x + off.x, q.y + off.y }));
     }
 
@@ -277,18 +277,18 @@ void RoomView::renderScene (juce::Graphics& g)
     for (size_t i = trail.size(); i-- > 1;)
     {
         const float a = (1.0f - (float) i / (float) trail.size()) * 0.25f * vis;
-        g.setColour (theme::ecto.withAlpha (a));
+        g.setColour (theme::display::ecto.withAlpha (a));
         g.fillEllipse (juce::Rectangle<float> (rad * 1.2f, rad * 1.2f).withCentre (trail[i] + off));
     }
-    juce::ColourGradient halo (theme::ecto.withAlpha (0.45f * vis), wp.x, wp.y, theme::ecto.withAlpha (0.0f), wp.x + rad * 3.2f, wp.y, true);
+    juce::ColourGradient halo (theme::display::ecto.withAlpha (0.45f * vis), wp.x, wp.y, theme::display::ecto.withAlpha (0.0f), wp.x + rad * 3.2f, wp.y, true);
     g.setGradientFill (halo);
     g.fillEllipse (juce::Rectangle<float> (rad * 6.4f, rad * 6.4f).withCentre (wp));
     juce::ColourGradient core (juce::Colours::white.withAlpha (0.95f * vis), wp.x, wp.y - rad * 0.2f,
-                               theme::ecto.withAlpha (0.15f * vis), wp.x, wp.y + rad, true);
+                               theme::display::ecto.withAlpha (0.15f * vis), wp.x, wp.y + rad, true);
     g.setGradientFill (core);
     g.fillEllipse (juce::Rectangle<float> (rad * 1.6f, rad * 2.0f).withCentre (wp));
     // Always-visible outline so the wisp can be found and grabbed while you play.
-    g.setColour (theme::ecto.withAlpha (hoverWisp || draggingWisp ? 0.9f : 0.35f));
+    g.setColour (theme::display::ecto.withAlpha (hoverWisp || draggingWisp ? 0.9f : 0.35f));
     g.drawEllipse (juce::Rectangle<float> (rad * 2.4f, rad * 2.4f).withCentre (wp), hoverWisp ? 1.5f : 1.0f);
 
     // Where the knobs put it, when modulation has moved it elsewhere.
@@ -296,7 +296,7 @@ void RoomView::renderScene (juce::Graphics& g)
     if (std::abs (baseX - roomX) > 0.02f || std::abs (baseD - roomD) > 0.02f)
     {
         const auto bp = wispPos (baseX, baseD);
-        g.setColour (theme::textDim.withAlpha (0.5f));
+        g.setColour (theme::display::textDim.withAlpha (0.5f));
         g.drawEllipse (juce::Rectangle<float> (8.0f, 8.0f).withCentre (bp), 1.0f);
         g.drawLine ({ bp, wp }, 0.7f);
     }
@@ -317,7 +317,7 @@ void RoomView::renderScene (juce::Graphics& g)
         g.fillEllipse (cx - s * 1.05f, cy - s * 0.35f, s * 0.62f, s * 0.8f);
         g.fillEllipse (cx + s * 0.43f, cy - s * 0.35f, s * 0.62f, s * 0.8f);
         g.fillEllipse (cx - s * 0.32f, cy + s * 0.75f, s * 0.64f, s * 0.9f);
-        g.setColour (theme::manifest.withAlpha (0.5f * face));
+        g.setColour (theme::display::manifest.withAlpha (0.5f * face));
         g.drawEllipse (cx - s * 1.05f, cy - s * 0.35f, s * 0.62f, s * 0.8f, 1.5f);
         g.drawEllipse (cx + s * 0.43f, cy - s * 0.35f, s * 0.62f, s * 0.8f, 1.5f);
     }
@@ -325,20 +325,20 @@ void RoomView::renderScene (juce::Graphics& g)
     // Held moment: frost at the edges.
     if (grabGlow > 0.01f)
     {
-        juce::ColourGradient frost (theme::mist.withAlpha (0.0f), w * 0.5f, h * 0.5f, theme::mist.withAlpha (0.22f * grabGlow), 0, 0, true);
+        juce::ColourGradient frost (theme::display::mist.withAlpha (0.0f), w * 0.5f, h * 0.5f, theme::display::mist.withAlpha (0.22f * grabGlow), 0, 0, true);
         g.setGradientFill (frost);
         g.fillRect (getLocalBounds());
-        theme::drawLabel (g, "Held", getLocalBounds().reduced (14).removeFromTop (16), juce::Justification::centredRight, theme::mist);
+        theme::drawLabel (g, "Held", getLocalBounds().reduced (14).removeFromTop (16), juce::Justification::centredRight, theme::display::mist);
     }
 
     // Labels.
     auto r = getLocalBounds().reduced (12, 10);
-    theme::drawLabel (g, "The Room", r.removeFromTop (16), juce::Justification::centredLeft, theme::text);
+    theme::drawLabel (g, "The Room", r.removeFromTop (16), juce::Justification::centredLeft, theme::display::text);
     if (proc.paramValue (GL_AFTERLIFE) >= 0.5f && grabGlow < 0.01f)
         theme::drawLabel (g, "Afterlife", getLocalBounds().reduced (12, 10).removeFromTop (16), juce::Justification::centredRight,
-                          theme::ecto.withAlpha (0.4f + 0.6f * glow));
+                          theme::display::ecto.withAlpha (0.4f + 0.6f * glow));
     auto bottom = getLocalBounds().reduced (12, 8).removeFromBottom (16);
-    g.setColour (theme::textDim);
+    g.setColour (theme::display::textDim);
     g.setFont (theme::font (11.5f));
     g.drawText ("Drag or fling the wisp  |  Hold the mist to freeze  |  Double-click the wisp to recentre", bottom, juce::Justification::centredLeft);
     g.drawText (formatValue (GL_ROOM_X, roomX) + "  |  " + juce::String ((int) std::lround (roomD * 100)) + "% away", bottom, juce::Justification::centredRight);

@@ -44,6 +44,12 @@ public:
     OuijaCorners corners;
     GuiFeed feed;
 
+    /** Performance pads held from MIDI notes (36-40: Banish, Possess, Grave Grab,
+        Spirit Box, Rewind). Set by the processor on the audio thread; read by
+        the engine (OR-ed with the pad parameters) and by the GUI to light pads. */
+    enum MidiPad { PadBanish, PadPossess, PadGrab, PadSpirit, PadRewind, kNumMidiPads };
+    std::array<std::atomic<bool>, kNumMidiPads> midiPads {};
+
 #if GHOST_TEST_BUILD
     Module* moduleForTest (int type) { return modules[(size_t) type].get(); }
 #endif

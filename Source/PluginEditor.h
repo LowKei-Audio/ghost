@@ -2,6 +2,13 @@
 // Ghost editor. All controls live in one fixed-size content component that is
 // scaled as a whole, so the layout is identical at every window size and on
 // high-DPI screens. A single frame timer drives every visual update.
+//
+// Two views on the same canvas, like the other LowKei Audio plugins:
+//   Easy - the Room (larger), Manifest and the special FX, one Mix knob per
+//          slot, the chain and the output. The default for a new instance.
+//   Pro  - every control: the selected module's panel, the Spirit Board,
+//          Haunt and the mod matrix around a smaller Room.
+// Both use the same components; switching only re-lays them out.
 
 #include "PluginProcessor.h"
 #include "gui/RoomView.h"
@@ -20,8 +27,18 @@ public:
     void resized() override;
     void tick (float dt);
     void showTab (int tab);
+    /** Applies proc.ui.proMode: shows and lays out the Easy or Pro view. */
+    void applyMode();
 
     std::function<void()> onSettingsChanged;
+
+#if GHOST_TEST_BUILD
+    /** What the tests check: which view's components are showing. */
+    bool showsProControls() const  { return modulePanel.isVisible() && tabBoard.isVisible() && ! slotMix.isVisible(); }
+    bool showsEasyControls() const { return slotMix.isVisible() && ! modulePanel.isVisible() && ! board.isVisible()
+                                            && ! haunt.isVisible() && ! matrix.isVisible(); }
+    juce::Rectangle<int> roomBoundsForTest() const { return room.getBounds(); }
+#endif
 
 private:
     GhostProcessor& proc;
@@ -33,13 +50,18 @@ private:
     MatrixPanel matrix;
     ModulePanel modulePanel;
     FxPanel fx;
+    SlotMixPanel slotMix;
     ChainStrip chain;
     OutputPanel output;
     std::unique_ptr<StandaloneBar> standaloneBar;
-    juce::Rectangle<int> roomArea, rightArea, moduleArea, fxArea, chainArea, outputArea;
+    juce::Rectangle<int> roomArea, rightArea, moduleArea, fxArea, mixArea, chainArea, outputArea;
+    void layoutPro (juce::Rectangle<int> r);
+    void layoutEasy (juce::Rectangle<int> r);
 };
 
-class GhostEditor final : public juce::AudioProcessorEditor, private juce::Timer
+class GhostEditor final : public juce::AudioProcessorEditor,
+                          private juce::Timer,
+                          private juce::DarkModeSettingListener
 {
 public:
     explicit GhostEditor (GhostProcessor& p);
@@ -48,20 +70,28 @@ public:
     void resized() override;
     void parentHierarchyChanged() override { applyRenderer(); }
 #if GHOST_TEST_BUILD
-    void tickForTest (float dt) { content.tick (dt); }
-    void showTabForTest (int tab) { content.showTab (tab); }
+    void tickForTest (float dt) { content->tick (dt); }
+    void showTabForTest (int tab) { content->showTab (tab); }
+    void setModeForTest (bool pro) { proc.ui.proMode = pro; content->applyMode(); }
+    /** Runs one frame of the editor timer (theme changes rebuild on a frame). */
+    void frameForTest() { timerCallback(); }
+    GhostContent& contentForTest() { return *content; }
 #endif
 
 private:
     void timerCallback() override;
+    void darkModeSettingChanged() override;
+    /** Creates (or re-creates, after a theme change) every control. */
+    void buildContent();
     void applySettings();
     void applyRenderer();
     int baseHeight() const;
 
     GhostProcessor& proc;
     GhostLookAndFeel lnf;
-    GhostContent content;
+    std::unique_ptr<GhostContent> content;
     std::unique_ptr<juce::TooltipWindow> tooltips;
     double lastTick = 0;
+    int shownThemeGeneration = -1;
 };
 } // namespace ghost

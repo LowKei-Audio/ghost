@@ -5,6 +5,11 @@ namespace ghost
 // ---- LookAndFeel ------------------------------------------------------------
 GhostLookAndFeel::GhostLookAndFeel()
 {
+    applyColours();
+}
+
+void GhostLookAndFeel::applyColours()
+{
     using namespace theme;
     setColourScheme ({ bg, panel, panelHi, line, text, ecto, bg, panelHi, text });
     setColour (juce::PopupMenu::backgroundColourId, panelHi);
@@ -54,7 +59,7 @@ void GhostLookAndFeel::drawRotarySlider (juce::Graphics& g, int x, int y, int w,
     const float arcR = radius * 0.92f;
     juce::Path track;
     track.addCentredArc (c.x, c.y, arcR, arcR, 0.0f, start, end, true);
-    g.setColour (line.brighter (0.15f));
+    g.setColour (theme::isDark ? line.brighter (0.15f) : line.darker (0.25f)); // visible on both palettes
     g.strokePath (track, juce::PathStrokeType (2.5f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     juce::Path value;
     const float from = bipolar ? (start + end) * 0.5f : start;
@@ -144,6 +149,20 @@ juce::Rectangle<int> GhostLookAndFeel::getTooltipBounds (const juce::String& tex
     return juce::Rectangle<int> (pos.x + 12, pos.y + 16, w, h).constrainedWithin (area);
 }
 
+// ---- MIDI learn menu items ----------------------------------------------------
+void addMidiLearnItems (juce::PopupMenu& m, GhostProcessor& proc, int pid)
+{
+    const int index = proc.paramIndex (pid);
+    if (index < 0) return;
+    auto& learn = proc.midiLearn;
+    if (learn.learningParam() == index)
+        m.addItem ("Cancel MIDI Learn", [&learn] { learn.cancelLearning(); });
+    else
+        m.addItem ("MIDI Learn (move a hardware control next)", [&learn, index] { learn.startLearning (index); });
+    if (const int cc = learn.ccForParam (index); cc >= 0)
+        m.addItem ("Forget MIDI CC " + juce::String (cc), [&learn, index] { learn.clearParam (index); });
+}
+
 // ---- ParamKnob ------------------------------------------------------------
 ParamKnob::ParamKnob (GhostProcessor& p, int pid, const juce::String& l, bool lg)
     : proc (p), paramId (pid), large (lg), label (l.isNotEmpty() ? l : juce::String (spec (pid).name))
@@ -180,6 +199,16 @@ void ParamKnob::paint (juce::Graphics& g)
     auto r = getLocalBounds();
     auto text = r.removeFromBottom (large ? 30 : 26);
     const bool active = slider.isMouseButtonDown() || slider.isMouseOver();
+    if (shownLearning)
+    {
+        // Waiting for a hardware control: move one to map it.
+        g.setColour (theme::ecto);
+        g.setFont (theme::font (large ? 13.0f : 11.5f, true));
+        g.drawText ("Move a MIDI control", text.removeFromTop (large ? 16 : 14), juce::Justification::centred, true);
+        g.setColour (theme::ecto.withAlpha (0.10f));
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), 6.0f);
+        return;
+    }
     g.setColour (active ? theme::text : theme::textDim);
     g.setFont (theme::font (large ? 13.0f : 11.5f, true));
     g.drawText (active ? formatValue (paramId, (float) slider.getValue()) : label,
@@ -230,10 +259,12 @@ void ParamKnob::refresh()
 {
     const float eff = proc.engine.feed.effNorm[(size_t) paramId].load (std::memory_order_relaxed);
     const auto routes = proc.routesFor (paramId);
-    if (std::abs (eff - shownEff) > 0.002f || routes != shownRoutes)
+    const bool learning = proc.midiLearn.learningParam() == proc.paramIndex (paramId);
+    if (std::abs (eff - shownEff) > 0.002f || routes != shownRoutes || learning != shownLearning)
     {
         shownEff = eff;
         shownRoutes = routes;
+        shownLearning = learning;
         repaint();
     }
 }
@@ -279,6 +310,8 @@ void ParamKnob::showMenu()
         if (routes.size() > 1)
             m.addItem ("Remove all modulation", [this] { proc.removeModRoutesFor (paramId); });
     }
+    m.addSeparator();
+    addMidiLearnItems (m, proc, paramId);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
 }
 
@@ -305,17 +338,37 @@ void ParamCombo::paint (juce::Graphics& g)
 
 // ---- ParamToggle ------------------------------------------------------------
 ParamToggle::ParamToggle (GhostProcessor& p, int pid, const juce::String& t)
-    : juce::TextButton (t.isNotEmpty() ? t : juce::String (spec (pid).name).toUpperCase())
+    : juce::TextButton (t.isNotEmpty() ? t : juce::String (spec (pid).name).toUpperCase()), proc (p), paramId (pid)
 {
     setClickingTogglesState (true);
     attachment = std::make_unique<APVTS::ButtonAttachment> (p.state, spec (pid).id, *this);
+}
+
+void ParamToggle::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+    {
+        // Right-click: MIDI learn instead of toggling.
+        juce::PopupMenu m;
+        m.addSectionHeader (spec (paramId).name);
+        addMidiLearnItems (m, proc, paramId);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+        return;
+    }
+    TextButton::mouseDown (e);
+}
+
+void ParamToggle::mouseUp (const juce::MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu()) TextButton::mouseUp (e);
 }
 
 // ---- HoldPad ----------------------------------------------------------------
 HoldPad::HoldPad (GhostProcessor& p, int pid, const juce::String& t, const juce::String& h, juce::Colour c)
     : proc (p), paramId (pid), title (t), hint (h), colour (c)
 {
-    setTooltip (title + ": " + hint + " Right-click to latch.");
+    setTooltip (title + ": " + hint + " Right-click to latch. MIDI note " + juce::String (36 + pid - FX_BANISH)
+                + " (" + juce::MidiMessage::getMidiNoteName (36 + pid - FX_BANISH, true, true, 3) + ") plays it too.");
 }
 
 void HoldPad::set (bool on)
@@ -340,16 +393,25 @@ void HoldPad::mouseUp (const juce::MouseEvent& e)
     if (! e.mods.isPopupMenu() && ! latched) set (false);
 }
 
+bool HoldPad::isOn() const
+{
+    // FX_BANISH..FX_REWIND are in the same order as the engine's MIDI pads.
+    const int pad = paramId - FX_BANISH;
+    const bool midi = juce::isPositiveAndBelow (pad, (int) Engine::kNumMidiPads)
+                   && proc.engine.midiPads[(size_t) pad].load (std::memory_order_relaxed);
+    return midi || proc.paramValue (paramId) >= 0.5f;
+}
+
 void HoldPad::refresh()
 {
-    const bool on = proc.paramValue (paramId) >= 0.5f;
+    const bool on = isOn();
     if (on != shown) { shown = on; repaint(); }
 }
 
 void HoldPad::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat().reduced (2.0f);
-    const bool on = proc.paramValue (paramId) >= 0.5f;
+    const bool on = isOn();
     if (on)
     {
         g.setColour (colour.withAlpha (0.18f));

@@ -219,7 +219,8 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     modSystem.analyse (dryL, dryR, n, bank, pos, discontinuity, seed, sources.data(), transient);
     for (int s = 0; s < kNumSlots; ++s)
         sources[(size_t) (MS_Slot1 + s)] = dsp::levelTo01 (slotEnv[(size_t) s]);
-    bank.evaluate (sources.data(), corners, bank.base (FX_POSSESS) >= 0.5f, (float) n / (float) sr);
+    const auto held = [this] (int pid, int pad) { return bank.base (pid) >= 0.5f || midiPads[(size_t) pad].load (std::memory_order_relaxed); };
+    bank.evaluate (sources.data(), corners, held (FX_POSSESS, PadPossess), (float) n / (float) sr);
 
     ProcessContext ctx;
     ctx.p = &bank;
@@ -352,11 +353,12 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
         }
 
     // 6. Grave Grab overlay, then the performance effects.
-    grabEcto.processOverlay (L, R, n, bank.base (FX_GRAB) >= 0.5f, seed);
+    // A pad is held by its parameter (GUI or automation) or by its MIDI note.
+    grabEcto.processOverlay (L, R, n, held (FX_GRAB, PadGrab), seed);
     SpecialFx::Controls fx;
-    fx.rewind = bank.base (FX_REWIND) >= 0.5f;
-    fx.spirit = bank.base (FX_SPIRIT) >= 0.5f;
-    fx.banish = bank.base (FX_BANISH) >= 0.5f;
+    fx.rewind = held (FX_REWIND, PadRewind);
+    fx.spirit = held (FX_SPIRIT, PadSpirit);
+    fx.banish = held (FX_BANISH, PadBanish);
     fx.rewindLen = bank.getInt (FX_REWIND_LEN);
     fx.spiritRate = bank.getInt (FX_SPIRIT_RATE);
     fx.bpm = bpm; fx.beatPos = beat; fx.samplePos = pos; fx.seed = seed;

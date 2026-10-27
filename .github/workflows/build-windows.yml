@@ -22,6 +22,10 @@ defaults:
 permissions:
   contents: write   # needed to publish a Release on version tags
 
+env:
+  VST3_SDK_TAG: v3.8.1_build_84 # Steinberg validator, same version as the other LowKei Audio plugins
+  CLAP_VALIDATOR_TAG: 0.4.1     # 0.3.x no longer compiles on current Rust
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -40,9 +44,9 @@ jobs:
             exit 1
           }
 
-      - name: Build plugin, standalone and test tools
+      - name: Build plugin (VST3 + CLAP), standalone and test tools
         run: |
-          cmake --build build --config Release --parallel --target Ghost_VST3 Ghost_Standalone GhostTests GhostHostCheck 2>&1 | Tee-Object build.log
+          cmake --build build --config Release --parallel --target Ghost_VST3 Ghost_CLAP Ghost_Standalone GhostTests GhostHostCheck 2>&1 | Tee-Object build.log
           if ($LASTEXITCODE -ne 0) {
             Select-String -Path build.log -Pattern "error" | Select-Object -First 25 | ForEach-Object { Write-Output "::error::$($_.Line)" }
             exit 1
@@ -79,6 +83,34 @@ jobs:
           }
           Write-Output "::notice::pluginval strictness 10 passed"
 
+      - name: Steinberg VST3 validator
+        run: |
+          git clone --depth 1 --branch $env:VST3_SDK_TAG https://github.com/steinbergmedia/vst3sdk.git vst3sdk 2>&1 | Out-Null
+          git -C vst3sdk submodule update --init --depth 1 base cmake pluginterfaces public.sdk 2>&1 | Out-Null
+          cmake -S vst3sdk -B vst3sdk/build -A x64 -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=ON `
+            -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF -DSMTG_RUN_VST_VALIDATOR=OFF 2>&1 | Out-Null
+          cmake --build vst3sdk/build --config Release --target validator 2>&1 | Out-Null
+          $validator = Get-ChildItem vst3sdk/build -Recurse -Filter validator.exe | Select-Object -First 1
+          if ($null -eq $validator) { Write-Output "::error::Steinberg validator did not build"; exit 1 }
+          & $validator.FullName "build\Ghost_artefacts\Release\VST3\Ghost.vst3" 2>&1 | Tee-Object vst3validator.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Select-String -Path vst3validator.log -Pattern "ERROR|Failed|failed" | Select-Object -First 25 | ForEach-Object { Write-Output "::error::$($_.Line)" }
+            exit $code
+          }
+          Select-String -Path vst3validator.log -Pattern "Result:" | Select-Object -Last 1 | ForEach-Object { Write-Output "::notice::Steinberg validator $($_.Line.Trim())" }
+
+      - name: CLAP validator
+        run: |
+          cargo install --locked --git https://github.com/free-audio/clap-validator --tag $env:CLAP_VALIDATOR_TAG clap-validator 2>&1 | Out-Null
+          clap-validator validate "build\Ghost_artefacts\Release\CLAP\Ghost.clap" 2>&1 | Tee-Object clapvalidator.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Select-String -Path clapvalidator.log -Pattern "FAILED|failed|Error" | Select-Object -First 25 | ForEach-Object { Write-Output "::error::$($_.Line)" }
+            exit $code
+          }
+          Select-String -Path clapvalidator.log -Pattern "tests run" | Select-Object -Last 1 | ForEach-Object { Write-Output "::notice::clap-validator $($_.Line.Trim())" }
+
       - name: Build installer (Inno Setup)
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
@@ -89,11 +121,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Write-Output "::notice::Installer built: Ghost-$version-Windows-Setup.exe"
 
-      - name: Upload installer
+      - name: Upload installer and plug-ins
         uses: actions/upload-artifact@v4
         with:
           name: Ghost-Windows-x64
-          path: installer/Output/*.exe
+          path: |
+            installer/Output/*.exe
+            build/Ghost_artefacts/Release/VST3/Ghost.vst3
+            build/Ghost_artefacts/Release/CLAP/Ghost.clap
+            build/Ghost_artefacts/Release/Standalone/Ghost.exe
 
       # On a version tag (or a manual run with release_tag), publish a GitHub Release with the installer.
       - name: Publish release
@@ -106,11 +142,12 @@ jobs:
           $notes = @"
           Ghost $env:TAG for Windows x64 by LowKei Audio.
 
-          Download $($setup.Name) and run it. It installs the VST3 plug-in to C:\Program Files\Common Files\VST3
-          (rescan plug-ins in your DAW afterwards) and, optionally, the standalone app with a Start menu shortcut.
-          Uninstall from Windows Settings > Apps.
+          Download $($setup.Name) and run it. It installs the VST3 plug-in to C:\Program Files\Common Files\VST3,
+          the CLAP plug-in to C:\Program Files\Common Files\CLAP (rescan plug-ins in your DAW afterwards) and,
+          optionally, the standalone app with a Start menu shortcut. Uninstall from Windows Settings > Apps.
 
-          Built, tested and validated with pluginval (strictness 10) by this workflow.
+          Built, tested and validated by this workflow: pluginval (strictness 10), the Steinberg VST3 validator
+          and clap-validator.
           "@
           # --target creates the tag on this exact commit when it does not exist yet.
           gh release create $env:TAG $setup.FullName `

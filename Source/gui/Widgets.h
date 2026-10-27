@@ -12,6 +12,8 @@ class GhostLookAndFeel final : public juce::LookAndFeel_V4
 {
 public:
     GhostLookAndFeel();
+    /** (Re)applies the current theme palette to JUCE's colour ids. */
+    void applyColours();
     void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
     void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float min, float max,
                            juce::Slider::SliderStyle, juce::Slider&) override;
@@ -25,6 +27,9 @@ public:
     void drawTooltip (juce::Graphics&, const juce::String&, int w, int h) override;
     juce::Rectangle<int> getTooltipBounds (const juce::String&, juce::Point<int>, juce::Rectangle<int>) override;
 };
+
+/** Adds "MIDI Learn" / "Forget MIDI CC n" items for a parameter to a menu. */
+void addMidiLearnItems (juce::PopupMenu& m, GhostProcessor& proc, int pid);
 
 /** Slider that reports right-clicks instead of handling them. */
 class KnobSlider final : public juce::Slider
@@ -73,6 +78,7 @@ private:
     float shownEff = -1.0f;
     juce::Array<int> shownRoutes;
     bool dropHover = false;
+    bool shownLearning = false;
 };
 
 /** Labelled combo box for a choice parameter. */
@@ -88,16 +94,21 @@ private:
     std::unique_ptr<APVTS::ComboBoxAttachment> attachment;
 };
 
-/** Toggle button for a bool parameter. */
+/** Toggle button for a bool parameter. Right-click offers MIDI learn. */
 class ParamToggle final : public juce::TextButton
 {
 public:
     ParamToggle (GhostProcessor& p, int pid, const juce::String& text = {});
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
 private:
+    GhostProcessor& proc;
+    const int paramId;
     std::unique_ptr<APVTS::ButtonAttachment> attachment;
 };
 
-/** Momentary pad: hold to engage, release to let go. Right-click latches it. */
+/** Momentary pad: hold to engage, release to let go. Right-click latches it.
+    It also lights while its MIDI note (36-40) is held. */
 class HoldPad final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -110,6 +121,7 @@ private:
     void set (bool on);
     GhostProcessor& proc;
     const int paramId;
+    bool isOn() const;
     juce::String title, hint;
     juce::Colour colour;
     bool latched = false, shown = false;

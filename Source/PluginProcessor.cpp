@@ -7,9 +7,12 @@ GhostProcessor::GhostProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
-      state (*this, nullptr, "GHOST", createLayout())
+      state (*this, nullptr, "GHOST", createLayout()),
+      midiLearn (*this)
 {
     engine.attach (state);
+    abSlots[0] = abSlots[1] = captureValues();
+    startTimerHz (30); // MIDI-learned CCs reach the parameters within ~33 ms
     for (int s = 0; s < kNumSlots; ++s)
         state.addParameterListener (spec (slotTypePid (s)).id, this);
     state.addParameterListener (spec (EC_QUALITY).id, this);
@@ -17,6 +20,7 @@ GhostProcessor::GhostProcessor()
 
 GhostProcessor::~GhostProcessor()
 {
+    stopTimer();
     for (int s = 0; s < kNumSlots; ++s)
         state.removeParameterListener (spec (slotTypePid (s)).id, this);
     state.removeParameterListener (spec (EC_QUALITY).id, this);
@@ -116,9 +120,36 @@ void GhostProcessor::crossfade (juce::AudioBuffer<float>& buffer, bool towardsDr
     }
 }
 
-void GhostProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void GhostProcessor::handleMidi (const juce::MidiBuffer& midi, bool playPads)
+{
+    // Notes 36-40 (C1 to E1 in most DAWs, any channel) hold the five pads.
+    constexpr int kFirstPadNote = 36;
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (m.isController())
+            midiLearn.handleCc (m.getControllerNumber(), m.getControllerValue());
+        else if (playPads && (m.isNoteOn() || m.isNoteOff()))
+        {
+            const int pad = m.getNoteNumber() - kFirstPadNote;
+            if (juce::isPositiveAndBelow (pad, (int) Engine::kNumMidiPads))
+                engine.midiPads[(size_t) pad].store (m.isNoteOn(), std::memory_order_relaxed);
+        }
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+            for (auto& p : engine.midiPads) p.store (false, std::memory_order_relaxed);
+    }
+}
+
+void GhostProcessor::timerCallback()
+{
+    midiLearn.applyPending();
+}
+
+void GhostProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    handleMidi (midi, true);
+    midi.clear(); // Ghost is an effect: nothing is passed on
     const int n = buffer.getNumSamples();
     if (buffer.getNumChannels() < 2 || n == 0)
         return;
@@ -136,9 +167,14 @@ void GhostProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         setLatencySamples (engine.latency());
 }
 
-void GhostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void GhostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    // MIDI learn keeps working while bypassed; pads are released so nothing
+    // is left held when the plug-in comes back.
+    handleMidi (midi, false);
+    for (auto& p : engine.midiPads) p.store (false, std::memory_order_relaxed);
+    midi.clear();
     const int n = buffer.getNumSamples();
     if (buffer.getNumChannels() < 2 || n == 0)
         return;
@@ -221,21 +257,46 @@ void GhostProcessor::cornersFromTree (const juce::ValueTree& t)
     }
 }
 
+juce::ValueTree GhostProcessor::soundTree()
+{
+    // Parameters + Spirit Board corners + the preset name. This is all a preset
+    // holds: the view (Easy/Pro, size), the MIDI map and A/B stay with the session.
+    auto tree = state.copyState();
+    for (auto* tag : { "OUIJA", "UI", "MIDIMAP", "COMPARE" })
+        tree.removeChild (tree.getChildWithName (tag), nullptr);
+    tree.appendChild (cornersToTree(), nullptr);
+    tree.setProperty ("presetName", presetName, nullptr);
+    tree.setProperty ("version", JucePlugin_VersionString, nullptr);
+    return tree;
+}
+
+void GhostProcessor::applySoundTree (const juce::ValueTree& source, bool releasePads)
+{
+    auto tree = source.createCopy();
+    const auto corners = tree.getChildWithName ("OUIJA");
+    presetName = tree.getProperty ("presetName", presetName);
+    for (auto* tag : { "UI", "MIDIMAP", "COMPARE" })
+        tree.removeChild (tree.getChildWithName (tag), nullptr);
+    state.replaceState (tree);
+    if (releasePads)
+        for (int pid : { FX_BANISH, FX_POSSESS, FX_GRAB, FX_SPIRIT, FX_REWIND })
+            if (auto* p = state.getParameter (spec (pid).id)) p->setValueNotifyingHost (0.0f);
+    cornersFromTree (corners);
+}
+
 void GhostProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    auto tree = state.copyState();
-    tree.removeChild (tree.getChildWithName ("OUIJA"), nullptr);
-    tree.removeChild (tree.getChildWithName ("UI"), nullptr);
-    tree.appendChild (cornersToTree(), nullptr);
+    auto tree = soundTree();
     juce::ValueTree uiTree ("UI");
+    uiTree.setProperty ("mode", ui.proMode ? "pro" : "easy", nullptr);
     uiTree.setProperty ("reducedMotion", ui.reducedMotion, nullptr);
     uiTree.setProperty ("gpu", ui.gpuRenderer, nullptr);
     if (ui.scaleChosen) uiTree.setProperty ("scale", ui.scale, nullptr);
     uiTree.setProperty ("slot", ui.selectedSlot, nullptr);
     uiTree.setProperty ("tab", ui.rightTab, nullptr);
     tree.appendChild (uiTree, nullptr);
-    tree.setProperty ("presetName", presetName, nullptr);
-    tree.setProperty ("version", JucePlugin_VersionString, nullptr);
+    midiLearn.writeState (tree);
+    writeCompare (tree);
     if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -245,17 +306,15 @@ void GhostProcessor::setStateInformation (const void* data, int sizeInBytes)
     auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr || ! xml->hasTagName (state.state.getType()))
         return;
-    auto tree = juce::ValueTree::fromXml (*xml);
-    const auto corners = tree.getChildWithName ("OUIJA");
+    const auto tree = juce::ValueTree::fromXml (*xml);
+    // A project restores exactly what was saved, including a latched pad.
+    applySoundTree (tree, false);
+    midiLearn.readState (tree);
+    readCompare (tree);
     const auto uiTree = tree.getChildWithName ("UI");
-    presetName = tree.getProperty ("presetName", presetName);
-    state.replaceState (tree);
-    // Momentary FX are never restored as held.
-    for (int pid : { FX_BANISH, FX_POSSESS, FX_GRAB, FX_SPIRIT, FX_REWIND })
-        if (auto* p = state.getParameter (spec (pid).id)) p->setValueNotifyingHost (0.0f);
-    cornersFromTree (corners);
     if (uiTree.isValid())
     {
+        ui.proMode = uiTree.getProperty ("mode", "easy").toString() == "pro";
         ui.reducedMotion = uiTree.getProperty ("reducedMotion", false);
         ui.gpuRenderer = uiTree.getProperty ("gpu", false);
         ui.scaleChosen = uiTree.hasProperty ("scale");
@@ -263,6 +322,9 @@ void GhostProcessor::setStateInformation (const void* data, int sizeInBytes)
         ui.selectedSlot = juce::jlimit (0, kNumSlots - 1, (int) uiTree.getProperty ("slot", 0));
         ui.rightTab = juce::jlimit (0, 2, (int) uiTree.getProperty ("tab", 0));
     }
+    // Every parameter may have changed: tell the host to re-read them all
+    // (CLAP hosts rescan values on this; clap-validator checks it).
+    updateHostDisplay (ChangeDetails().withProgramChanged (true));
 }
 
 // ---- User presets ---------------------------------------------------------
@@ -272,21 +334,23 @@ bool GhostProcessor::saveUserPreset (const juce::String& name)
     if (clean.isEmpty()) return false;
     auto folder = userPresetFolder();
     if (! folder.createDirectory()) return false;
-    juce::MemoryBlock block;
     presetName = name.trim();
-    getStateInformation (block);
-    auto xml = getXmlFromBinary (block.getData(), (int) block.getSize());
+    auto tree = soundTree(); // the sound only: no view, MIDI map or A/B
+    for (auto child : tree)  // and never a held pad
+        for (int pid : { FX_BANISH, FX_POSSESS, FX_GRAB, FX_SPIRIT, FX_REWIND })
+            if (child.getProperty ("id").toString() == spec (pid).id) child.setProperty ("value", 0.0f, nullptr);
+    auto xml = tree.createXml();
     return xml != nullptr && xml->writeTo (folder.getChildFile (clean + ".ghostpreset"));
 }
 
 bool GhostProcessor::loadUserPreset (const juce::File& file)
 {
     auto xml = juce::XmlDocument::parse (file);
-    if (xml == nullptr) return false;
-    juce::MemoryBlock block;
-    copyXmlToBinary (*xml, block);
-    setStateInformation (block.getData(), (int) block.getSize());
+    if (xml == nullptr || ! xml->hasTagName (state.state.getType())) return false;
+    // Presets saved by v1.0 also carried the view settings; only the sound is applied.
+    applySoundTree (juce::ValueTree::fromXml (*xml), true);
     presetName = file.getFileNameWithoutExtension();
+    updateHostDisplay (ChangeDetails().withProgramChanged (true));
     return true;
 }
 
@@ -386,6 +450,118 @@ void GhostProcessor::swapSlots (int a, int b)
     const float ba = paramValue (slotBypassPid (a)), bb = paramValue (slotBypassPid (b));
     setParamValue (slotTypePid (a), tb); setParamValue (slotTypePid (b), ta);
     setParamValue (slotBypassPid (a), bb); setParamValue (slotBypassPid (b), ba);
+}
+
+// ---- MIDI learn helpers -------------------------------------------------------
+int GhostProcessor::paramIndex (int pid) const
+{
+    if (auto* p = state.getParameter (spec (pid).id)) return p->getParameterIndex();
+    return -1;
+}
+
+// ---- A/B compare and morph --------------------------------------------------------
+bool GhostProcessor::isSoundParameter (int index) const
+{
+    // Everything except the momentary pads: compare and morph never press a pad.
+    if (! juce::isPositiveAndBelow (index, NUM_PARAMS)) return false;
+    return index < FX_BANISH || index > FX_REWIND;
+}
+
+std::vector<float> GhostProcessor::captureValues() const
+{
+    std::vector<float> v;
+    for (auto* p : getParameters()) v.push_back (p->getValue());
+    return v;
+}
+
+void GhostProcessor::applyValues (const std::vector<float>& values)
+{
+    const auto& params = getParameters();
+    for (int i = 0; i < params.size() && i < (int) values.size(); ++i)
+    {
+        if (! isSoundParameter (i)) continue;
+        if (std::abs (params[i]->getValue() - values[(size_t) i]) > 1.0e-7f)
+            params[i]->setValueNotifyingHost (values[(size_t) i]);
+    }
+}
+
+void GhostProcessor::selectSlot (int slot)
+{
+    slot = juce::jlimit (0, 1, slot);
+    if (slot == activeSlot) return;
+    // Mid-morph, the live sound is a blend: leave the stored slot as it was.
+    if (std::abs (morphAmount - (float) activeSlot) < 1.0e-6f)
+        abSlots[(size_t) activeSlot] = captureValues();
+    if (! abUsed[(size_t) slot])
+    {
+        abSlots[(size_t) slot] = abSlots[(size_t) activeSlot];
+        abUsed[(size_t) slot] = true;
+    }
+    activeSlot = slot;
+    morphAmount = (float) slot;
+    applyValues (abSlots[(size_t) activeSlot]);
+}
+
+void GhostProcessor::copyActiveToOtherSlot()
+{
+    abSlots[(size_t) activeSlot] = captureValues();
+    abSlots[(size_t) (1 - activeSlot)] = abSlots[(size_t) activeSlot];
+    abUsed = { true, true };
+}
+
+void GhostProcessor::morph (float amount)
+{
+    amount = juce::jlimit (0.0f, 1.0f, amount);
+    // Before the first morph, the live sound is the active slot's content.
+    if (! abUsed[1 - (size_t) activeSlot]) copyActiveToOtherSlot();
+    if (std::abs (morphAmount - (float) activeSlot) < 1.0e-6f)
+        abSlots[(size_t) activeSlot] = captureValues(); // keep edits made since the last switch
+    morphAmount = amount;
+    const auto& params = getParameters();
+    std::vector<float> out (abSlots[0].size());
+    for (size_t i = 0; i < out.size() && i < (size_t) params.size(); ++i)
+    {
+        const float a = abSlots[0][i], b = abSlots[1][i];
+        const bool stepped = params[(int) i]->isDiscrete() || params[(int) i]->isBoolean();
+        out[i] = stepped ? (amount < 0.5f ? a : b) : a + (b - a) * amount;
+    }
+    applyValues (out);
+}
+
+void GhostProcessor::writeCompare (juce::ValueTree& root) const
+{
+    juce::ValueTree compare ("COMPARE");
+    compare.setProperty ("active", activeSlot, nullptr);
+    // The active slot is the live sound (saved as the parameters); store the other one if used.
+    const int other = 1 - activeSlot;
+    if (abUsed[(size_t) other])
+    {
+        juce::ValueTree slot ("SLOT");
+        slot.setProperty ("index", other, nullptr);
+        for (int i = 0; i < NUM_PARAMS && i < (int) abSlots[(size_t) other].size(); ++i)
+            slot.setProperty (spec (i).id, abSlots[(size_t) other][(size_t) i], nullptr);
+        compare.appendChild (slot, nullptr);
+    }
+    root.appendChild (compare, nullptr);
+}
+
+void GhostProcessor::readCompare (const juce::ValueTree& root)
+{
+    const auto live = captureValues();
+    abSlots[0] = abSlots[1] = live;
+    activeSlot = 0;
+    morphAmount = 0.0f;
+    abUsed = { true, false };
+    const auto compare = root.getChildWithName ("COMPARE");
+    const auto slot = compare.getChildWithName ("SLOT");
+    if (! slot.isValid()) return;
+    activeSlot = juce::jlimit (0, 1, (int) compare.getProperty ("active", 0));
+    morphAmount = (float) activeSlot;
+    abUsed = { true, true };
+    auto& values = abSlots[(size_t) (1 - activeSlot)];
+    for (int i = 0; i < NUM_PARAMS && i < (int) values.size(); ++i)
+        if (slot.hasProperty (spec (i).id)) // parameters missing from an older save keep the live value
+            values[(size_t) i] = juce::jlimit (0.0f, 1.0f, (float) slot.getProperty (spec (i).id));
 }
 
 void GhostProcessor::setTapTempo()

@@ -40,7 +40,7 @@ bool processFor (juce::AudioPluginInstance& p, double sr, int block, double seco
             {
                 auto* prm = params[rnd.nextInt (params.size())];
                 const auto nm = prm->getName (32);
-                if (nm != "Bypass" && nm != "Program") prm->setValueNotifyingHost (rnd.nextFloat());
+                if (nm != "Bypass" && nm != "Program" && ! nm.startsWith ("MIDI CC")) prm->setValueNotifyingHost (rnd.nextFloat());
             }
         p.processBlock (buf, midi);
         for (int c = 0; c < 2; ++c)
@@ -91,7 +91,12 @@ int main (int argc, char** argv)
         check (plugin->checkBusesLayoutSupported (mono), "mono in / stereo out supported");
     }
     const auto& params = plugin->getParameters();
-    check (params.size() > 200, juce::String (params.size()) + " parameters visible to the host");
+    // With a MIDI input, JUCE's VST3 wrapper adds hidden "MIDI CC <channel>|<cc>"
+    // parameters (how VST3 hosts deliver CCs). They are not Ghost's own controls.
+    int ownParams = 0;
+    for (auto* p : params) ownParams += p->getName (32).startsWith ("MIDI CC") ? 0 : 1;
+    check (ownParams > 200, juce::String (ownParams) + " Ghost parameters visible to the host (+"
+                                + juce::String (params.size() - ownParams) + " hidden MIDI CC parameters from the VST3 wrapper)");
     bool namesOk = true;
     for (auto* p : params) namesOk &= p->getName (64).isNotEmpty();
     check (namesOk, "every parameter has a name");
@@ -199,9 +204,9 @@ int main (int argc, char** argv)
     for (int i = 0; i < params.size(); ++i)
     {
         const auto name = params[i]->getName (32);
-        // Momentary FX are released on load by design; Bypass/Program belong to the VST3 wrapper.
-        const bool skip = name == "Banish" || name == "Possess Throw" || name == "Grave Grab" || name == "Spirit Box"
-                       || name == "Rewind" || name == "Bypass" || name == "Program";
+        // Bypass/Program belong to the VST3 wrapper; its MIDI CC parameters are
+        // transient controller input, not state. Everything else (pads included) must match.
+        const bool skip = name == "Bypass" || name == "Program" || name.startsWith ("MIDI CC");
         // Stepped parameters store the nearest step, so compare steps. (pluginval in
         // CI additionally checks the raw read-back value through its own host.)
         float a = params[i]->getValue(), b = second->getParameters()[i]->getValue();
@@ -217,9 +222,98 @@ int main (int argc, char** argv)
             std::printf ("    differs: %s  %.4f vs %.4f\n", name.toRawUTF8(), a, b);
         }
     }
-    check (same, "a second instance restores every parameter (momentary FX are released by design)");
+    check (same, "a second instance restores every parameter");
     plugin->setCurrentProgram (5);
     check (plugin->getCurrentProgram() == 5 && plugin->getProgramName (5).isNotEmpty(), "program change: " + plugin->getProgramName (5));
+
+    std::printf ("\n== MIDI (learned CCs and MIDI-played pads, through VST3) ==\n");
+    {
+        check (plugin->acceptsMidi(), "accepts MIDI input");
+        auto midiPlugin = formats.createPluginInstance (desc, 48000.0, 512, error);
+        auto& mp = midiPlugin->getParameters();
+        auto find = [&mp] (const juce::String& name) -> juce::AudioProcessorParameter*
+        {
+            for (auto* p : mp) if (p->getName (64) == name) return p;
+            return nullptr;
+        };
+        // Map CC 20 to the global Mix through the saved session state, exactly as
+        // a project that was saved after a MIDI Learn would restore it. The host
+        // state wraps Ghost's own state (base64, in <IComponent>); edit that.
+        juce::MemoryBlock mb;
+        midiPlugin->getStateInformation (mb);
+        bool injected = false;
+        if (auto hostXml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()))
+            if (auto* comp = hostXml->getChildByName ("IComponent"))
+            {
+                juce::MemoryBlock chunk;
+                chunk.fromBase64Encoding (comp->getAllSubText());
+                if (auto ghostXml = juce::AudioProcessor::getXmlFromBinary (chunk.getData(), (int) chunk.getSize()))
+                {
+                    auto* map = ghostXml->getChildByName ("MIDIMAP"); // saved (empty) by every session
+                    if (map == nullptr) map = ghostXml->createNewChildElement ("MIDIMAP");
+                    auto* m = map->createNewChildElement ("MAP");
+                    m->setAttribute ("cc", 20);
+                    m->setAttribute ("param", "mix");
+                    juce::MemoryBlock newChunk;
+                    juce::AudioProcessor::copyXmlToBinary (*ghostXml, newChunk);
+                    comp->deleteAllTextElements();
+                    comp->addTextElement (newChunk.toBase64Encoding());
+                    juce::MemoryBlock withMap;
+                    juce::AudioProcessor::copyXmlToBinary (*hostXml, withMap);
+                    midiPlugin->setStateInformation (withMap.getData(), (int) withMap.getSize());
+                    injected = true;
+                }
+            }
+        check (injected, "session state with a MIDI map loads through the host");
+        midiPlugin->setPlayConfigDetails (2, 2, 48000.0, 512);
+        midiPlugin->prepareToPlay (48000.0, 512);
+        juce::AudioBuffer<float> b3 (2, 512);
+        auto* mix = find ("Mix");
+        std::thread audio ([&]
+        {
+            for (int b = 0; b < 4; ++b)
+            {
+                juce::MidiBuffer midi;
+                midi.addEvent (juce::MidiMessage::controllerEvent (1, 20, 32), 0);
+                b3.clear();
+                midiPlugin->processBlock (b3, midi);
+            }
+        });
+        audio.join();
+        pump();
+        check (mix != nullptr && std::abs (mix->getValue() - 32.0f / 127.0f) < 0.01f,
+               "a learned CC moves its control through the VST3 wrapper (Mix "
+                   + (mix != nullptr ? juce::String (mix->getValue(), 3) : juce::String ("missing")) + ")");
+
+        // Note 36 holds Banish: after its one-beat swell the output falls silent.
+        auto rmsWhile = [&] (bool holdNote)
+        {
+            double sum = 0; int count = 0;
+            juce::Random noise (99);
+            std::thread t ([&]
+            {
+                for (int b = 0; b < 160; ++b) // 1.7 s
+                {
+                    juce::MidiBuffer midi;
+                    if (holdNote && b == 20) midi.addEvent (juce::MidiMessage::noteOn (1, 36, (juce::uint8) 100), 0);
+                    for (int c = 0; c < 2; ++c)
+                        for (int i = 0; i < 512; ++i) b3.setSample (c, i, (noise.nextFloat() * 2.0f - 1.0f) * 0.3f);
+                    midiPlugin->processBlock (b3, midi);
+                    if (b >= 120) // well after one beat at the internal 120 BPM
+                        for (int i = 0; i < 512; ++i) { sum += b3.getSample (0, i) * b3.getSample (0, i); ++count; }
+                }
+                juce::MidiBuffer release;
+                release.addEvent (juce::MidiMessage::noteOff (1, 36), 0);
+                midiPlugin->processBlock (b3, release);
+            });
+            t.join();
+            return std::sqrt (sum / std::max (1, count));
+        };
+        if (mix) mix->setValueNotifyingHost (1.0f);
+        const double open = rmsWhile (false), banished = rmsWhile (true);
+        check (open > 0.01 && banished < 1.0e-3, "MIDI note 36 plays Banish (rms " + juce::String (open, 3) + " -> " + juce::String (banished, 6) + ")");
+        midiPlugin->releaseResources();
+    }
 
     std::printf ("\n== Editor ==\n");
     {

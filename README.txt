@@ -1,31 +1,36 @@
 Ghost
 
-Haunted modulation, combo and special effects by LowKei Audio. VST3 plugin and Windows standalone
-app for Serato Studio, FL Studio, Ableton Live and other VST3 hosts.
+Haunted modulation, combo and special effects by LowKei Audio. VST3 and CLAP plugin plus a Windows
+standalone app, for Serato Studio, FL Studio, Ableton Live, Bitwig Studio, Reaper and other hosts.
 
 Most effects work while you play. Ghost does its best work in the silence: stop playing and the
 sound you just made lingers, drifts and comes back to you.
 
-[Ghost]
+[Ghost, Easy view]
 
 ----------------------------------------------------------------------------------------------------
 
 Install (Windows)
 
-1.  Download Ghost-<version>-Windows-Setup.exe from the project’s Releases page and run it.
-2.  Choose VST3 plug-in and standalone app (or Plug-in only).
+1.  Download Ghost-<version>-Windows-Setup.exe from the project's Releases page and run it.
+2.  Choose VST3 and CLAP plug-ins plus the standalone app (or Plug-ins only, or Custom to pick).
 3.  Rescan plug-ins in your DAW. Ghost appears under LowKei Audio.
 
-The installer puts Ghost.vst3 in C:\Program Files\Common Files\VST3 and the standalone app in
-C:\Program Files\LowKei\Ghost, with Start menu shortcuts. Uninstall from Windows Settings > Apps.
-Windows may show a SmartScreen notice on first run because the installer is not code-signed; choose
-More info > Run anyway.
+The installer puts Ghost.vst3 in C:\Program Files\Common Files\VST3, Ghost.clap in
+C:\Program Files\Common Files\CLAP and the standalone app in C:\Program Files\LowKei\Ghost, with
+Start menu shortcuts. Uninstall from Windows Settings > Apps. Windows may show a SmartScreen notice
+on first run because the installer is not code-signed; choose More info > Run anyway.
+
+Upgrading from v1.0.x. From v1.1.0 Ghost uses the same vendor code as every other LowKei Audio
+plugin, so your DAW lists it as a new plugin, and the installer replaces v1.0.x. Projects saved with
+v1.0.x need v1.0.x (still on the Releases page). The two versions cannot be installed side by side,
+because both use the file name Ghost.vst3.
 
 ----------------------------------------------------------------------------------------------------
 
 At a glance
 
--   13 modules in an 8-slot chain. Five haunted “Spirit” modules plus eight everyday “Body” effects.
+-   13 modules in an 8-slot chain. Five haunted "Spirit" modules plus eight everyday "Body" effects.
     Load any module into any slot; empty and bypassed slots cost no CPU.
 -   Two routings. Seance runs the slots in series; Parallel lets every slot hear the input.
 -   The Room. Drag or fling the wisp to place the sound in space. Hold the mist to freeze the
@@ -39,6 +44,9 @@ At a glance
 -   43 factory presets. All level-matched to within about 2 dB of the input.
 -   Repeatable renders. Every random choice is seeded from the timeline, so an exported bounce
     matches what you heard.
+-   Easy and Pro views. Easy shows the essentials around a big Room. Pro shows every control.
+-   A/B compare with morph, MIDI learn, MIDI-played pads, and a light or dark theme that follows
+    Windows.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -46,58 +54,26 @@ The modules
 
 Spirit (haunted)
 
-  ---------------------------------------------------------------------------------------------------
-  Module                                            What it does
-  ------------------------------------------------- -------------------------------------------------
-  Ectoplasm                                         Spectral freeze and smear. Haunt Silence keeps it
-                                                    short while you play and lets it bloom when you
-                                                    stop. Eco, HQ and Low Latency quality.
-
-  Apparition                                        Granular pitch shadows quantised to a scale.
-                                                    Reverse probability, scatter and feedback.
-                                                    Formant mode detects the pitch and keeps vocals
-                                                    natural when shifted.
-
-  Phantasm                                          Through-zero flanger and asymmetric phaser.
-                                                    Pass-Through walks the sound past and through the
-                                                    listener.
-
-  Poltergeist                                       Reacts only to hits: each one is thrown back as a
-                                                    burst of crushed, jittery echoes that clatter and
-                                                    stop dead.
-
-  Veil                                              Next Room, Behind Wall, Underwater and Old Radio.
-  ---------------------------------------------------------------------------------------------------
+  Module        What it does
+  ------------- ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+  Ectoplasm     Spectral freeze and smear. Haunt Silence keeps it short while you play and lets it bloom when you stop. Eco, HQ and Low Latency quality.
+  Apparition    Granular pitch shadows quantised to a scale. Reverse probability, scatter and feedback. Formant mode detects the pitch and keeps vocals natural when shifted.
+  Phantasm      Through-zero flanger and asymmetric phaser. Pass-Through walks the sound past and through the listener.
+  Poltergeist   Reacts only to hits: each one is thrown back as a burst of crushed, jittery echoes that clatter and stop dead.
+  Veil          Next Room, Behind Wall, Underwater and Old Radio.
 
 Body (everyday)
 
-  ---------------------------------------------------------------------------------------------------
-  Module                                            What it does
-  ------------------------------------------------- -------------------------------------------------
-  Shroud                                            Low-pass, high-pass, band-pass and notch filters
-                                                    at 12 or 24 dB, with drive, plus a one-knob DJ
-                                                    filter.
-
-  Echo                                              Tempo-synced delay: Digital, Tape (wow and
-                                                    flutter) or Ping-Pong. Filtered feedback and
-                                                    ducking.
-
-  Crypt                                             Reverb: Room, Plate, Hall or Chamber.
-
-  Haze                                              Chorus, ensemble and vibrato.
-
-  Wither                                            Tape, Tube, Wavefold and Bitcrush, with optional
-                                                    2x/4x oversampling.
-
-  Pulse                                             Synced tremolo, auto-pan and a 16-step trance
-                                                    gate.
-
-  Breath                                            Sidechain-style pump locked to the beat. No
-                                                    sidechain routing needed.
-
-  Tether                                            Stereo width (0-200%), mid/side balance and mono
-                                                    low end.
-  ---------------------------------------------------------------------------------------------------
+  Module   What it does
+  -------- ---------------------------------------------------------------------------------------------------------
+  Shroud   Low-pass, high-pass, band-pass and notch filters at 12 or 24 dB, with drive, plus a one-knob DJ filter.
+  Echo     Tempo-synced delay: Digital, Tape (wow and flutter) or Ping-Pong. Filtered feedback and ducking.
+  Crypt    Reverb: Room, Plate, Hall or Chamber.
+  Haze     Chorus, ensemble and vibrato.
+  Wither   Tape, Tube, Wavefold and Bitcrush, with optional 2x/4x oversampling.
+  Pulse    Synced tremolo, auto-pan and a 16-step trance gate.
+  Breath   Sidechain-style pump locked to the beat. No sidechain routing needed.
+  Tether   Stereo width (0-200%), mid/side balance and mono low end.
 
 Every module has a Feed switch:
 
@@ -111,7 +87,19 @@ For example, send the drum hits to Poltergeist and only the tails to Ectoplasm.
 
 Playing the interface
 
-The Room (main view)
+Easy and Pro
+
+[Ghost, Pro view]
+
+Switch views with EASY / PRO at the top right. A new instance opens in Easy. The choice is saved
+with your project, is not automatable and is never stored in a preset.
+
+-   Easy: a larger Room, Manifest and the five special FX, one Mix knob per slot, the chain and the
+    output. Clicking a chain slot opens its module menu.
+-   Pro: everything. The selected module's full panel, the Spirit Board, Haunt and the Matrix,
+    around a smaller Room.
+
+The Room
 
 -   Drag the wisp left and right to pan the processed sound. Drag it up to push it into the
     distance.
@@ -119,7 +107,7 @@ The Room (main view)
     parameters, so your DAW can record it.
 -   The wisp is faint while you play and becomes fully visible in the silence.
 -   Mist density follows the output level, and its colour follows brightness.
--   Apparition’s grains appear as particles, and detected hits crack the room.
+-   Apparition's grains appear as particles, and detected hits crack the room.
 -   Click and hold anywhere in the mist to freeze the moment (Grave Grab). Double-click the wisp to
     recentre it.
 
@@ -145,8 +133,10 @@ Matrix
 
 Chain strip
 
--   Click a slot to edit it. Click its name again (or right-click) to change the module.
+-   In Pro, click a slot to edit it. Click its name again (or right-click) to change the module. In
+    Easy, a click opens the module menu.
 -   Drag a slot onto another to reorder. The dot bypasses the slot.
+-   Seance / Parallel (top right of the strip) chooses the routing.
 
 Manifest and special FX
 
@@ -163,8 +153,32 @@ Afterlife (top bar)
 
 -   The effects come through only when you stop playing.
 
+A/B compare and morph (top bar)
+
+-   A and B hold two versions of your sound. Click the other letter to switch. The first visit to B
+    starts as a copy of A, so nothing is lost.
+-   A > B (or B > A) copies the sound you hear into the other slot.
+-   Morph A-B blends every control between A and B. Switches and module choices flip at the halfway
+    point. The Spirit Board corners and held pads are left alone.
+-   Both slots are saved with your project, never in a preset.
+
+MIDI
+
+-   MIDI learn: right-click any knob or switch, choose MIDI Learn, then move a knob or fader on your
+    controller. Right-click again to Forget it. One controller drives one control, and learned moves
+    are recorded as normal automation.
+-   Pads from notes: notes 36 to 40 (C1 to E1 in most DAWs, any channel) hold Banish, Possess, Grave
+    Grab, Spirit Box and Rewind. The pad lights while its note is held.
+-   The MIDI map is saved with your project. Settings > Forget all MIDI mappings clears it.
+-   In FL Studio, route your controller to Ghost's MIDI input (or play it from a Piano Roll). In
+    Serato Studio and Ableton Live, send MIDI to Ghost's track.
+
 Settings
 
+[Ghost, light theme]
+
+-   Theme: Follow system (the default), Dark or Light. Your choice applies to every Ghost window.
+    The Room and the Spirit Board stay dark in both themes, like a screen.
 -   Reduced motion (lower CPU), window size and, on Windows, optional GPU rendering. Software
     rendering is the default because it behaves the same in every host.
 
@@ -182,12 +196,13 @@ Presets are organised into these categories:
 -   Combos
 -   Performance
 
-Use the arrows or the preset menu to browse them. Save stores your own presets as .ghostpreset files
-in:
+Use the arrows or the preset menu to browse them. A preset holds the sound only: every parameter and
+the Spirit Board corners. The view, the MIDI map and the A/B slots stay with your project. Save
+stores your own presets as .ghostpreset files in:
 
 %APPDATA%\LowKei Audio\Ghost\Presets
 
-FL Studio and other hosts also see the factory presets as the plugin’s program list.
+FL Studio and other hosts also see the factory presets as the plugin's program list.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -195,42 +210,47 @@ Host notes
 
 -   Latency. Ghost always reports 32 samples (0.7 ms at 48 kHz). With Ectoplasm in the chain it
     reports 32 + 2048 samples (about 43 ms), or 32 + 512 (about 11 ms) in Low Latency mode. Hosts
-    compensate automatically. For live playing, use Ectoplasm’s Low Latency mode or the Live Ghost
+    compensate automatically. For live playing, use Ectoplasm's Low Latency mode or the Live Ghost
     preset.
 -   Bypass. When the host bypasses Ghost, the dry signal stays delayed by the same latency, so
     nothing jumps in time. Switching in and out crossfades.
 -   Tempo. Synced effects follow the host tempo. Without a host tempo (the standalone, or a host
     that does not send one), they use the Internal BPM, which you can tap.
--   Serato Studio, FL Studio, Ableton Live. Ghost is a standard stereo VST3 effect (mono input is
-    accepted). Every control is automatable.
+-   Serato Studio, FL Studio, Ableton Live, Bitwig Studio, Reaper. Ghost is a standard stereo effect
+    (mono input is accepted) with a MIDI input, in VST3 and CLAP. Every control is automatable. Use
+    one format per project: VST3 and CLAP are separate plugins to a DAW, and their projects do not
+    swap.
 
 ----------------------------------------------------------------------------------------------------
 
 Building
 
-Windows (VST3 + standalone)
+Windows (VST3 + CLAP + standalone)
 
 Requirements: Visual Studio 2022 or Build Tools 2022 with Desktop development with C++, plus Git. If
 Visual Studio is not installed yet, note that its installer may ask for a restart.
 
     .\build-windows.ps1            # build and run the tests
-    .\build-windows.ps1 -Install   # also copy Ghost.vst3 to C:\Program Files\Common Files\VST3 (run as Administrator)
+    .\build-windows.ps1 -Install   # also copy Ghost.vst3 and Ghost.clap to C:\Program Files\Common Files (run as Administrator)
 
 Output:
 
 -   build\Ghost_artefacts\Release\VST3\Ghost.vst3
+-   build\Ghost_artefacts\Release\CLAP\Ghost.clap
 -   build\Ghost_artefacts\Release\Standalone\Ghost.exe
 
-JUCE 8.0.9 is downloaded automatically on the first build. To use a local copy, pass
--DGHOST_JUCE_DIR=<path> when configuring.
+JUCE 8.0.15 and clap-juce-extensions (pinned to the same commit as the other LowKei Audio plugins)
+are downloaded automatically on the first build. To use local copies, pass -DGHOST_JUCE_DIR=<path>
+and -DGHOST_CLAP_JUCE_DIR=<path> when configuring. -DGHOST_BUILD_CLAP=OFF builds without CLAP.
 
 GitHub Actions and releases
 
-The Build Windows workflow builds, runs all tests, validates the plugin with pluginval at strictness
-10, and builds the Inno Setup installer (installer/Ghost.iss). It runs only when started by hand or
-when a v* tag is pushed, so it stays within free Actions minutes.
+The Build Windows workflow builds, runs all tests, and validates the plugins three ways: pluginval
+at strictness 10, the Steinberg VST3 validator (SDK v3.8.1) and clap-validator 0.4.1. It then builds
+the Inno Setup installer (installer/Ghost.iss). It runs only when started by hand or when a v* tag
+is pushed, so it stays within free Actions minutes.
 
-To publish a release: Actions > Build Windows > Run workflow, enter a tag such as v1.0.2 in
+To publish a release: Actions > Build Windows > Run workflow, enter a tag such as v1.1.1 in
 release_tag, and run. The installer is attached to a new GitHub Release. The version shown in the
 installer comes from project(Ghost VERSION ...) in CMakeLists.txt, so bump it first.
 
@@ -247,6 +267,12 @@ GhostTests checks the DSP and presets:
 -   Latency is reported correctly and dry/wet stay aligned, in series and in parallel.
 -   Bounce determinism: renders are bit-identical across host block sizes.
 -   State save/restore, including Spirit Board corners.
+-   Session state vs presets: the view, MIDI map and A/B slots are saved with the project and never
+    applied from a preset.
+-   MIDI learn (mapping, moving, switches, save/restore) and MIDI-played pads. Banish from note 36
+    matches the pad parameter sample for sample.
+-   A/B compare and morph: knobs blend, modules flip halfway, and held pads are never touched.
+-   Editor: Easy and Pro show the right panels, and a theme change rebuilds the editor cleanly.
 -   Functional checks that measure the effect itself: pitch shift, formant fundamental, delay time,
     filter slope, reverb T60, gate pattern, mono-bass and freeze pitch.
 
@@ -257,11 +283,13 @@ GhostHostCheck loads the built Ghost.vst3 through a VST3 host:
 -   Live latency reporting.
 -   Host bypass alignment.
 -   State restore into a second instance.
+-   MIDI: a learned CC moves its control through the VST3 wrapper, and note 36 plays Banish.
 -   Program changes.
 -   Editor open, resize and close.
 -   8 simultaneous instances.
 
-Run GhostTests shot <preset> <file.png> to render the editor to an image.
+Run GhostTests shot <preset> <file.png> [tab] [manifest] [slot] [standalone] [pro] [light] to render
+the editor to an image.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -271,6 +299,7 @@ Project layout
       core/        parameters, parameter bank (modulation + morph), engine, presets, mod sources
       dsp/         shared DSP, special FX, and dsp/modules/ (the 13 modules)
       gui/         theme, widgets, the Room, Spirit Board, panels
+      state/       MIDI learn
       standalone/  file player for the standalone app
     tests/         GhostTests (DSP) and HostCheck (VST3 host)
     installer/     Inno Setup script for the Windows installer
@@ -280,7 +309,9 @@ Release rules. Saved projects depend on these:
 
 -   Never rename or reuse a parameter id.
 -   Add new parameters only at the end of the table in Source/core/Params.h.
--   The plugin and manufacturer codes (Ghst, Lkau) must not change.
+-   The plugin code Ghst, the manufacturer code Lwki (shared by every LowKei Audio plugin) and the
+    CLAP id com.lowkei.ghost must not change. v1.1.0 moved from the early Lkau code to Lwki once, on
+    purpose.
 
 ----------------------------------------------------------------------------------------------------
 

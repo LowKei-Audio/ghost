@@ -218,8 +218,9 @@ int probeEcto (float decay, float smear, int quality, bool haunt)
     return 0;
 }
 
-/** Renders the editor to a PNG while audio plays: GhostTests shot <preset> <file> [tab] [manifest] [slot] */
-int screenshot (int preset, const juce::String& file, int tab, float manifestAmt, int slot, bool standalone)
+/** Renders the editor to a PNG while audio plays:
+    GhostTests shot <preset> <file> [tab] [manifest] [slot] [standalone] [pro] [light] */
+int screenshot (int preset, const juce::String& file, int tab, float manifestAmt, int slot, bool standalone, bool pro, bool light)
 {
     if (standalone) juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
     auto p = makeProcessor();
@@ -230,7 +231,10 @@ int screenshot (int preset, const juce::String& file, int tab, float manifestAmt
     if (tab == 0) { p->summonCorners(); p->setParamValue (GL_OUIJA_ON, 1); p->setParamValue (GL_OUIJA_X, 0.3f); p->setParamValue (GL_OUIJA_Y, 0.65f); }
     p->setParamValue (GL_ROOM_X, -0.35f);
     p->setParamValue (GL_ROOM_DEPTH, 0.3f);
+    p->ui.proMode = pro;
     std::unique_ptr<GhostEditor> ed (dynamic_cast<GhostEditor*> (p->createEditor()));
+    theme::apply (! light); // fixed theme for the docs, whatever the machine's setting
+    ed->frameForTest();
     ed->setSize (GhostContent::kWidth, GhostContent::kHeight + (standalone ? GhostContent::kStandaloneBar : 0));
     ed->showTabForTest (tab);
     TestHead head;
@@ -263,8 +267,13 @@ int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
     if (argc > 3 && juce::String (argv[1]) == "shot")
+    {
+        juce::StringArray flags;
+        for (int i = 7; i < argc; ++i) flags.add (argv[i]);
         return screenshot (juce::String (argv[2]).getIntValue(), argv[3], argc > 4 ? juce::String (argv[4]).getIntValue() : 0,
-                           argc > 5 ? juce::String (argv[5]).getFloatValue() : -1.0f, argc > 6 ? juce::String (argv[6]).getIntValue() : 0, argc > 7);
+                           argc > 5 ? juce::String (argv[5]).getFloatValue() : -1.0f, argc > 6 ? juce::String (argv[6]).getIntValue() : 0,
+                           flags.contains ("standalone"), flags.contains ("pro"), flags.contains ("light"));
+    }
     if (argc > 4 && juce::String (argv[1]) == "ecto")
         return probeEcto (juce::String (argv[2]).getFloatValue(), juce::String (argv[3]).getFloatValue(), juce::String (argv[4]).getIntValue(), argc > 5);
     if (argc > 2 && juce::String (argv[1]) == "probe")
@@ -280,6 +289,25 @@ int main (int argc, char** argv)
         check (factoryPresets().size() >= 40, juce::String ((int) factoryPresets().size()) + " factory presets");
         auto p = makeProcessor();
         check (p->getParameters().size() == NUM_PARAMS, "host sees every parameter");
+        bool indexMatches = true;
+        for (int i = 0; i < NUM_PARAMS; ++i) indexMatches &= p->paramIndex (i) == i;
+        check (indexMatches, "parameter index equals its table position (MIDI learn and A/B rely on it)");
+        // Typed values: value -> text -> value -> text must give the same text
+        // (hosts that accept typed values, and CLAP's param-conversions check).
+        int bad = 0;
+        juce::String firstBad;
+        for (int i = 0; i < NUM_PARAMS; ++i)
+        {
+            auto* prm = p->getParameters()[i];
+            for (int k = 0; k <= 180; ++k)
+            {
+                const float n = (float) k / 180.0f;
+                const auto t1 = prm->getText (n, 64);
+                const auto t2 = prm->getText (prm->getValueForText (t1), 64);
+                if (t1 != t2) { ++bad; if (firstBad.isEmpty()) firstBad = prm->getName (64) + ": '" + t1 + "' -> '" + t2 + "'"; }
+            }
+        }
+        check (bad == 0, "display text round-trips for every parameter" + (bad > 0 ? " (" + juce::String (bad) + " bad, e.g. " + firstBad + ")" : juce::String()));
     }
 
     std::printf ("\n== Each module alone (6 s, 48 kHz, block 512) ==\n");
@@ -555,6 +583,182 @@ int main (int argc, char** argv)
         check (b->cornerValid (0) && ! b->cornerValid (2), "Ouija corners restored");
         check (std::abs (b->engine.corners.values[1][EC_SMEAR].load() - a->engine.corners.values[1][EC_SMEAR].load()) < 1.0e-6f, "corner values restored");
         check (b->getPresetName() == a->getPresetName(), "preset name restored: " + b->getPresetName());
+    }
+
+    std::printf ("\n== Session state vs presets (view, MIDI map, A/B) ==\n");
+    {
+        auto a = makeProcessor();
+        check (! a->ui.proMode, "a new instance opens in the Easy view");
+        a->loadFactoryPreset (5);
+        a->ui.proMode = true;
+        a->midiLearn.startLearning (a->paramIndex (GL_MIX));
+        juce::MidiBuffer cc; cc.addEvent (juce::MidiMessage::controllerEvent (1, 21, 100), 0);
+        juce::AudioBuffer<float> buf (2, 256); buf.clear();
+        a->processBlock (buf, cc);
+        a->midiLearn.applyPending();
+        a->selectSlot (1);
+        a->setParamValue (GL_TILT, 3.0f);
+        a->selectSlot (0);
+        juce::MemoryBlock mb;
+        a->getStateInformation (mb);
+
+        auto b = makeProcessor();
+        b->setStateInformation (mb.getData(), (int) mb.getSize());
+        check (b->ui.proMode, "Pro view restored with the project");
+        check (b->midiLearn.ccForParam (b->paramIndex (GL_MIX)) == 21, "MIDI map restored with the project");
+        b->selectSlot (1);
+        check (std::abs (b->paramValue (GL_TILT) - 3.0f) < 1.0e-3f, "A/B slot B restored with the project");
+
+        // A preset file that also carries view/MIDI/A-B data (as v1.0 presets did)
+        // must only change the sound.
+        auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+        auto file = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("GhostTest.ghostpreset");
+        xml->writeTo (file);
+        auto c = makeProcessor();
+        c->loadFactoryPreset (0);
+        check (c->loadUserPreset (file), "user preset loads");
+        bool same = true;
+        for (int i = 0; i < NUM_PARAMS; ++i) same &= std::abs (a->paramValue (i) - c->paramValue (i)) < 1.0e-5f;
+        check (same, "preset applies every sound parameter");
+        check (! c->ui.proMode && c->midiLearn.numMappings() == 0 && c->getActiveSlot() == 0,
+               "preset leaves the view, MIDI map and A/B alone");
+
+        // A latched pad: the project restores it, a preset never applies it.
+        a->setParamValue (FX_GRAB, 1.0f);
+        juce::MemoryBlock latched;
+        a->getStateInformation (latched);
+        auto d = makeProcessor();
+        d->setStateInformation (latched.getData(), (int) latched.getSize());
+        check (d->paramValue (FX_GRAB) >= 0.5f, "a latched pad is restored with the project");
+        juce::AudioProcessor::getXmlFromBinary (latched.getData(), (int) latched.getSize())->writeTo (file);
+        auto e = makeProcessor();
+        e->loadUserPreset (file);
+        check (e->paramValue (FX_GRAB) < 0.5f, "a preset never presses a pad");
+        file.deleteFile();
+    }
+
+    std::printf ("\n== MIDI learn and MIDI-played pads ==\n");
+    {
+        auto p = makeProcessor();
+        juce::AudioBuffer<float> buf (2, 256); buf.clear();
+        const int mixIndex = p->paramIndex (GL_MIX);
+        p->midiLearn.startLearning (mixIndex);
+        juce::MidiBuffer m1; m1.addEvent (juce::MidiMessage::controllerEvent (3, 20, 64), 10);
+        p->processBlock (buf, m1);
+        check (p->midiLearn.learningParam() < 0 && p->midiLearn.ccForParam (mixIndex) == 20, "moving CC 20 maps it to Mix");
+        check (m1.isEmpty(), "MIDI is consumed, not passed on");
+        p->midiLearn.applyPending();
+        check (std::abs (p->paramValue (GL_MIX) - 64.0f / 127.0f) < 1.0e-3f, "CC value reaches the parameter: " + juce::String (p->paramValue (GL_MIX), 3));
+        // Learning the same CC for another control moves it.
+        p->midiLearn.startLearning (p->paramIndex (GL_TILT));
+        juce::MidiBuffer m2; m2.addEvent (juce::MidiMessage::controllerEvent (1, 20, 127), 0);
+        p->processBlock (buf, m2);
+        check (p->midiLearn.ccForParam (mixIndex) < 0 && p->midiLearn.ccForParam (p->paramIndex (GL_TILT)) == 20, "one CC drives one control");
+        // Switches: CC 127 turns a toggle on.
+        p->midiLearn.startLearning (p->paramIndex (GL_AFTERLIFE));
+        juce::MidiBuffer m3; m3.addEvent (juce::MidiMessage::controllerEvent (1, 64, 127), 0);
+        p->processBlock (buf, m3);
+        p->midiLearn.applyPending();
+        check (p->paramValue (GL_AFTERLIFE) >= 0.5f, "a learned switch follows its CC");
+
+        // Notes 36-40 hold the pads, exactly like the pad parameters.
+        juce::MidiBuffer on; on.addEvent (juce::MidiMessage::noteOn (1, 38, (juce::uint8) 100), 0);
+        p->processBlock (buf, on);
+        check (p->engine.midiPads[Engine::PadGrab].load(), "note 38 holds Grave Grab");
+        juce::MidiBuffer off; off.addEvent (juce::MidiMessage::noteOff (1, 38), 0);
+        p->processBlock (buf, off);
+        check (! p->engine.midiPads[Engine::PadGrab].load(), "note-off releases it");
+
+        // Same audio whether Banish is held from the pad parameter or from MIDI note 36.
+        auto runBanish = [] (bool viaMidi)
+        {
+            auto q = makeProcessor();
+            q->loadFactoryPreset (0);
+            TestHead head; q->setPlayHead (&head);
+            juce::AudioBuffer<float> b (2, 512);
+            std::vector<float> out;
+            for (int blk = 0; blk < 300; ++blk)
+            {
+                const int64_t pos = (int64_t) blk * 512;
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) b.setSample (c, i, signal (pos + i, c, 48000.0));
+                juce::MidiBuffer m;
+                if (blk == 100 || blk == 200)
+                {
+                    const bool press = blk == 100;
+                    if (viaMidi) m.addEvent (press ? juce::MidiMessage::noteOn (1, 36, (juce::uint8) 90) : juce::MidiMessage::noteOff (1, 36), 0);
+                    else q->setParamValue (FX_BANISH, press ? 1.0f : 0.0f);
+                }
+                head.pos = pos;
+                q->processBlock (b, m);
+                for (int i = 0; i < 512; ++i) out.push_back (b.getSample (0, i));
+            }
+            q->setPlayHead (nullptr);
+            return out;
+        };
+        const auto viaParam = runBanish (false), viaMidi = runBanish (true);
+        float d = 0, energy = 0;
+        for (size_t i = 0; i < viaParam.size(); ++i) { d = std::max (d, std::abs (viaParam[i] - viaMidi[i])); energy += viaParam[i] * viaParam[i]; }
+        check (energy > 1.0f && d < 1.0e-6f, "Banish from note 36 matches the pad exactly (max diff " + juce::String (d, 8) + ")");
+
+        juce::MemoryBlock mb;
+        p->getStateInformation (mb);
+        auto q = makeProcessor();
+        q->setStateInformation (mb.getData(), (int) mb.getSize());
+        check (q->midiLearn.numMappings() == 2, "MIDI map survives save/restore (" + juce::String (q->midiLearn.numMappings()) + " mappings)");
+    }
+
+    std::printf ("\n== A/B compare and morph ==\n");
+    {
+        auto p = makeProcessor();
+        p->loadFactoryPreset (3);
+        p->setParamValue (GL_MIX, 0.2f);
+        p->setParamValue (slotTypePid (7), (float) MT_Shroud);
+        p->selectSlot (1);
+        check (std::abs (p->paramValue (GL_MIX) - 0.2f) < 1.0e-4f, "B starts as a copy of A");
+        p->setParamValue (GL_MIX, 0.8f);
+        p->setParamValue (slotTypePid (7), (float) MT_Tether);
+        p->setParamValue (FX_GRAB, 1.0f); // a held pad is not part of a sound
+        p->selectSlot (0);
+        check (std::abs (p->paramValue (GL_MIX) - 0.2f) < 1.0e-4f && (int) p->paramValue (slotTypePid (7)) == MT_Shroud, "A comes back unchanged");
+        check (p->paramValue (FX_GRAB) >= 0.5f, "compare never presses or releases a pad");
+        p->setParamValue (FX_GRAB, 0.0f);
+        p->morph (0.25f);
+        check (std::abs (p->paramValue (GL_MIX) - 0.35f) < 1.0e-3f && (int) p->paramValue (slotTypePid (7)) == MT_Shroud, "morph 25%: knobs blend, modules stay A");
+        p->morph (0.75f);
+        check (std::abs (p->paramValue (GL_MIX) - 0.65f) < 1.0e-3f && (int) p->paramValue (slotTypePid (7)) == MT_Tether, "morph 75%: knobs blend, modules flip to B");
+        p->selectSlot (1);
+        check (std::abs (p->paramValue (GL_MIX) - 0.8f) < 1.0e-4f, "switching after a morph loads B as stored");
+        p->selectSlot (0);
+        check (std::abs (p->paramValue (GL_MIX) - 0.2f) < 1.0e-4f, "and A is still A (the blend was not stored)");
+        p->setParamValue (GL_MIX, 0.5f);
+        p->copyActiveToOtherSlot();
+        p->selectSlot (1);
+        check (std::abs (p->paramValue (GL_MIX) - 0.5f) < 1.0e-4f, "copy A > B");
+    }
+
+    std::printf ("\n== Editor: Easy/Pro views and themes ==\n");
+    {
+        auto p = makeProcessor();
+        std::unique_ptr<GhostEditor> ed (dynamic_cast<GhostEditor*> (p->createEditor()));
+        ed->setSize (GhostContent::kWidth, GhostContent::kHeight);
+        ed->frameForTest();
+        check (ed->contentForTest().showsEasyControls(), "Easy view shows the Room, FX and slot mix only");
+        const auto easyRoom = ed->contentForTest().roomBoundsForTest();
+        ed->setModeForTest (true);
+        check (ed->contentForTest().showsProControls(), "Pro view shows the module panel and the Spirit Board tabs");
+        check (ed->contentForTest().roomBoundsForTest().getWidth() < easyRoom.getWidth(), "the Room is larger in Easy");
+        for (int tab = 0; tab < 3; ++tab) { ed->showTabForTest (tab); ed->tickForTest (1.0f / 30.0f); }
+        ed->setModeForTest (false);
+        check (ed->contentForTest().showsEasyControls(), "back to Easy hides every Pro panel");
+        const bool before = theme::isDark;
+        theme::apply (! before);
+        ed->frameForTest(); // rebuilds every control in the new palette
+        theme::apply (before);
+        ed->frameForTest();
+        check (ed->contentForTest().showsEasyControls(), "a theme change keeps the view (" + juce::String (theme::generation) + " palette changes)");
+        juce::Image img = ed->createComponentSnapshot (ed->getLocalBounds());
+        check (img.isValid(), "editor renders after the theme rebuild");
+        ed.reset();
     }
 
     std::printf ("\n== Factory presets (4 s each, then 14 s of silence) ==\n");

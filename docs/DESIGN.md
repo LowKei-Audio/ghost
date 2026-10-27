@@ -1,7 +1,7 @@
-# Ghost: Design Specification (v1)
+# Ghost: Design Specification (v1.1)
 
-LowKei Audio. VST3 plugin and Windows standalone.
-Phase 1 (design) approved 2026-10-26; Phase 2 (build) delivered as v1.0.0.
+LowKei Audio. VST3 and CLAP plugin plus a Windows standalone.
+Phase 1 (design) approved 2026-10-26. Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline: Easy/Pro views, CLAP, MIDI learn, A/B morph, an OS-following theme, the shared vendor code and three validators in CI.
 
 ---
 
@@ -127,6 +127,14 @@ Right-click a pad to latch it.
 
 ## 7. Interface
 
+- **Two views on one canvas** (the family convention, as in Compass). Both use the same components; switching only re-lays them out.
+  - **Easy** (the default for a new instance): the Room at 800 px wide, Manifest and the five pads in a tall panel, one Mix knob per slot, the chain and the output. A chain click opens the module menu, because there is no module panel.
+  - **Pro:** the full layout below.
+  - The view is saved with the session (`UI/mode`). It is not a parameter and never part of a preset.
+- **Theme.** Dark and light palettes, following the OS setting live (Follow system), or fixed to Dark or Light per user (`%APPDATA%\LowKei Audio\Ghost.settings`).
+  - The Room and the Spirit Board are displays and stay dark in both themes.
+  - Light keeps secondary text dark grey, never light grey on light, and accents are deepened to at least 4.5:1 contrast.
+  - A theme change rebuilds the editor's components on the next frame, so no stale colour survives.
 - **Size and scaling.**
   - Fixed 1180 x 760 layout (plus a 44 px standalone bar), scaled as a whole: 60-200%, fixed aspect ratio.
   - The first open fits the screen; your chosen size is remembered.
@@ -138,7 +146,13 @@ Right-click a pad to latch it.
   - Grain particles, hit cracks and jolt, a Grave Grab frost overlay, a Manifest slice glitch, and a face at full Manifest.
 - **Right panel tabs:** Spirit Board, Haunt and Matrix.
 - **Lower panels:** the module editor (generated from the parameter table; empty slots show a one-click module picker), Manifest and the FX pads, the chain strip (select, change, drag to reorder, bypass, live level), and the output section (tilt, mix, output, meters, limiter and latency readout).
-- **Top bar:** presets (factory categories, user presets, save), Seance and Parallel, Afterlife, seed and reseed, settings.
+- **Top bar:** presets (factory categories, user presets, save), A/B with copy and Morph, Afterlife, seed and reseed, EASY/PRO, settings (theme, size, reduced motion, GPU, MIDI).
+- **Chain header:** Seance and Parallel (moved from the top bar in v1.1).
+- **MIDI.**
+  - MIDI learn on every knob and switch (right-click). The audio thread writes atomics; a 30 Hz message-thread timer applies the values with change gestures, so hosts record them as automation.
+  - The CC map is stored by parameter id with the session.
+  - Notes 36-40 hold the five pads, OR-ed with the pad parameters inside the engine, so a note and the parameter give sample-identical results.
+- **A/B and morph.** Two parameter snapshots, with the momentary pads excluded. Morph interpolates continuous parameters and flips stepped ones (including slot modules) at 0.5. The blend is never written back into A or B. Both slots are saved with the session.
 - **Standalone bar:** load audio, play, loop, BPM, tap. Live input is processed too.
 - **Tooltips** on every control.
 
@@ -153,12 +167,15 @@ Right-click a pad to latch it.
 5. **Level matching.** Module wet levels were calibrated by measurement, and the 43 presets sit within about 2 dB of the input. The limiter (ceiling -0.3 dBFS, instant attack, 80 ms release) is a safety net only.
 6. **Ectoplasm sustain auto-gain** keeps long decays from piling up louder than the input. Freeze is exempt.
 7. **Bypass** stays latency-aligned and crossfades.
+8. **Vendor code `Lwki` (v1.1).** v1.0.x used `Lkau`. Ghost moved to the family code once, on purpose, before it had users; hosts list v1.1 as a new plugin.
+9. **Presets hold the sound only (v1.1):** parameters, Spirit Board corners and the name. The view, MIDI map and A/B live in the session. v1.0 preset files that also carried view settings load their sound only.
+10. **CLAP via clap-juce-extensions**, pinned to the family's commit, built from the same processor. The same tests apply, and clap-validator runs in CI.
 
 ---
 
 ## 9. Parameter rules
 
-- 211 parameters, all automatable.
+- 211 parameters, all automatable. v1.1 added none: views, theme, MIDI map and A/B are session or user state, not parameters.
 - Parameter ids carry version hint 1 and are locked.
 - New parameters go only at the end of `GHOST_PARAMS`, because the mod-target list is derived from table order.
 

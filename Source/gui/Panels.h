@@ -79,12 +79,32 @@ public:
     void paint (juce::Graphics&) override;
     void refresh();
     std::function<void()> onSelectionChanged;
+    /** Easy view has no module panel, so a click on a tile opens the module menu. */
+    void setEasy (bool e) { easy = e; }
+    bool isEasy() const { return easy; }
 
     class Tile;
 private:
     GhostProcessor& proc;
     juce::OwnedArray<Tile> tiles;
+    juce::TextButton seance { "SEANCE" }, parallel { "PARALLEL" };
     int shownRouting = -1;
+    bool easy = false;
+};
+
+// ---- Easy view: one Mix knob per slot ------------------------------------------------
+class SlotMixPanel final : public juce::Component
+{
+public:
+    explicit SlotMixPanel (GhostProcessor& p);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    void refresh();
+private:
+    void rebuild (int slot);
+    GhostProcessor& proc;
+    std::array<std::unique_ptr<ParamKnob>, kNumSlots> knobs;
+    std::array<int, kNumSlots> shownType;
 };
 
 // ---- Manifest + special FX --------------------------------------------------------
@@ -127,6 +147,7 @@ public:
     void paint (juce::Graphics&) override;
     void refresh();
     std::function<void()> onSettingsChanged;
+    std::function<void()> onModeChanged;
 private:
     void showPresetMenu();
     void step (int delta);
@@ -134,11 +155,15 @@ private:
     void showSettings();
     GhostProcessor& proc;
     juce::TextButton prev { "<" }, next { ">" }, presetButton, save { "SAVE" };
-    juce::TextButton seance { "SEANCE" }, parallel { "PARALLEL" };
+    // A/B compare + morph.
+    juce::TextButton slotA { "A" }, slotB { "B" }, copy { "COPY" };
+    juce::Slider morph;
     ParamToggle afterlife;
     juce::TextButton reseed { "RESEED" }, settings { "SETTINGS" };
+    juce::TextButton easyButton { "EASY" }, proButton { "PRO" };
     juce::String shownPreset;
-    int shownSeed = -1, shownRouting = -1;
+    int shownSeed = -1, shownSlot = -1;
+    bool shownPro = false;
 };
 
 // ---- Standalone transport ----------------------------------------------------------------

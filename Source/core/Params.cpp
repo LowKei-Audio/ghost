@@ -167,11 +167,13 @@ juce::String formatValue (int pid, float v, int)
         return juce::String ((int) std::lround (v * 100.0f)) + "%";
     if (unit == "dB")
         return (v > 0.05f ? "+" : "") + trimFloat (v, 1) + " dB";
+    // Unit switches use the rounded value, so 999.99 shows as "1.00 kHz", not "1000 Hz",
+    // and the text always parses back to the same text.
     if (unit == "Hz")
-        return v >= 1000.0f ? trimFloat (v / 1000.0f, 2) + " kHz"
+        return v >= 999.5f ? trimFloat (v / 1000.0f, 2) + " kHz"
                             : (v < 10.0f ? trimFloat (v, 2) : juce::String ((int) std::lround (v))) + " Hz";
     if (unit == "ms")
-        return v >= 1000.0f ? trimFloat (v / 1000.0f, 2) + " s"
+        return v >= 999.5f ? trimFloat (v / 1000.0f, 2) + " s"
                             : (v < 10.0f ? trimFloat (v, 1) : juce::String ((int) std::lround (v))) + " ms";
     if (unit == "s")   return trimFloat (v, 2) + " s";
     if (unit == "st")  return (v > 0.05f ? "+" : "") + trimFloat (v, 1) + " st";
@@ -181,15 +183,48 @@ juce::String formatValue (int pid, float v, int)
     if (unit == "/s")  return trimFloat (v, 1) + " /s";
     if (unit == "pan")
     {
-        if (std::abs (v) < 0.01f) return "C";
+        if (std::lround (std::abs (v) * 100.0f) == 0) return "C";
         return (v < 0 ? "L " : "R ") + juce::String ((int) std::lround (std::abs (v) * 100.0f));
     }
     if (unit == "dj")
     {
-        if (std::abs (v) < 0.02f) return "Off";
+        if (std::lround (std::abs (v) * 100.0f) < 2) return "Off";
         return (v < 0 ? "LP " : "HP ") + juce::String ((int) std::lround (std::abs (v) * 100.0f)) + "%";
     }
     return trimFloat (v, 2);
+}
+
+float parseValue (int pid, const juce::String& textIn)
+{
+    const auto& s = kSpecs[pid];
+    const auto text = textIn.trim();
+    const float number = text.getFloatValue(); // reads a leading number: "+3.5 dB" -> 3.5
+    const auto rest = text.trimCharactersAtStart ("+-0123456789. ").trim();
+    float v = number;
+    const juce::String unit (s.unit);
+
+    if (text.equalsIgnoreCase ("Off") && (pid == TE_MONO || unit == "dj"))
+        v = pid == TE_MONO ? s.min : 0.0f;
+    else if (unit == "%")
+        v = number / 100.0f;
+    else if (unit == "Hz")
+        v = rest.startsWithIgnoreCase ("k") ? number * 1000.0f : number;
+    else if (unit == "ms")
+        v = (rest.equalsIgnoreCase ("s") || rest.startsWithIgnoreCase ("sec")) ? number * 1000.0f : number;
+    else if (unit == "pan")
+    {
+        if (text.equalsIgnoreCase ("C")) v = 0.0f;
+        else if (text.startsWithIgnoreCase ("L")) v = -text.substring (1).getFloatValue() / 100.0f;
+        else if (text.startsWithIgnoreCase ("R")) v = text.substring (1).getFloatValue() / 100.0f;
+        else v = std::abs (number) > 1.0f ? number / 100.0f : number;
+    }
+    else if (unit == "dj")
+    {
+        if (text.startsWithIgnoreCase ("LP")) v = -text.substring (2).getFloatValue() / 100.0f;
+        else if (text.startsWithIgnoreCase ("HP")) v = text.substring (2).getFloatValue() / 100.0f;
+        else v = std::abs (number) > 1.0f ? number / 100.0f : number;
+    }
+    return juce::jlimit (s.min, s.max, v);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
@@ -208,7 +243,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
             case Kind::Float:
             {
                 auto attrs = juce::AudioParameterFloatAttributes()
-                                 .withStringFromValueFunction ([i] (float v, int n) { return formatValue (i, v, n); });
+                                 .withStringFromValueFunction ([i] (float v, int n) { return formatValue (i, v, n); })
+                                 .withValueFromStringFunction ([i] (const juce::String& t) { return parseValue (i, t); });
                 layout.add (std::make_unique<juce::AudioParameterFloat> (pid, name, rangeFor (i), s.def, attrs));
                 break;
             }

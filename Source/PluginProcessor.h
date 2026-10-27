@@ -4,12 +4,14 @@
 #include "core/Engine.h"
 #include "core/Presets.h"
 #include "standalone/FilePlayer.h"
+#include "state/MidiLearn.h"
 
 namespace ghost
 {
-/** Per-user display settings stored with the project. */
+/** Per-user display settings stored with the project (never in presets). */
 struct UiSettings
 {
+    bool proMode = false;       // Easy (default) shows the essentials; Pro shows every control
     bool reducedMotion = false;
     bool gpuRenderer = false; // Windows only: Direct2D instead of the software renderer
     float scale = 1.0f;
@@ -19,7 +21,8 @@ struct UiSettings
 };
 
 class GhostProcessor final : public juce::AudioProcessor,
-                             private juce::AudioProcessorValueTreeState::Listener
+                             private juce::AudioProcessorValueTreeState::Listener,
+                             private juce::Timer
 {
 public:
     GhostProcessor();
@@ -39,7 +42,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "Ghost"; }
-    bool acceptsMidi() const override  { return false; }
+    bool acceptsMidi() const override  { return true; }   // MIDI learn + MIDI-played pads
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 12.0; }
@@ -86,7 +89,36 @@ public:
 
     void setTapTempo();
 
+    // ---- MIDI learn (session state, never in presets) ------------------------
+    MidiLearn midiLearn; // declared after `state`: sized from the parameter list
+    /** Index of a parameter in getParameters() (equals its Pid; checked by the tests). */
+    int paramIndex (int pid) const;
+
+    // ---- A/B compare and morph (message thread; session state) ---------------
+    int  getActiveSlot() const noexcept { return activeSlot; }
+    /** Stores the live sound in the active slot, then loads `slot` (0 = A, 1 = B).
+        The first visit to B starts from the current sound, so nothing is lost. */
+    void selectSlot (int slot);
+    /** Copies the live sound into the other slot. */
+    void copyActiveToOtherSlot();
+    /** Blends every sound parameter between A (0) and B (1). Choices and
+        switches (including slot modules) flip at the halfway point. */
+    void morph (float amount);
+    float getMorph() const noexcept { return morphAmount; }
+
 private:
+    void timerCallback() override; // applies MIDI-learned CC values on the message thread
+    /** Parameters, Spirit Board corners and the preset name: what a preset holds. */
+    juce::ValueTree soundTree(); // non-const: APVTS::copyState locks the state
+    /** `releasePads`: presets never press a pad; a project restores exactly what was saved. */
+    void applySoundTree (const juce::ValueTree& tree, bool releasePads);
+    void handleMidi (const juce::MidiBuffer& midi, bool playPads);
+    bool isSoundParameter (int index) const;
+    std::vector<float> captureValues() const;
+    void applyValues (const std::vector<float>& values);
+    void writeCompare (juce::ValueTree& root) const;
+    void readCompare (const juce::ValueTree& root);
+
     /** Slot and Ectoplasm Quality changes alter latency: tell the host at once,
         even while the transport is stopped. */
     void parameterChanged (const juce::String& id, float) override;
@@ -110,6 +142,11 @@ private:
     juce::String presetName { "First Haunting" };
     int currentProgram = 0;
     juce::Array<double> tapTimes;
+
+    std::array<std::vector<float>, 2> abSlots; // normalised parameter values for A and B
+    std::array<bool, 2> abUsed { true, false };
+    int activeSlot = 0;
+    float morphAmount = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GhostProcessor)
 };
