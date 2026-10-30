@@ -255,6 +255,77 @@ int hum()
     return 0;
 }
 
+/** Diagnostic: host playhead behaviours (GhostTests hosts). Initial settings, music-like
+    input. Each odd host is compared with a clean host; the error is reported with
+    its dominant frequency (a block-rate buzz shows as sr/block Hz). */
+struct OddHead final : juce::AudioPlayHead
+{
+    bool playing = true, hasPos = true, hasPpq = true, hasBpm = true;
+    int64_t pos = 0; double ppq = 0, bpm = 120;
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setIsPlaying (playing);
+        if (hasBpm) info.setBpm (bpm);
+        if (hasPos) info.setTimeInSamples (pos);
+        if (hasPpq) info.setPpqPosition (ppq);
+        return info;
+    }
+};
+
+int hosts()
+{
+    const double sr = 44100.0;
+    struct Case { const char* name; int block; std::function<void (OddHead&, int64_t blockIndex, int64_t truePos)> head; };
+    const Case cases[] = {
+        { "clean host, block 512", 512, [] (OddHead& h, int64_t, int64_t p) { h.pos = p; h.ppq = (double) p / 44100.0 * 2.0; } },
+        { "position frozen while playing", 512, [] (OddHead& h, int64_t, int64_t) { h.pos = 0; h.ppq = 0; } },
+        { "position at 48k rate (host sr mismatch)", 512, [] (OddHead& h, int64_t, int64_t p) { h.pos = p * 48000 / 44100; h.ppq = (double) p / 44100.0 * 2.0; } },
+        { "position updates every 2nd block", 256, [] (OddHead& h, int64_t b, int64_t p) { h.pos = p - (b % 2) * 256; h.ppq = (double) h.pos / 44100.0 * 2.0; } },
+        { "position jitters +-1 sample", 512, [] (OddHead& h, int64_t b, int64_t p) { h.pos = p + (b % 2 ? 1 : -1); h.ppq = (double) p / 44100.0 * 2.0; } },
+        { "no position, ppq only", 512, [] (OddHead& h, int64_t, int64_t p) { h.hasPos = false; h.ppq = (double) p / 44100.0 * 2.0; } },
+        { "playing, no position, no ppq, no bpm", 512, [] (OddHead& h, int64_t, int64_t) { h.hasPos = h.hasPpq = h.hasBpm = false; } },
+        { "bpm 0 reported", 512, [] (OddHead& h, int64_t, int64_t p) { h.pos = p; h.bpm = 0; h.ppq = 0; } },
+        { "clean host, block 128", 128, [] (OddHead& h, int64_t, int64_t p) { h.pos = p; h.ppq = (double) p / 44100.0 * 2.0; } },
+        { "frozen position, block 128", 128, [] (OddHead& h, int64_t, int64_t) { h.pos = 0; h.ppq = 0; } },
+    };
+    auto run = [sr] (const Case& c)
+    {
+        auto p = makeProcessor (sr, c.block);
+        OddHead head;
+        p->setPlayHead (&head);
+        juce::AudioBuffer<float> buf (2, c.block);
+        juce::MidiBuffer midi;
+        std::vector<float> out;
+        const int64_t total = (int64_t) (sr * 12.0);
+        for (int64_t pos = 0, b = 0; pos < total; pos += c.block, ++b)
+        {
+            for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < c.block; ++i) buf.setSample (ch, i, signal (pos + i, ch, sr));
+            c.head (head, b, pos);
+            p->processBlock (buf, midi);
+            for (int i = 0; i < c.block; ++i) out.push_back (buf.getSample (0, i));
+        }
+        p->setPlayHead (nullptr);
+        return out;
+    };
+    const auto ref512 = run (cases[0]), ref128 = run (cases[8]);
+    for (auto& c : cases)
+    {
+        const auto out = run (c);
+        const auto& ref = c.block == 128 ? ref128 : ref512;
+        // Error vs the clean host over 4-12 s, and the level inside the silent gap (7.1-7.9 s).
+        std::vector<float> err (out.size());
+        double e = 0, r = 0;
+        for (size_t i = (size_t) (sr * 4); i < out.size(); ++i) { err[i] = out[i] - ref[i]; e += err[i] * err[i]; r += ref[i] * ref[i]; }
+        double gap = 0; size_t gn = 0;
+        for (size_t i = (size_t) (sr * 7.1); i < (size_t) (sr * 7.9); ++i) { gap += out[i] * out[i]; ++gn; }
+        std::printf ("  %-42s error vs clean %7.1f dB (rel)  error tone %7.1f Hz  in-gap level %7.1f dBFS\n", c.name,
+                     10.0 * std::log10 (e / std::max (r, 1e-20) + 1e-20), dominantHz (err, (size_t) (sr * 5), sr),
+                     10.0 * std::log10 (gap / (double) gn + 1e-20));
+    }
+    return 0;
+}
+
 /** Diagnostic: Ectoplasm envelope around the silence onset at 3.0 s. */
 int probeEcto (float decay, float smear, int quality, bool haunt)
 {
@@ -348,6 +419,34 @@ int main (int argc, char** argv)
         return probeEcto (juce::String (argv[2]).getFloatValue(), juce::String (argv[3]).getFloatValue(), juce::String (argv[4]).getIntValue(), argc > 5);
     if (argc > 1 && juce::String (argv[1]) == "hum")
         return hum();
+    if (argc > 1 && juce::String (argv[1]) == "hosts")
+        return hosts();
+    if (argc > 1 && juce::String (argv[1]) == "hostsblame") // jittering position (+-1), which modules run away?
+    {
+        auto run = [] (std::function<void (GhostProcessor&)> setup)
+        {
+            const double sr = 44100.0;
+            auto p = makeProcessor (sr, 512);
+            setup (*p);
+            OddHead head; p->setPlayHead (&head);
+            juce::AudioBuffer<float> buf (2, 512); juce::MidiBuffer midi;
+            double gap = 0; size_t gn = 0;
+            for (int64_t pos = 0, b = 0; pos < (int64_t) (sr * 8); pos += 512, ++b)
+            {
+                for (int ch = 0; ch < 2; ++ch) for (int i = 0; i < 512; ++i) buf.setSample (ch, i, signal (pos + i, ch, sr));
+                head.pos = pos + (b % 2 ? 1 : -1); head.ppq = (double) pos / sr * 2.0;
+                p->processBlock (buf, midi);
+                for (int i = 0; i < 512; ++i) if (pos + i > sr * 7.1 && pos + i < sr * 7.9) { gap += buf.getSample (0, i) * buf.getSample (0, i); ++gn; }
+            }
+            p->setPlayHead (nullptr);
+            return 10.0 * std::log10 (gap / (double) std::max<size_t> (gn, 1) + 1e-20);
+        };
+        std::printf ("  full initial chain: in-gap %7.1f dBFS\n", run ([] (GhostProcessor&) {}));
+        std::printf ("  empty chain:        in-gap %7.1f dBFS\n", run ([] (GhostProcessor& p) { setOnly (p, {}); }));
+        for (int t = 1; t < MT_Count; ++t)
+            std::printf ("  %-12s alone:  in-gap %7.1f dBFS\n", moduleInfo (t).name, run ([t] (GhostProcessor& p) { setOnly (p, { t }); }));
+        return 0;
+    }
     if (argc > 2 && juce::String (argv[1]) == "humdump") // 40 s: room noise in -> raw float32 out (L) for spectral analysis
     {
         auto noiseIn = [] (int64_t i, int c) { return (float) (rng::unit (rng::hash64 (99u + (uint32_t) c, i)) * 2.0 - 1.0) * 0.0017f; };
