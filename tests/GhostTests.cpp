@@ -185,6 +185,76 @@ int probe (int index)
     return 0;
 }
 
+/** Diagnostic for the "hum on initial settings" report (GhostTests hum):
+    initial parameters (no preset), transport stopped like the standalone app,
+    with (a) digital silence and (b) quiet room noise as input. Prints level
+    and dominant frequency over time, the band gain vs input, and per-slot blame. */
+int hum()
+{
+    auto noiseIn = [] (int64_t i, int c) // about -60 dBFS RMS white noise, like a quiet room mic
+    {
+        return (float) (rng::unit (rng::hash64 (99u + (uint32_t) c, i)) * 2.0 - 1.0) * 0.0017f;
+    };
+    auto silence = [] (int64_t, int) { return 0.0f; };
+    auto report = [] (const char* title, const Render& r, const Render* in)
+    {
+        std::printf ("\n== %s ==\n  peak %.4f (%.1f dBFS)\n", title, r.peak, 20.0 * std::log10 (r.peak + 1e-12));
+        for (int t = 0; t + 2 <= (int) r.seconds; t += 2)
+        {
+            const float rms = r.rms ((size_t) t * 48000, (size_t) (t + 2) * 48000);
+            std::printf ("  %2d-%2d s  rms %7.1f dBFS  dominant %7.1f Hz\n", t, t + 2, 20.0 * std::log10 (rms + 1e-12),
+                         rms > 1e-7f ? dominantHz (r.l, (size_t) t * 48000, 48000.0) : 0.0f);
+        }
+        if (in != nullptr)
+        {
+            std::printf ("  band gain (out vs in, last 8 s):\n");
+            for (float f : { 100.f, 200.f, 400.f, 700.f, 1000.f, 1500.f, 2000.f, 3000.f, 4000.f, 6000.f, 8000.f, 12000.f })
+            {
+                const size_t from = r.l.size() - 48000 * 8, len = 48000 * 8;
+                const float go = toneLevel (r.l, from, len, 48000.0, f), gi = toneLevel (in->l, from, len, 48000.0, f);
+                std::printf ("    %6.0f Hz  %+6.1f dB\n", f, 20.0 * std::log10 ((go + 1e-12) / (gi + 1e-12)));
+            }
+        }
+    };
+
+    Render inRec; // the noise input itself, for band gain
+    for (int64_t i = 0; i < 48000 * 20; ++i) { inRec.l.push_back (noiseIn (i, 0)); inRec.r.push_back (noiseIn (i, 1)); }
+
+    {
+        auto p = makeProcessor();
+        report ("initial settings, digital silence, transport stopped", render (*p, 20.0, 512, {}, silence, false), nullptr);
+    }
+    {
+        auto p = makeProcessor();
+        report ("initial settings, -60 dBFS room noise, transport stopped", render (*p, 20.0, 512, {}, noiseIn, false), &inRec);
+    }
+    {
+        auto p = makeProcessor();
+        report ("initial settings, -60 dBFS room noise, transport playing", render (*p, 20.0, 512, {}, noiseIn, true), &inRec);
+    }
+    std::printf ("\n== blame: initial settings, room noise, one slot removed at a time ==\n");
+    for (int drop = 0; drop < kNumSlots; ++drop)
+    {
+        auto p = makeProcessor();
+        const int type = (int) p->paramValue (slotTypePid (drop));
+        if (type == 0) continue;
+        p->setParamValue (slotTypePid (drop), 0);
+        const auto r = render (*p, 20.0, 512, {}, noiseIn, false);
+        std::printf ("  without slot %d (%-11s) last 4 s rms %7.1f dBFS, dominant %7.1f Hz\n", drop + 1, moduleInfo (type).name,
+                     20.0 * std::log10 (r.rms (r.l.size() - 4 * 48000, r.l.size()) + 1e-12), dominantHz (r.l, r.l.size() - 16384, 48000.0));
+    }
+    std::printf ("\n== each module alone at its initial settings, room noise ==\n");
+    for (int t = 1; t < MT_Count; ++t)
+    {
+        auto p = makeProcessor();
+        setOnly (*p, { t });
+        const auto r = render (*p, 20.0, 512, {}, noiseIn, false);
+        std::printf ("  %-12s last 4 s rms %7.1f dBFS, dominant %7.1f Hz\n", moduleInfo (t).name,
+                     20.0 * std::log10 (r.rms (r.l.size() - 4 * 48000, r.l.size()) + 1e-12), dominantHz (r.l, r.l.size() - 16384, 48000.0));
+    }
+    return 0;
+}
+
 /** Diagnostic: Ectoplasm envelope around the silence onset at 3.0 s. */
 int probeEcto (float decay, float smear, int quality, bool haunt)
 {
@@ -276,6 +346,26 @@ int main (int argc, char** argv)
     }
     if (argc > 4 && juce::String (argv[1]) == "ecto")
         return probeEcto (juce::String (argv[2]).getFloatValue(), juce::String (argv[3]).getFloatValue(), juce::String (argv[4]).getIntValue(), argc > 5);
+    if (argc > 1 && juce::String (argv[1]) == "hum")
+        return hum();
+    if (argc > 2 && juce::String (argv[1]) == "humdump") // 40 s: room noise in -> raw float32 out (L) for spectral analysis
+    {
+        auto noiseIn = [] (int64_t i, int c) { return (float) (rng::unit (rng::hash64 (99u + (uint32_t) c, i)) * 2.0 - 1.0) * 0.0017f; };
+        auto p = makeProcessor();
+        const auto r = render (*p, 40.0, 512, {}, noiseIn, false);
+        juce::FileOutputStream out (juce::File (juce::String (argv[2]) + ".out.f32")), in (juce::File (juce::String (argv[2]) + ".in.f32"));
+        out.setPosition (0); out.truncate(); in.setPosition (0); in.truncate();
+        for (size_t i = 0; i < r.l.size(); ++i) { out.writeFloat (r.l[i]); in.writeFloat (noiseIn ((int64_t) i, 0)); }
+        std::printf ("humdump: %d samples\n", (int) r.l.size());
+        return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "humshort") // for valgrind: 3 s, initial settings, silence in
+    {
+        auto p = makeProcessor();
+        const auto r = render (*p, 3.0, 512, {}, [] (int64_t, int) { return 0.0f; }, false);
+        std::printf ("humshort: peak %.6g\n", r.peak);
+        return 0;
+    }
     if (argc > 2 && juce::String (argv[1]) == "probe")
         return probe (juce::String (argv[2]).getIntValue());
 
