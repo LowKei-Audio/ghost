@@ -215,6 +215,19 @@ Right-click a pad to latch it.
     their sound only.
 10. CLAP via clap-juce-extensions, pinned to the family's commit, built from the same processor. The
     same tests apply, and clap-validator runs in CI.
+11. Ghost keeps its own clock (v1.1.1). In v1.0-1.1.0, any host position that was not exactly the
+    previous position plus the block length counted as a jump, which reset the 32-sample grid and
+    every module. Serato Studio's position reports evidently triggered this on every block (every
+    irregular pattern tested does: jitter, a frozen or slow-updating position, a rate mismatch).
+    Apparition then spawned a grain per block, and its feedback built a loud tone (about 344 Hz,
+    near 0 dBFS). Ghost now advances its own timeline and re-syncs only when playback starts, on a
+    backward step of more than a block, or on a forward step of more than one block plus 50 ms.
+    Renders in well-behaved hosts are unchanged, sample for sample.
+12. Apparition can never sustain itself (v1.1.1). Grains spawn no faster than half the scheduled
+    interval. The fed-back signal is scaled by the inverse of the grain gain, so one trip round the
+    loop is at most the Feedback setting (below 1), whether grains are scattered or
+    pitch-synchronous. The formant-mode overlap was also corrected (2 x ratio, not 2 / ratio).
+    Preset levels moved by at most 1.2 dB and all stay within the level-matching range.
 
 ----------------------------------------------------------------------------------------------------
 

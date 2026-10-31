@@ -52,6 +52,7 @@ public:
 
 #if GHOST_TEST_BUILD
     Module* moduleForTest (int type) { return modules[(size_t) type].get(); }
+    int64_t timelineForTest() const { return timeline; }
 #endif
 
 private:
@@ -70,14 +71,21 @@ private:
     SpecialFx specialFx;
 
     int chainLatency = 0;
-    int64_t expectedPos = 0, internalPos = 0;
+    // Timeline. `timeline` is Ghost's own continuous sample clock: it advances by
+    // exactly the block length every block and only adopts the host's position
+    // on a real event (playback start, a loop or seek). Hosts whose reported
+    // position jitters, freezes, updates every other block or runs at another
+    // rate (seen in DJ-style hosts such as Serato Studio) can therefore never
+    // trigger a reset on every block.
+    int64_t timeline = 0, lastHostPos = 0, lastBlock = 0;
+    bool hostWasPlaying = false;
 
     // Whole 32-sample chunks on a fixed timeline grid, whatever the host's block
     // size. This FIFO is what makes renders identical across block sizes.
     float fifoInL[kChunk] {}, fifoInR[kChunk] {}, fifoOutL[kChunk] {}, fifoOutR[kChunk] {};
     int fifoFill = 0;
     bool pendingDiscontinuity = true;
-    bool wasPlaying = false, first = true;
+    bool first = true;
 
     // Compensation delays (latency of Ectoplasm).
     dsp::DelayLine dryDelay[2], parInDelay[2], parAccDelay[2];

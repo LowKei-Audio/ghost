@@ -75,6 +75,8 @@ void Engine::reset()
     limEnv = 0;
     lastTilt = 1000.0f;
     first = true;
+    hostWasPlaying = false;
+    timeline = lastHostPos = 0;
     anchoredBpm = -1.0;
     pendingDiscontinuity = true;
     fifoFill = 0;
@@ -94,19 +96,43 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexce
 {
     bpm = juce::jlimit (20.0, 400.0, tr.hasBpm && tr.bpm > 0 ? tr.bpm : (double) bank.base (GL_BPM));
 
-    // Timeline position: the host's while playing, our own counter while stopped.
-    int64_t pos;
-    bool discontinuity;
-    if (tr.playing && tr.hasSamplePos)
+    // Timeline: Ghost's own continuous clock, re-synced to the host only on a real
+    // event. Small or odd position reports (jitter, a frozen or slow-updating
+    // position, a sample-rate mismatch, a flickering play flag) are absorbed.
+    const bool hostPlaying = tr.playing && tr.hasSamplePos;
+    bool discontinuity = first;
+    if (hostPlaying)
     {
-        pos = tr.samplePos;
-        discontinuity = first || ! wasPlaying || pos != expectedPos;
+        const int64_t hostPos = tr.samplePos;
+        if (! hostWasPlaying)
+        {
+            // Playback started: anchor to the host (so a bounce from here repeats
+            // exactly), unless it simply continues where our clock already is.
+            if (first || std::abs (hostPos - timeline) > (int64_t) n)
+            {
+                timeline = hostPos;
+                discontinuity = true;
+            }
+        }
+        else
+        {
+            // While playing, only a step that cannot be normal progress is a jump:
+            // backwards by more than a block (a loop or seek back), or forwards by
+            // more than one block plus 50 ms (a seek forward).
+            const int64_t step = hostPos - lastHostPos;
+            const int64_t block = std::max<int64_t> (n, lastBlock);
+            const int64_t forwardSlack = block + std::max<int64_t> (block, (int64_t) (sr * 0.05));
+            if (step < -block || step > forwardSlack)
+            {
+                timeline = hostPos;
+                discontinuity = true;
+            }
+        }
+        lastHostPos = hostPos;
     }
-    else
-    {
-        pos = internalPos;
-        discontinuity = first || wasPlaying;
-    }
+    hostWasPlaying = hostPlaying;
+    const int64_t pos = timeline;
+
     // Beat time as a pure function of the timeline sample (anchored to the host's
     // musical position only on a seek or tempo change), so it is identical
     // however the host slices its blocks.
@@ -116,12 +142,11 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexce
         beatOffset = (tr.playing && tr.hasPpq ? tr.ppq : (double) pos * beatsPerSample) - (double) pos * beatsPerSample;
         anchoredBpm = bpm;
     }
-    wasPlaying = tr.playing && tr.hasSamplePos;
     first = false;
 
     if (discontinuity)
     {
-        // Re-align the FIFO to the grid of the new position.
+        // Re-align the FIFO to the grid of the new position (real jumps only).
         fifoFill = (int) (((pos % kChunk) + kChunk) % kChunk);
         std::fill (std::begin (fifoInL), std::end (fifoInL), 0.0f);
         std::fill (std::begin (fifoInR), std::end (fifoInR), 0.0f);
@@ -149,8 +174,8 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexce
             pendingDiscontinuity = false;
         }
     }
-    expectedPos = pos + n;
-    internalPos += n;
+    timeline += n;
+    lastBlock = n;
 
     // Publish telemetry.
     GuiFeed::put (feed.inLevel, peakIn);

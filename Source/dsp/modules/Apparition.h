@@ -38,6 +38,7 @@ public:
         written = 0;
         for (auto& g : grains) g.active = false;
         nextSpawn = -1;
+        sinceSpawn = 1 << 30; lastInterval = 0;
         fbL = fbR = 0;
         decim.fill (0); decimW = 0; decimAcc = 0; decimCount = 0; sinceDetect = 0;
         periodSamples = 0; confidence = 0; detectedMidi = 0;
@@ -61,6 +62,18 @@ public:
         const bool hq = p.getInt (AP_QUALITY) == 1;
         const int maxActive = hq ? kMaxGrains : 24;
         mix.setTarget (p.get (AP_MIX), n);
+        // Feedback safety. Grain gain is set for scattered grains summing in power
+        // (1.633 / sqrt(overlap)), but the feedback path re-records copies of the
+        // same material, which can add in amplitude. Scaling the fed-back signal by
+        // the inverse of that gain bounds one trip round the loop to `feedback`
+        // (< 1), so echoes always fade and can never sustain themselves as a tone.
+        // Pitch-synchronous grains (formant mode with a clear pitch) already sum to
+        // unity. Without a clear pitch (including the silence after the input stops)
+        // formant mode falls back to scattered grains, so the bound follows the
+        // actual mode, not the switch.
+        const float overlap = std::max (1.0f, density * sizeMs * 0.001f);
+        const bool voicedNow = formant && confidence > 0.5f && periodSamples > 16.0f;
+        const float fbNorm = voicedNow ? 1.0f : 1.0f / (1.633f * std::sqrt (overlap));
 
         if (ctx.discontinuity || nextSpawn < 0 || std::abs (nextSpawn - ctx.samplePos) > (int64_t) (sr * 2))
             nextSpawn = ctx.samplePos;
@@ -75,7 +88,12 @@ public:
             if (formant) trackPitch ((inL + inR) * 0.5f);
 
             const int64_t t = ctx.samplePos + i;
-            if (t >= nextSpawn)
+            // Rate guard: never spawn sooner than half the last scheduled interval,
+            // whatever the timeline does. Grain gain is normalised for the
+            // density setting, so grains arriving faster would add up louder and,
+            // through the feedback path, could sustain themselves as a tone.
+            ++sinceSpawn;
+            if (t >= nextSpawn && sinceSpawn >= lastInterval / 2)
             {
                 const bool voiced = formant && confidence > 0.5f && periodSamples > 16.0f;
                 rng::Rand r (rng::hash64 (ctx.seed ^ 0xA77A1Du, t));
@@ -86,7 +104,10 @@ public:
                 if (voiced)
                 {
                     interval = periodSamples / ratio;
-                    spawn (r, ratio, 2.0f * periodSamples, delayS, width, true, reverseProb, maxActive, ctx, semis, 2.0f / ratio);
+                    // Two-period grains every period/ratio overlap by 2 * ratio
+                    // (v1.1.0 used 2 / ratio: up-shifts summed too loud and, with
+                    // feedback, could build into a tone).
+                    spawn (r, ratio, 2.0f * periodSamples, delayS, width, true, reverseProb, maxActive, ctx, semis, 2.0f * ratio);
                 }
                 else
                 {
@@ -95,6 +116,8 @@ public:
                     spawn (r, ratio, len, delayS, width, false, reverseProb, maxActive, ctx, semis, density * sizeMs * 0.001f);
                 }
                 nextSpawn = t + std::max<int64_t> (1, (int64_t) interval);
+                lastInterval = std::max<int64_t> (1, (int64_t) interval);
+                sinceSpawn = 0;
             }
 
             float wl = 0, wr = 0;
@@ -110,7 +133,7 @@ public:
                 g.pos += g.inc;
                 if (++g.age >= g.length) g.active = false;
             }
-            fbL = wl; fbR = wr;
+            fbL = wl * fbNorm; fbR = wr * fbNorm;
             float dg, wg;
             dsp::equalPowerMix (mix.next(), dg, wg);
             L[i] = inL * dg + wl * wg;
@@ -120,6 +143,7 @@ public:
 
 private:
     static constexpr int kMaxGrains = 64, kWin = 1024;
+    int64_t sinceSpawn = 1 << 30, lastInterval = 0; // samples since the last grain; its interval
 
     struct Grain
     {
