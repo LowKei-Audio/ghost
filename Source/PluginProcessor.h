@@ -124,6 +124,11 @@ private:
     /** Slot and Ectoplasm Quality changes alter latency: tell the host at once,
         even while the transport is stopped. */
     void parameterChanged (const juce::String& id, float) override;
+
+    /** Tells the host a new latency, from any thread (see the .cpp). */
+    void reportLatency (int latency);
+    std::atomic<int> reportedLatency { -1 };   // what the host was last told
+    juce::SpinLock latencyLock;
     TransportInfo readTransport();
     void prepareInput (juce::AudioBuffer<float>& buffer);
     /** Writes the input into the bypass delay and returns it delayed by `latency`. */

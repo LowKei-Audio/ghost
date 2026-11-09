@@ -28,9 +28,21 @@ GhostProcessor::~GhostProcessor()
 
 void GhostProcessor::parameterChanged (const juce::String&, float)
 {
-    const int latency = engine.latencyForCurrentParams();
-    if (latency != getLatencySamples())
-        setLatencySamples (latency);
+    reportLatency (engine.latencyForCurrentParams());
+}
+
+void GhostProcessor::reportLatency (int latency)
+{
+    // Called from the audio thread and from parameter listeners (which can run on any thread,
+    // the audio thread included). Our own atomic says whether anything changed, so nobody reads
+    // JUCE's plain-int latency while another thread writes it, and a try-lock keeps two
+    // reporters from interleaving without ever blocking. A reporter that finds the lock busy
+    // skips: the other one is reporting, and processBlock re-checks every block.
+    if (latency == reportedLatency.load (std::memory_order_acquire)) return;
+    const juce::SpinLock::ScopedTryLockType tl (latencyLock);
+    if (! tl.isLocked()) return;
+    reportedLatency.store (latency, std::memory_order_release);
+    setLatencySamples (latency);
 }
 
 void GhostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -42,7 +54,7 @@ void GhostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     bypassWrite = 0;
     delayedDry.setSize (2, std::max (1, samplesPerBlock));
     wasBypassed = false;
-    setLatencySamples (engine.latency());
+    reportLatency (engine.latency());
 }
 
 void GhostProcessor::reset()
@@ -163,8 +175,7 @@ void GhostProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         crossfade (buffer, false);
         wasBypassed = false;
     }
-    if (engine.latency() != getLatencySamples())
-        setLatencySamples (engine.latency());
+    reportLatency (engine.latency());
 }
 
 void GhostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -195,8 +206,7 @@ void GhostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juc
             buffer.copyFrom (c, 0, delayedDry, c, 0, n);
     }
     // Report the same latency as when active, so the host never re-aligns.
-    if (latency != getLatencySamples())
-        setLatencySamples (latency);
+    reportLatency (latency);
 }
 
 // ---- Programs (factory presets exposed to the host, e.g. FL Studio's list) ---
