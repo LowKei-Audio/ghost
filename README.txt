@@ -218,6 +218,8 @@ Host notes
     host's position when playback starts, loops or seeks. A host whose position report jitters,
     freezes or updates irregularly cannot disturb it. (v1.1.0 could build a loud tone in Serato
     Studio for this reason; fixed in v1.1.1.)
+-   Saving and loading while Ghost is open. Some hosts save or load a project in the background
+    while the plug-in window is open; in rare cases this could crash Ghost. Fixed in v1.1.2.
 -   Tempo. Synced effects follow the host tempo. Without a host tempo (the standalone, or a host
     that does not send one), they use the Internal BPM, which you can tap.
 -   Serato Studio, FL Studio, Ableton Live, Bitwig Studio, Reaper. Ghost is a standard stereo effect
@@ -254,7 +256,7 @@ at strictness 10, the Steinberg VST3 validator (SDK v3.8.1) and clap-validator 0
 the Inno Setup installer (installer/Ghost.iss). It runs only when started by hand or when a v* tag
 is pushed, so it stays within free Actions minutes.
 
-To publish a release: Actions > Build Windows > Run workflow, enter a tag such as v1.1.1 in
+To publish a release: Actions > Build Windows > Run workflow, enter a tag such as v1.1.2 in
 release_tag, and run. The installer is attached to a new GitHub Release. The version shown in the
 installer comes from project(Ghost VERSION ...) in CMakeLists.txt, so bump it first.
 

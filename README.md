@@ -167,6 +167,7 @@ FL Studio and other hosts also see the factory presets as the plugin's program l
 - **Latency.** Ghost always reports 32 samples (0.7 ms at 48 kHz). With Ectoplasm in the chain it reports 32 + 2048 samples (about 43 ms), or 32 + 512 (about 11 ms) in Low Latency mode. Hosts compensate automatically. For live playing, use Ectoplasm's Low Latency mode or the *Live Ghost* preset.
 - **Bypass.** When the host bypasses Ghost, the dry signal stays delayed by the same latency, so nothing jumps in time. Switching in and out crossfades.
 - **Serato Studio and other DJ-style hosts.** Ghost keeps its own steady clock and only follows the host's position when playback starts, loops or seeks. A host whose position report jitters, freezes or updates irregularly cannot disturb it. (v1.1.0 could build a loud tone in Serato Studio for this reason; fixed in v1.1.1.)
+- **Saving and loading while Ghost is open.** Some hosts save or load a project in the background while the plug-in window is open; in rare cases this could crash Ghost. Fixed in v1.1.2.
 - **Tempo.** Synced effects follow the host tempo. Without a host tempo (the standalone, or a host that does not send one), they use the Internal BPM, which you can tap.
 - **Serato Studio, FL Studio, Ableton Live, Bitwig Studio, Reaper.** Ghost is a standard stereo effect (mono input is accepted) with a MIDI input, in VST3 and CLAP. Every control is automatable. Use one format per project: VST3 and CLAP are separate plugins to a DAW, and their projects do not swap.
 
@@ -194,7 +195,7 @@ JUCE 8.0.15 and clap-juce-extensions (pinned to the same commit as the other Low
 
 The **Build Windows** workflow builds, runs all tests, and validates the plugins three ways: pluginval at strictness 10, the Steinberg VST3 validator (SDK v3.8.1) and clap-validator 0.4.1. It then builds the Inno Setup installer (`installer/Ghost.iss`). It runs only when started by hand or when a `v*` tag is pushed, so it stays within free Actions minutes.
 
-To publish a release: **Actions > Build Windows > Run workflow**, enter a tag such as `v1.1.1` in **release_tag**, and run. The installer is attached to a new GitHub Release. The version shown in the installer comes from `project(Ghost VERSION ...)` in `CMakeLists.txt`, so bump it first.
+To publish a release: **Actions > Build Windows > Run workflow**, enter a tag such as `v1.1.2` in **release_tag**, and run. The installer is attached to a new GitHub Release. The version shown in the installer comes from `project(Ghost VERSION ...)` in `CMakeLists.txt`, so bump it first.
 
 ---
 

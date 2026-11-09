@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <atomic>
 #include "core/Engine.h"
 #include "core/Presets.h"
 #include "standalone/FilePlayer.h"
@@ -8,16 +9,17 @@
 
 namespace ghost
 {
-/** Per-user display settings stored with the project (never in presets). */
+/** Per-user display settings stored with the project (never in presets). The editor uses
+    them on the message thread while a host may save or load on its own, so each is atomic. */
 struct UiSettings
 {
-    bool proMode = false;       // Easy (default) shows the essentials; Pro shows every control
-    bool reducedMotion = false;
-    bool gpuRenderer = false; // Windows only: Direct2D instead of the software renderer
-    float scale = 1.0f;
-    bool scaleChosen = false; // false until the user (or a saved project) sets a size
-    int selectedSlot = 0;
-    int rightTab = 0;
+    std::atomic<bool> proMode { false };       // Easy (default) shows the essentials; Pro shows every control
+    std::atomic<bool> reducedMotion { false };
+    std::atomic<bool> gpuRenderer { false };   // Windows only: Direct2D instead of the software renderer
+    std::atomic<float> scale { 1.0f };
+    std::atomic<bool> scaleChosen { false };   // false until the user (or a saved project) sets a size
+    std::atomic<int> selectedSlot { 0 };
+    std::atomic<int> rightTab { 0 };
 };
 
 class GhostProcessor final : public juce::AudioProcessor,
@@ -64,7 +66,7 @@ public:
     bool isStandalone() const { return wrapperType == wrapperType_Standalone; }
     FilePlayer& filePlayer() { return player; }
 
-    juce::String getPresetName() const { return presetName; }
+    juce::String getPresetName() const { const juce::ScopedLock sl (sessionLock); return presetName; }
     void loadFactoryPreset (int index);
     bool saveUserPreset (const juce::String& name);
     bool loadUserPreset (const juce::File& file);
@@ -95,7 +97,7 @@ public:
     int paramIndex (int pid) const;
 
     // ---- A/B compare and morph (message thread; session state) ---------------
-    int  getActiveSlot() const noexcept { return activeSlot; }
+    int  getActiveSlot() const noexcept { return activeSlot.load(); }
     /** Stores the live sound in the active slot, then loads `slot` (0 = A, 1 = B).
         The first visit to B starts from the current sound, so nothing is lost. */
     void selectSlot (int slot);
@@ -104,7 +106,7 @@ public:
     /** Blends every sound parameter between A (0) and B (1). Choices and
         switches (including slot modules) flip at the halfway point. */
     void morph (float amount);
-    float getMorph() const noexcept { return morphAmount; }
+    float getMorph() const noexcept { return morphAmount.load(); }
 
 private:
     void timerCallback() override; // applies MIDI-learned CC values on the message thread
@@ -122,6 +124,11 @@ private:
     /** Slot and Ectoplasm Quality changes alter latency: tell the host at once,
         even while the transport is stopped. */
     void parameterChanged (const juce::String& id, float) override;
+
+    /** Tells the host a new latency, from any thread (see the .cpp). */
+    void reportLatency (int latency);
+    std::atomic<int> reportedLatency { -1 };   // what the host was last told
+    juce::SpinLock latencyLock;
     TransportInfo readTransport();
     void prepareInput (juce::AudioBuffer<float>& buffer);
     /** Writes the input into the bypass delay and returns it delayed by `latency`. */
@@ -139,14 +146,18 @@ private:
     void cornersFromTree (const juce::ValueTree& t);
 
     FilePlayer player;
-    juce::String presetName { "First Haunting" };
+    // Session data the editor changes on the message thread while a host may save or load on
+    // its own thread: the preset name and the A/B slots sit behind sessionLock, the rest is atomic.
+    mutable juce::CriticalSection sessionLock;
+    juce::String presetName { "First Haunting" };   // (sessionLock)
+    void setPresetName (const juce::String& n) { const juce::ScopedLock sl (sessionLock); presetName = n; }
     int currentProgram = 0;
     juce::Array<double> tapTimes;
 
-    std::array<std::vector<float>, 2> abSlots; // normalised parameter values for A and B
-    std::array<bool, 2> abUsed { true, false };
-    int activeSlot = 0;
-    float morphAmount = 0.0f;
+    std::array<std::vector<float>, 2> abSlots;   // normalised parameter values for A and B (sessionLock)
+    std::array<bool, 2> abUsed { true, false };  // (sessionLock)
+    std::atomic<int> activeSlot { 0 };
+    std::atomic<float> morphAmount { 0.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GhostProcessor)
 };

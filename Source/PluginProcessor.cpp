@@ -28,9 +28,21 @@ GhostProcessor::~GhostProcessor()
 
 void GhostProcessor::parameterChanged (const juce::String&, float)
 {
-    const int latency = engine.latencyForCurrentParams();
-    if (latency != getLatencySamples())
-        setLatencySamples (latency);
+    reportLatency (engine.latencyForCurrentParams());
+}
+
+void GhostProcessor::reportLatency (int latency)
+{
+    // Called from the audio thread and from parameter listeners (which can run on any thread,
+    // the audio thread included). Our own atomic says whether anything changed, so nobody reads
+    // JUCE's plain-int latency while another thread writes it, and a try-lock keeps two
+    // reporters from interleaving without ever blocking. A reporter that finds the lock busy
+    // skips: the other one is reporting, and processBlock re-checks every block.
+    if (latency == reportedLatency.load (std::memory_order_acquire)) return;
+    const juce::SpinLock::ScopedTryLockType tl (latencyLock);
+    if (! tl.isLocked()) return;
+    reportedLatency.store (latency, std::memory_order_release);
+    setLatencySamples (latency);
 }
 
 void GhostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
@@ -42,7 +54,7 @@ void GhostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     bypassWrite = 0;
     delayedDry.setSize (2, std::max (1, samplesPerBlock));
     wasBypassed = false;
-    setLatencySamples (engine.latency());
+    reportLatency (engine.latency());
 }
 
 void GhostProcessor::reset()
@@ -163,8 +175,7 @@ void GhostProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         crossfade (buffer, false);
         wasBypassed = false;
     }
-    if (engine.latency() != getLatencySamples())
-        setLatencySamples (engine.latency());
+    reportLatency (engine.latency());
 }
 
 void GhostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -195,8 +206,7 @@ void GhostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juc
             buffer.copyFrom (c, 0, delayedDry, c, 0, n);
     }
     // Report the same latency as when active, so the host never re-aligns.
-    if (latency != getLatencySamples())
-        setLatencySamples (latency);
+    reportLatency (latency);
 }
 
 // ---- Programs (factory presets exposed to the host, e.g. FL Studio's list) ---
@@ -220,7 +230,7 @@ void GhostProcessor::loadFactoryPreset (int index)
     applyPreset (state, list[(size_t) index]);
     for (int c = 0; c < 4; ++c) clearCorner (c);
     currentProgram = index;
-    presetName = list[(size_t) index].name;
+    setPresetName (list[(size_t) index].name);
     updateHostDisplay (ChangeDetails().withProgramChanged (true));
 }
 
@@ -265,7 +275,7 @@ juce::ValueTree GhostProcessor::soundTree()
     for (auto* tag : { "OUIJA", "UI", "MIDIMAP", "COMPARE" })
         tree.removeChild (tree.getChildWithName (tag), nullptr);
     tree.appendChild (cornersToTree(), nullptr);
-    tree.setProperty ("presetName", presetName, nullptr);
+    tree.setProperty ("presetName", getPresetName(), nullptr);
     tree.setProperty ("version", JucePlugin_VersionString, nullptr);
     return tree;
 }
@@ -274,7 +284,7 @@ void GhostProcessor::applySoundTree (const juce::ValueTree& source, bool release
 {
     auto tree = source.createCopy();
     const auto corners = tree.getChildWithName ("OUIJA");
-    presetName = tree.getProperty ("presetName", presetName);
+    setPresetName (tree.getProperty ("presetName", getPresetName()));
     for (auto* tag : { "UI", "MIDIMAP", "COMPARE" })
         tree.removeChild (tree.getChildWithName (tag), nullptr);
     state.replaceState (tree);
@@ -288,12 +298,12 @@ void GhostProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto tree = soundTree();
     juce::ValueTree uiTree ("UI");
-    uiTree.setProperty ("mode", ui.proMode ? "pro" : "easy", nullptr);
-    uiTree.setProperty ("reducedMotion", ui.reducedMotion, nullptr);
-    uiTree.setProperty ("gpu", ui.gpuRenderer, nullptr);
-    if (ui.scaleChosen) uiTree.setProperty ("scale", ui.scale, nullptr);
-    uiTree.setProperty ("slot", ui.selectedSlot, nullptr);
-    uiTree.setProperty ("tab", ui.rightTab, nullptr);
+    uiTree.setProperty ("mode", ui.proMode.load() ? "pro" : "easy", nullptr);
+    uiTree.setProperty ("reducedMotion", ui.reducedMotion.load(), nullptr);
+    uiTree.setProperty ("gpu", ui.gpuRenderer.load(), nullptr);
+    if (ui.scaleChosen.load()) uiTree.setProperty ("scale", ui.scale.load(), nullptr);
+    uiTree.setProperty ("slot", ui.selectedSlot.load(), nullptr);
+    uiTree.setProperty ("tab", ui.rightTab.load(), nullptr);
     tree.appendChild (uiTree, nullptr);
     midiLearn.writeState (tree);
     writeCompare (tree);
@@ -304,7 +314,7 @@ void GhostProcessor::getStateInformation (juce::MemoryBlock& destData)
 void GhostProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     auto xml = getXmlFromBinary (data, sizeInBytes);
-    if (xml == nullptr || ! xml->hasTagName (state.state.getType()))
+    if (xml == nullptr || ! xml->hasTagName (juce::Identifier ("GHOST")))   // not state.state: another thread may be replacing it
         return;
     const auto tree = juce::ValueTree::fromXml (*xml);
     // A project restores exactly what was saved, including a latched pad.
@@ -334,7 +344,7 @@ bool GhostProcessor::saveUserPreset (const juce::String& name)
     if (clean.isEmpty()) return false;
     auto folder = userPresetFolder();
     if (! folder.createDirectory()) return false;
-    presetName = name.trim();
+    setPresetName (name.trim());
     auto tree = soundTree(); // the sound only: no view, MIDI map or A/B
     for (auto child : tree)  // and never a held pad
         for (int pid : { FX_BANISH, FX_POSSESS, FX_GRAB, FX_SPIRIT, FX_REWIND })
@@ -349,7 +359,7 @@ bool GhostProcessor::loadUserPreset (const juce::File& file)
     if (xml == nullptr || ! xml->hasTagName (state.state.getType())) return false;
     // Presets saved by v1.0 also carried the view settings; only the sound is applied.
     applySoundTree (juce::ValueTree::fromXml (*xml), true);
-    presetName = file.getFileNameWithoutExtension();
+    setPresetName (file.getFileNameWithoutExtension());
     updateHostDisplay (ChangeDetails().withProgramChanged (true));
     return true;
 }
@@ -488,40 +498,54 @@ void GhostProcessor::applyValues (const std::vector<float>& values)
 void GhostProcessor::selectSlot (int slot)
 {
     slot = juce::jlimit (0, 1, slot);
-    if (slot == activeSlot) return;
-    // Mid-morph, the live sound is a blend: leave the stored slot as it was.
-    if (std::abs (morphAmount - (float) activeSlot) < 1.0e-6f)
-        abSlots[(size_t) activeSlot] = captureValues();
-    if (! abUsed[(size_t) slot])
+    const int current = activeSlot.load();
+    if (slot == current) return;
+    std::vector<float> recall;
     {
-        abSlots[(size_t) slot] = abSlots[(size_t) activeSlot];
-        abUsed[(size_t) slot] = true;
+        const juce::ScopedLock sl (sessionLock);
+        // Mid-morph, the live sound is a blend: leave the stored slot as it was.
+        if (std::abs (morphAmount.load() - (float) current) < 1.0e-6f)
+            abSlots[(size_t) current] = captureValues();
+        if (! abUsed[(size_t) slot])
+        {
+            abSlots[(size_t) slot] = abSlots[(size_t) current];
+            abUsed[(size_t) slot] = true;
+        }
+        recall = abSlots[(size_t) slot];
     }
-    activeSlot = slot;
-    morphAmount = (float) slot;
-    applyValues (abSlots[(size_t) activeSlot]);
+    activeSlot.store (slot);
+    morphAmount.store ((float) slot);
+    applyValues (recall);   // outside the lock: the host hears about each change
 }
 
 void GhostProcessor::copyActiveToOtherSlot()
 {
-    abSlots[(size_t) activeSlot] = captureValues();
-    abSlots[(size_t) (1 - activeSlot)] = abSlots[(size_t) activeSlot];
+    const juce::ScopedLock sl (sessionLock);
+    const int current = activeSlot.load();
+    abSlots[(size_t) current] = captureValues();
+    abSlots[(size_t) (1 - current)] = abSlots[(size_t) current];
     abUsed = { true, true };
 }
 
 void GhostProcessor::morph (float amount)
 {
     amount = juce::jlimit (0.0f, 1.0f, amount);
-    // Before the first morph, the live sound is the active slot's content.
-    if (! abUsed[1 - (size_t) activeSlot]) copyActiveToOtherSlot();
-    if (std::abs (morphAmount - (float) activeSlot) < 1.0e-6f)
-        abSlots[(size_t) activeSlot] = captureValues(); // keep edits made since the last switch
-    morphAmount = amount;
-    const auto& params = getParameters();
-    std::vector<float> out (abSlots[0].size());
-    for (size_t i = 0; i < out.size() && i < (size_t) params.size(); ++i)
+    std::array<std::vector<float>, 2> ab;
     {
-        const float a = abSlots[0][i], b = abSlots[1][i];
+        const juce::ScopedLock sl (sessionLock);   // re-entrant: copyActiveToOtherSlot locks too
+        const int current = activeSlot.load();
+        // Before the first morph, the live sound is the active slot's content.
+        if (! abUsed[1 - (size_t) current]) copyActiveToOtherSlot();
+        if (std::abs (morphAmount.load() - (float) current) < 1.0e-6f)
+            abSlots[(size_t) current] = captureValues(); // keep edits made since the last switch
+        morphAmount.store (amount);
+        ab = abSlots;
+    }
+    const auto& params = getParameters();
+    std::vector<float> out (ab[0].size());
+    for (size_t i = 0; i < out.size() && i < (size_t) params.size() && i < ab[1].size(); ++i)
+    {
+        const float a = ab[0][i], b = ab[1][i];
         const bool stepped = params[(int) i]->isDiscrete() || params[(int) i]->isBoolean();
         out[i] = stepped ? (amount < 0.5f ? a : b) : a + (b - a) * amount;
     }
@@ -531,9 +555,11 @@ void GhostProcessor::morph (float amount)
 void GhostProcessor::writeCompare (juce::ValueTree& root) const
 {
     juce::ValueTree compare ("COMPARE");
-    compare.setProperty ("active", activeSlot, nullptr);
+    const int active = activeSlot.load();
+    compare.setProperty ("active", active, nullptr);
     // The active slot is the live sound (saved as the parameters); store the other one if used.
-    const int other = 1 - activeSlot;
+    const int other = 1 - active;
+    const juce::ScopedLock sl (sessionLock);
     if (abUsed[(size_t) other])
     {
         juce::ValueTree slot ("SLOT");
@@ -548,20 +574,22 @@ void GhostProcessor::writeCompare (juce::ValueTree& root) const
 void GhostProcessor::readCompare (const juce::ValueTree& root)
 {
     const auto live = captureValues();
-    abSlots[0] = abSlots[1] = live;
-    activeSlot = 0;
-    morphAmount = 0.0f;
-    abUsed = { true, false };
     const auto compare = root.getChildWithName ("COMPARE");
     const auto slot = compare.getChildWithName ("SLOT");
-    if (! slot.isValid()) return;
-    activeSlot = juce::jlimit (0, 1, (int) compare.getProperty ("active", 0));
-    morphAmount = (float) activeSlot;
-    abUsed = { true, true };
-    auto& values = abSlots[(size_t) (1 - activeSlot)];
-    for (int i = 0; i < NUM_PARAMS && i < (int) values.size(); ++i)
-        if (slot.hasProperty (spec (i).id)) // parameters missing from an older save keep the live value
-            values[(size_t) i] = juce::jlimit (0.0f, 1.0f, (float) slot.getProperty (spec (i).id));
+    const bool hasOther = slot.isValid();
+    const int active = hasOther ? juce::jlimit (0, 1, (int) compare.getProperty ("active", 0)) : 0;
+    auto values = live;
+    if (hasOther)
+        for (int i = 0; i < NUM_PARAMS && i < (int) values.size(); ++i)
+            if (slot.hasProperty (spec (i).id)) // parameters missing from an older save keep the live value
+                values[(size_t) i] = juce::jlimit (0.0f, 1.0f, (float) slot.getProperty (spec (i).id));
+
+    const juce::ScopedLock sl (sessionLock);
+    abSlots[(size_t) active] = live;
+    abSlots[(size_t) (1 - active)] = values;
+    abUsed = { true, hasOther };
+    activeSlot.store (active);
+    morphAmount.store ((float) active);
 }
 
 void GhostProcessor::setTapTempo()
