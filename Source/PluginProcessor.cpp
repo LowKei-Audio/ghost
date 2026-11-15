@@ -59,7 +59,10 @@ void GhostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 
 void GhostProcessor::reset()
 {
-    engine.reset();
+    // Hosts call this on stop or seek, and some while the music is still sounding
+    // (VST3 setProcessing, CLAP reset), from any thread: the engine clears the tails
+    // on the audio thread, at once over silence and faded to dry otherwise.
+    engine.requestReset();
 }
 
 bool GhostProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -227,6 +230,9 @@ void GhostProcessor::loadFactoryPreset (int index)
 {
     const auto& list = factoryPresets();
     if (! juce::isPositiveAndBelow (index, (int) list.size())) return;
+    // A whole new sound: the engine fades to dry, swaps every setting at once and
+    // fades back in, so a preset never clicks or plays half of each sound.
+    lowkei::SoundChangeGate::Scope change (engine.soundGate);
     applyPreset (state, list[(size_t) index]);
     for (int c = 0; c < 4; ++c) clearCorner (c);
     currentProgram = index;
@@ -282,6 +288,9 @@ juce::ValueTree GhostProcessor::soundTree()
 
 void GhostProcessor::applySoundTree (const juce::ValueTree& source, bool releasePads)
 {
+    // User presets and host state loads (Serato's own preset browser loads this way
+    // while playing) are sound changes like any preset.
+    lowkei::SoundChangeGate::Scope change (engine.soundGate);
     auto tree = source.createCopy();
     const auto corners = tree.getChildWithName ("OUIJA");
     setPresetName (tree.getProperty ("presetName", getPresetName()));
@@ -456,6 +465,7 @@ juce::Array<int> GhostProcessor::routesFor (int pid) const
 void GhostProcessor::swapSlots (int a, int b)
 {
     if (a == b) return;
+    lowkei::SoundChangeGate::Scope change (engine.soundGate);   // the chain re-orders at once
     const float ta = paramValue (slotTypePid (a)), tb = paramValue (slotTypePid (b));
     const float ba = paramValue (slotBypassPid (a)), bb = paramValue (slotBypassPid (b));
     setParamValue (slotTypePid (a), tb); setParamValue (slotTypePid (b), ta);
@@ -515,6 +525,7 @@ void GhostProcessor::selectSlot (int slot)
     }
     activeSlot.store (slot);
     morphAmount.store ((float) slot);
+    lowkei::SoundChangeGate::Scope change (engine.soundGate);   // A/B: fade, swap, fade
     applyValues (recall);   // outside the lock: the host hears about each change
 }
 

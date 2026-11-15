@@ -54,6 +54,9 @@ void Engine::prepare (double sampleRate, int)
         for (auto& s : splitDelay) s[(size_t) c].allocate (2100);
     }
     anFft = std::make_unique<juce::dsp::FFT> (9);
+    transitionOut = (float) (1.0 / (0.010 * sr));   // fade to dry in 10 ms
+    transitionIn  = (float) (1.0 / (0.030 * sr));   // back in over 30 ms
+    swapHoldSamples = (int) std::lround (0.010 * sr);
     reset();
 }
 
@@ -82,6 +85,56 @@ void Engine::reset()
     fifoFill = 0;
     bank.snapToBase();
     chainLatency = computeLatency();
+    // Whatever was loaded before this point is simply current now.
+    seenSoundChange = soundGate.current();
+    holdingSound = flushOnSwap = false;
+    transition = transitionTarget = 0;
+    swapHold = 0;
+    resetRequested.store (false);
+    lastBlockPeak = 0;
+    pendingJump = false;
+    dryTapLat = -1;
+    dryTapLeft = 0;
+}
+
+void Engine::flushTails() noexcept
+{
+    // A host reset over sound: clear every tail while the output is fully dry. The
+    // timeline, the chunk grid and the dry alignment delays are kept: clearing those
+    // would be heard in the dry signal itself.
+    for (int t = 1; t < MT_Count; ++t)
+        modules[(size_t) t]->reset();
+    grabEcto.reset();
+    specialFx.reset();
+    for (int c = 0; c < 2; ++c)
+    {
+        parAccDelay[c].clear();
+        for (auto& s : splitDelay) s[(size_t) c].clear();
+        roomLp[c].reset(); tiltLow[c].reset(); tiltHigh[c].reset();
+    }
+    slotEnv.fill (0);
+}
+
+// Start of every block: has a sound change (or a host reset) been made since the
+// last swap? Over silence it is taken at once; otherwise the output starts its fade
+// to dry and the swap waits for it (see processChunk).
+void Engine::beginBlockSoundChange() noexcept
+{
+    const bool resetNow = resetRequested.exchange (false, std::memory_order_acq_rel);
+    const bool changed = soundGate.current() != seenSoundChange || soundGate.busy();
+    if (holdingSound) { flushOnSwap = flushOnSwap || resetNow; return; }
+    if (! changed && ! resetNow) return;
+
+    if ((first || lastBlockPeak <= 3.0e-5f) && ! soundGate.busy())
+    {
+        // Nothing sounding: nothing to click. Take it now.
+        seenSoundChange = soundGate.current();
+        if (resetNow) reset();
+        return;
+    }
+    holdingSound = true;
+    flushOnSwap = resetNow;
+    transitionTarget = 1.0f;
 }
 
 int Engine::computeLatency() const noexcept
@@ -95,6 +148,8 @@ int Engine::computeLatency() const noexcept
 void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexcept
 {
     bpm = juce::jlimit (20.0, 400.0, tr.hasBpm && tr.bpm > 0 ? tr.bpm : (double) bank.base (GL_BPM));
+    beginBlockSoundChange();
+    const bool soundFlowing = ! first && lastBlockPeak > 3.0e-5f;   // above -90 dBFS
 
     // Timeline: Ghost's own continuous clock, re-synced to the host only on a real
     // event. Small or odd position reports (jitter, a frozen or slow-updating
@@ -144,18 +199,28 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexce
     }
     first = false;
 
-    if (discontinuity)
+    if (discontinuity && soundFlowing)
     {
-        // Re-align the FIFO to the grid of the new position (real jumps only).
+        // A jump under sound (a loop wrapping round, a seek while playing, a restart
+        // while the music still sounds): the beat follows the host at once, but the
+        // audio is never cut. Emptying the chunk FIFO here was a hard gap on every
+        // loop wrap; synced modulation now eases onto the new position instead.
+        pendingJump = true;
+    }
+    else if (discontinuity)
+    {
+        // From silence (a start, a bounce): re-align the FIFO to the grid of the new
+        // position, so a render from here matches playback from here exactly.
         fifoFill = (int) (((pos % kChunk) + kChunk) % kChunk);
         std::fill (std::begin (fifoInL), std::end (fifoInL), 0.0f);
         std::fill (std::begin (fifoInR), std::end (fifoInR), 0.0f);
         std::fill (std::begin (fifoOutL), std::end (fifoOutL), 0.0f);
         std::fill (std::begin (fifoOutR), std::end (fifoOutR), 0.0f);
         pendingDiscontinuity = true;
+        pendingJump = false;
     }
 
-    chainLatency = computeLatency();
+    if (! holdingSound) chainLatency = computeLatency();   // a held sound keeps its routing
     peakIn = peakOut = peakWet = 0;
     grMin = 1.0f;
 
@@ -170,12 +235,13 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexce
             std::copy (std::begin (fifoInL), std::end (fifoInL), fifoOutL);
             std::copy (std::begin (fifoInR), std::end (fifoInR), fifoOutR);
             processChunk (fifoOutL, fifoOutR, kChunk, chunkStart,
-                          beatOffset + (double) chunkStart * beatsPerSample, pendingDiscontinuity);
-            pendingDiscontinuity = false;
+                          beatOffset + (double) chunkStart * beatsPerSample, pendingDiscontinuity, pendingJump);
+            pendingDiscontinuity = pendingJump = false;
         }
     }
     timeline += n;
     lastBlock = n;
+    lastBlockPeak = std::max (peakIn, peakOut);
 
     // Publish telemetry.
     GuiFeed::put (feed.inLevel, peakIn);
@@ -232,10 +298,43 @@ void Engine::runSlot (int slot, int type, float* l, float* r, int n, const Proce
     }
 }
 
-void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, bool discontinuity) noexcept
+void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, bool discontinuity, bool jumped) noexcept
 {
-    const auto seed = (uint32_t) std::lround (bank.base (GL_SEED));
+    // Sound change: once the output is fully dry, the slots have been fed silence for
+    // 10 ms and no change is still being written, take the whole new sound at once.
+    // Until then the old settings stay exactly as they are.
+    if (holdingSound && ! soundGate.busy() && transition >= 1.0f && swapHold >= swapHoldSamples)
+    {
+        seenSoundChange = soundGate.current();
+        holdingSound = false;
+        transitionTarget = 0.0f;
+        if (flushOnSwap) { flushTails(); flushOnSwap = false; }
+        chainLatency = computeLatency();
+    }
+    if (! holdingSound) chunkSeed = (uint32_t) std::lround (bank.base (GL_SEED));
+    const auto seed = chunkSeed;
     float dryL[kChunk], dryR[kChunk], transient[kChunk];
+
+    // The fade (smootherstep: a linear fade's corners are a tick of their own).
+    float fade[kChunk], slotFeed[kChunk], alignedDryL[kChunk], alignedDryR[kChunk];
+    const bool fading = transition > 0.0f || transitionTarget > 0.0f;
+    if (fading)
+        for (int i = 0; i < n; ++i)
+        {
+            transition = transitionTarget > transition ? std::min (transitionTarget, transition + transitionOut)
+                                                       : std::max (transitionTarget, transition - transitionIn);
+            swapHold = transition >= 1.0f ? std::min (swapHold + 1, swapHoldSamples) : 0;
+            const float x = transition;
+            fade[i] = x * x * x * (x * (6.0f * x - 15.0f) + 10.0f);
+            slotFeed[i] = 1.0f - fade[i];
+        }
+    // What each slot hears fades with the output, so the swap happens on silence: no
+    // delay line, grain buffer or reverb records the instant a setting jumps.
+    const auto gate = [&] (float* l, float* r)
+    {
+        if (fading)
+            for (int i = 0; i < n; ++i) { l[i] *= slotFeed[i]; r[i] *= slotFeed[i]; }
+    };
     std::copy (L, L + n, dryL);
     std::copy (R, R + n, dryR);
     for (int i = 0; i < n; ++i) peakIn = std::max (peakIn, std::max (std::abs (L[i]), std::abs (R[i])));
@@ -245,7 +344,8 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     for (int s = 0; s < kNumSlots; ++s)
         sources[(size_t) (MS_Slot1 + s)] = dsp::levelTo01 (slotEnv[(size_t) s]);
     const auto held = [this] (int pid, int pad) { return bank.base (pid) >= 0.5f || midiPads[(size_t) pad].load (std::memory_order_relaxed); };
-    bank.evaluate (sources.data(), corners, held (FX_POSSESS, PadPossess), (float) n / (float) sr);
+    if (! holdingSound)
+        bank.evaluate (sources.data(), corners, held (FX_POSSESS, PadPossess), (float) n / (float) sr);
 
     ProcessContext ctx;
     ctx.p = &bank;
@@ -254,6 +354,7 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     ctx.beatPos = beat;
     ctx.samplePos = pos;
     ctx.discontinuity = discontinuity;
+    ctx.jumped = jumped;
     ctx.seed = seed;
     ctx.silence = modSystem.silence();
     ctx.transient = transient;
@@ -269,6 +370,14 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
         else seen[t] = true;
         types[s] = t;
     }
+    // A module placed in a slot (by a preset, A/B or the slot menu) starts clean. It
+    // was not processed while out of the chain, so it still held whatever tail it had
+    // when it left, minutes ago perhaps: that burst back in as a click.
+    for (int t = MT_None + 1; t < MT_Count; ++t)
+    {
+        if (seen[t] && ! slottedLastChunk[(size_t) t]) modules[(size_t) t]->reset();
+        slottedLastChunk[(size_t) t] = seen[t];
+    }
     const int lat = chainLatency;
 
     if (bank.getInt (GL_ROUTING) == 0) // Seance: serial
@@ -276,6 +385,7 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
         for (int s = 0; s < kNumSlots; ++s)
         {
             if (types[s] == MT_None) continue;
+            gate (L, R);
             float before[kChunk * 2];
             std::copy (L, L + n, before);
             std::copy (R, R + n, before + kChunk);
@@ -290,6 +400,7 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     {
         float inL[kChunk], inR[kChunk], accL[kChunk] {}, accR[kChunk] {}, latL[kChunk] {}, latR[kChunk] {};
         float inDL[kChunk], inDR[kChunk];
+        gate (L, R);
         std::copy (L, L + n, inL);
         std::copy (R, R + n, inR);
         for (int i = 0; i < n; ++i)
@@ -349,13 +460,26 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
 
     // 4. Global mix. Afterlife lets the processed sound in only when the room is empty.
     {
-        const float target = bank.get (GL_MIX) * (bank.base (GL_AFTERLIFE) >= 0.5f ? modSystem.silence() : 1.0f);
+        const float target = bank.get (GL_MIX) * (bank.get (GL_AFTERLIFE) >= 0.5f ? modSystem.silence() : 1.0f);
         wetAmount.setTarget (target, n);
+        if (dryTapLat < 0) dryTapLat = lat;
+        if (lat != dryTapLat) { dryTapOld = dryTapLat; dryTapLat = lat; dryTapLeft = kDryTapFade; }
         for (int i = 0; i < n; ++i)
         {
             dryDelay[0].push (dryL[i]); dryDelay[1].push (dryR[i]);
-            const float dl = lat > 0 ? dryDelay[0].at (lat + 1) : dryL[i];
-            const float dr = lat > 0 ? dryDelay[1].at (lat + 1) : dryR[i];
+            float dl = lat > 0 ? dryDelay[0].at (lat + 1) : dryL[i];
+            float dr = lat > 0 ? dryDelay[1].at (lat + 1) : dryR[i];
+            if (dryTapLeft > 0)
+            {
+                // The latency just changed: glide from the old dry tap to the new one.
+                const float u = 1.0f - (float) --dryTapLeft / (float) kDryTapFade;
+                const float g = u * u * (3.0f - 2.0f * u);
+                const float ol = dryTapOld > 0 ? dryDelay[0].at (dryTapOld + 1) : dryL[i];
+                const float orr = dryTapOld > 0 ? dryDelay[1].at (dryTapOld + 1) : dryR[i];
+                dl = ol + (dl - ol) * g;
+                dr = orr + (dr - orr) * g;
+            }
+            alignedDryL[i] = dl; alignedDryR[i] = dr;
             peakWet = std::max (peakWet, std::max (std::abs (L[i] - dl), std::abs (R[i] - dr)));
             const float w = wetAmount.next();
             L[i] = dl + (L[i] - dl) * w;
@@ -403,6 +527,11 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
         grMin = std::min (grMin, gr);
         l = std::clamp (l * gr, -1.0f, 1.0f);
         r = std::clamp (r * gr, -1.0f, 1.0f);
+        if (fading)
+        {
+            l += fade[i] * (alignedDryL[i] - l);
+            r += fade[i] * (alignedDryR[i] - r);
+        }
         L[i] = l; R[i] = r;
         peakOut = std::max (peakOut, std::max (std::abs (l), std::abs (r)));
     }

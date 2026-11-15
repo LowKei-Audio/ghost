@@ -9,8 +9,8 @@ namespace ghost
 class Breath final : public Module
 {
 public:
-    void prepare (double sampleRate, int) override { sr = sampleRate; reset(); }
-    void reset() override { mix.primed = false; }
+    void prepare (double sampleRate, int) override { sr = sampleRate; glide.prepare (sr); reset(); }
+    void reset() override { mix.primed = false; glide.reset(); }
 
     void process (float* L, float* R, int n, const ProcessContext& ctx) noexcept override
     {
@@ -23,10 +23,11 @@ public:
         const double offset = p.get (BR_OFFSET);
         mix.setTarget (p.get (BR_MIX), n);
         const double beatsPerSample = ctx.bpm / 60.0 / sr;
+        if (ctx.jumped) glide.arm();
 
         for (int i = 0; i < n; ++i)
         {
-            double ph = (ctx.beatPos + i * beatsPerSample) / period + offset;
+            double ph = glide.next ((ctx.beatPos + i * beatsPerSample) / period) + offset;
             ph -= std::floor (ph);
             const float x = (float) ph;
             float g;
@@ -48,6 +49,7 @@ public:
 
 private:
     double sr = 44100.0;
+    dsp::CycleGlide glide;   // synced position across playhead jumps
     dsp::Ramp mix;
 };
 } // namespace ghost

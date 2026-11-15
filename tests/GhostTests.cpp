@@ -404,6 +404,159 @@ int screenshot (int preset, const juce::String& file, int tab, float manifestAmt
     return ok ? 0 : 1;
 }
 
+
+// ---- Static (Serato report, Nov 2026) -----------------------------------------
+// Clicks on loop wraps, transport restarts, host resets and sound changes. A held,
+// harmonically rich tone plays through the real processor with a scripted host
+// playhead; a click shows up as a spike in the fourth difference of the output
+// (steps and kinks stand out of it at any level, a smooth sound's own curve does
+// not), measured against the sharpest moment each sound makes on its own.
+struct StaticRun
+{
+    static constexpr double fs = 48000.0;
+    static constexpr int block = 512;
+    struct Head final : juce::AudioPlayHead
+    {
+        int64_t pos = 0; double bpm = 120.0; bool playing = true;
+        juce::Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo info;
+            info.setIsPlaying (playing);
+            info.setBpm (bpm);
+            info.setTimeInSamples (pos);
+            info.setPpqPosition ((double) pos / fs * bpm / 60.0);
+            return info;
+        }
+    };
+    GhostProcessor& p;
+    Head head;
+    std::vector<float> l, r;
+    double phase = 0;
+    explicit StaticRun (GhostProcessor& proc) : p (proc) { p.setPlayHead (&head); }
+    ~StaticRun() { p.setPlayHead (nullptr); }
+
+    void play (int blocks, bool advance = true)
+    {
+        juce::AudioBuffer<float> buf (2, block);
+        juce::MidiBuffer midi;
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int i = 0; i < block; ++i)
+            {
+                const double fadeIn = std::min (1.0, (double) (l.size() + (size_t) i) / 2400.0);
+                const float v = (float) (0.3 * fadeIn * (std::sin (phase) + 0.4 * std::sin (2 * phase) + 0.2 * std::sin (3 * phase)));
+                phase += 2.0 * 3.14159265358979 * 233.08 / fs;
+                buf.setSample (0, i, v); buf.setSample (1, i, v);
+            }
+            p.processBlock (buf, midi);
+            l.insert (l.end(), buf.getReadPointer (0), buf.getReadPointer (0) + block);
+            r.insert (r.end(), buf.getReadPointer (1), buf.getReadPointer (1) + block);
+            if (advance && head.playing) head.pos += block;
+        }
+    }
+    float d (int i) const
+    {
+        if (i < 4 || i >= (int) l.size()) return 0.0f;
+        auto d4 = [i] (const std::vector<float>& x) { const auto k = (size_t) i; return std::abs (x[k] - 4 * x[k - 1] + 6 * x[k - 2] - 4 * x[k - 3] + x[k - 4]); };
+        return std::max (d4 (l), d4 (r));
+    }
+    // The event at `at` (+ `after` samples) against the sound's sharpest moments
+    // before and after it. Floor: a step under ~-75 dBFS under a loud tone is no click.
+    float spike (int at, int after, int refBefore, int refAfter) const
+    {
+        float ref = 1.0e-3f, m = 0.0f;
+        for (int i = at - refBefore; i < at - 2 * block; ++i) ref = std::max (ref, d (i));
+        for (int i = at + after + block; i < at + after + refAfter; ++i) ref = std::max (ref, d (i));
+        for (int i = at - 16; i < at + after; ++i) m = std::max (m, d (i));
+        return m / ref;
+    }
+    bool finite() const
+    {
+        for (size_t i = 0; i < l.size(); ++i) if (! std::isfinite (l[i]) || ! std::isfinite (r[i])) return false;
+        return true;
+    }
+};
+
+int staticSuite (bool verbose)
+{
+    const int before = failures;
+    constexpr float kChangeLimit = 1.25f, kWrapLimit = 2.5f;
+    float worstWrap = 0, worstRestart = 0, worstReset = 0, worstChange = 0;
+    int bad = 0;
+    auto report = [&] (const juce::String& what, float ratio, float limit, float& worst)
+    {
+        worst = std::max (worst, ratio);
+        const bool ok = ratio < limit;
+        if (! ok) ++bad;
+        if (! ok || verbose) std::printf ("    %-52s %7.2f %s\n", what.toRawUTF8(), ratio, ok ? "ok" : "CLICK");
+    };
+
+    // 1. Loop wraps, restarts and host resets over sound, for every factory preset.
+    const auto& presets = factoryPresets();
+    const int loopBlocks = (int) (4 * 0.5 * StaticRun::fs) / StaticRun::block;   // 4 beats at 120 BPM
+    for (int k = 0; k < (int) presets.size(); ++k)
+        for (int kind = 0; kind < 4; ++kind)   // 0 wrap, 1 wrap with a "stopped" block, 2 restart, 3 host reset()
+        {
+            auto p = makeProcessor (StaticRun::fs, StaticRun::block);
+            p->loadFactoryPreset (k);
+            StaticRun run (*p);
+            run.play (loopBlocks);
+            const int at = (int) run.l.size();
+            if (kind == 0) run.head.pos = 0;
+            if (kind == 1) { run.head.playing = false; run.play (1, false); run.head.playing = true; run.head.pos = 0; }
+            if (kind == 2) { run.head.playing = false; run.play (8, false); run.head.playing = true; run.head.pos = (int64_t) StaticRun::fs / 2; }
+            if (kind == 3) p->reset();
+            run.play (loopBlocks);
+            if (! run.finite()) { ++bad; std::printf ("    %s: NaN/Inf\n", presets[(size_t) k].name.toRawUTF8()); continue; }
+            const int window = kind == 2 ? 10 * StaticRun::block : 3 * StaticRun::block;
+            const int ref = loopBlocks * StaticRun::block * 3 / 4;
+            static const char* kinds[] = { "wrap", "wrap + stopped block", "restart", "host reset" };
+            report (presets[(size_t) k].name + ": " + kinds[kind], run.spike (at, window, ref, ref), kWrapLimit,
+                    kind <= 1 ? worstWrap : kind == 2 ? worstRestart : worstReset);
+        }
+
+    // 2. Sound changes while playing: every factory preset, host programs, A/B and
+    //    host state loads (Serato's own preset browser loads that way).
+    {
+        auto p = makeProcessor (StaticRun::fs, StaticRun::block);
+        StaticRun run (*p);
+        const int segment = 112;   // ~1.2 s per sound
+        std::vector<std::pair<int, juce::String>> changes;
+        auto change = [&] (const juce::String& name, const std::function<void()>& f)
+        {
+            changes.push_back ({ (int) run.l.size(), name });
+            f();
+            run.play (segment);
+        };
+        run.play (segment);
+        for (int k = 1; k < (int) presets.size(); ++k)
+            change ("preset " + presets[(size_t) k].name, [&] { p->loadFactoryPreset (k); });
+        for (int k : { 3, 17, 29 })
+            change ("host program " + p->getProgramName (k), [&] { p->setCurrentProgram (k); });
+        p->copyActiveToOtherSlot();
+        p->loadFactoryPreset (7);
+        change ("A/B to A", [&] { p->selectSlot (0); });
+        change ("A/B to B", [&] { p->selectSlot (1); });
+        for (int k : { 5, 21, 33 })
+        {
+            auto other = makeProcessor (StaticRun::fs, StaticRun::block);
+            other->loadFactoryPreset (k);
+            juce::MemoryBlock mb;
+            other->getStateInformation (mb);
+            change ("host state load (" + presets[(size_t) k].name + ")", [&, mb] { p->setStateInformation (mb.getData(), (int) mb.getSize()); });
+        }
+        if (! run.finite()) { ++bad; std::printf ("    NaN/Inf in sound changes\n"); }
+        const int seg = segment * StaticRun::block;
+        for (const auto& [at, name] : changes)
+            report (name, run.spike (at, 8 * StaticRun::block, seg - 8 * StaticRun::block, seg - 10 * StaticRun::block), kChangeLimit, worstChange);
+    }
+
+    std::printf ("  worst: wrap %.2f, restart %.2f, host reset %.2f, sound change %.2f\n", worstWrap, worstRestart, worstReset, worstChange);
+    check (bad == 0, juce::String ("no clicks on loop wraps, restarts, host resets and sound changes (")
+                         + juce::String (bad) + " event(s) over the limit)");
+    return failures - before;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -512,6 +665,13 @@ int main (int argc, char** argv)
         const auto r = render (*p, 3.0, 512, {}, [] (int64_t, int) { return 0.0f; }, false);
         std::printf ("humshort: peak %.6g\n", r.peak);
         return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "static") // loops, restarts, resets, sound changes ("v": every event)
+    {
+        std::printf ("\n== Static: loop wraps, restarts, host resets and sound changes ==\n");
+        staticSuite (argc > 2 && juce::String (argv[2]) == "v");
+        std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
+        return failures == 0 ? 0 : 1;
     }
     if (argc > 2 && juce::String (argv[1]) == "probe")
         return probe (juce::String (argv[2]).getIntValue());
@@ -797,8 +957,15 @@ int main (int argc, char** argv)
 
         setOnly (*p, { MT_Echo });
         p->setParamValue (slotBypassPid (0), 1.0f);
-        const auto rb = render (*p, 2.0, 512);
-        check (maxDiff (rb, dry) < 1.0e-4f, "bypassed slot passes audio unchanged");
+        auto rb = render (*p, 2.0, 512);
+        // This render restarts at 0 while the last one still sounds: like a host loop,
+        // the audio already in the pipeline (latency + one 32-sample chunk) plays out
+        // first instead of being cut (cutting it was the 1.1.2 loop-wrap click).
+        const auto skip = (size_t) (lat + 32);
+        for (auto* v : { &rb.l, &rb.r }) std::fill (v->begin(), v->begin() + (std::ptrdiff_t) skip, 0.0f);
+        auto dryB = dry;
+        for (auto* v : { &dryB.l, &dryB.r }) std::fill (v->begin(), v->begin() + (std::ptrdiff_t) skip, 0.0f);
+        check (maxDiff (rb, dryB) < 1.0e-4f, "bypassed slot passes audio unchanged (max diff " + juce::String (maxDiff (rb, dryB), 7) + ")");
     }
 
     std::printf ("\n== State round trip ==\n");
@@ -1175,6 +1342,9 @@ int main (int argc, char** argv)
                    juce::String (sr / 1000.0, 1) + " kHz with the transport stopped");
         }
     }
+
+    std::printf ("\n== Static: loop wraps, restarts, host resets and sound changes ==\n");
+    staticSuite (false);
 
     std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
     return failures == 0 ? 0 : 1;

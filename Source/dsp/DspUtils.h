@@ -155,6 +155,14 @@ struct Allpass
         d.push (sanitize (v));
         return delayed - g * v;
     }
+    /** As tick(), at a fractional length that may move every sample (a glide). */
+    float tickFrac (float x, float lenF) noexcept
+    {
+        const float delayed = d.readLinear (lenF);
+        const float v = x + g * delayed;
+        d.push (sanitize (v));
+        return delayed - g * v;
+    }
 };
 
 /** RBJ biquad (used for shelving / peaking tone stages). Transposed DF2. */
@@ -210,6 +218,40 @@ struct Ramp
     }
     float next() noexcept { current += step; return current; }
     void snap (float v) noexcept { current = target = v; step = 0; primed = true; }
+};
+
+/** Eases a cyclic position (in cycles) across a playhead jump: arm() at the
+    jump, then the position continues from where it was and glides onto the new
+    one, the shortest way round, over ~15 ms. A snap moves an LFO, a pump or a
+    gate pattern to a new place in one sample, which is heard as a click. */
+struct CycleGlide
+{
+    void prepare (double sampleRate) noexcept { k = std::exp (-1.0 / (0.015 * sampleRate)); reset(); }
+    void reset() noexcept { offset = last = 0; armed = gliding = primed = false; }
+    void arm() noexcept { armed = primed; }
+    double next (double cycles) noexcept
+    {
+        if (armed)
+        {
+            double d = last - cycles;
+            d -= std::round (d);
+            offset = d;
+            gliding = std::abs (d) > 1.0e-7;
+            armed = false;
+        }
+        double out = cycles;
+        if (gliding)
+        {
+            out += offset;
+            offset *= k;
+            if (std::abs (offset) < 1.0e-7) { offset = 0; gliding = false; }
+        }
+        last = out;
+        primed = true;
+        return out;
+    }
+    double k = 0.9986, offset = 0, last = 0;
+    bool armed = false, gliding = false, primed = false;
 };
 
 /** Equal-power dry/wet gains. Used where the wet signal is decorrelated from

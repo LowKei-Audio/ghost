@@ -75,7 +75,7 @@ public:
         const bool voicedNow = formant && confidence > 0.5f && periodSamples > 16.0f;
         const float fbNorm = voicedNow ? 1.0f : 1.0f / (1.633f * std::sqrt (overlap));
 
-        if (ctx.discontinuity || nextSpawn < 0 || std::abs (nextSpawn - ctx.samplePos) > (int64_t) (sr * 2))
+        if (ctx.discontinuity || ctx.jumped || nextSpawn < 0 || std::abs (nextSpawn - ctx.samplePos) > (int64_t) (sr * 2))
             nextSpawn = ctx.samplePos;
 
         for (int i = 0; i < n; ++i)

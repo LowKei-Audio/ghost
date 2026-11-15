@@ -168,6 +168,13 @@ FL Studio and other hosts also see the factory presets as the plugin's program l
 - **Bypass.** When the host bypasses Ghost, the dry signal stays delayed by the same latency, so nothing jumps in time. Switching in and out crossfades.
 - **Serato Studio and other DJ-style hosts.** Ghost keeps its own steady clock and only follows the host's position when playback starts, loops or seeks. A host whose position report jitters, freezes or updates irregularly cannot disturb it. (v1.1.0 could build a loud tone in Serato Studio for this reason; fixed in v1.1.1.)
 - **Saving and loading while Ghost is open.** Some hosts save or load a project in the background while the plug-in window is open; in rare cases this could crash Ghost. Fixed in v1.1.2.
+- **No static on loops, restarts or preset changes (v1.1.3).** Earlier versions could crackle in Serato Studio and other hosts. v1.1.3 removes it:
+  - **Loops and restarts:** when a loop wraps round or playback restarts, the audio is no longer cut, and synced effects (Pulse, Phantasm, Breath) glide onto the new position instead of jumping to it.
+  - **Sound changes:** loading a preset or program, A/B, swapping slots, and a host loading a project all fade to your dry signal for about 50 ms, swap the whole sound at once, then fade the new sound in.
+  - **Host resets:** when your host resets Ghost while music is playing, the tails now clear without a click.
+  - **Crypt:** changing Type, Size, Decay or Pre-Delay no longer clicks, and a module placed back in a slot starts clean instead of replaying an old tail.
+
+  Your projects and presets are unchanged.
 - **Tempo.** Synced effects follow the host tempo. Without a host tempo (the standalone, or a host that does not send one), they use the Internal BPM, which you can tap.
 - **Serato Studio, FL Studio, Ableton Live, Bitwig Studio, Reaper.** Ghost is a standard stereo effect (mono input is accepted) with a MIDI input, in VST3 and CLAP. Every control is automatable. Use one format per project: VST3 and CLAP are separate plugins to a DAW, and their projects do not swap.
 
@@ -195,7 +202,7 @@ JUCE 8.0.15 and clap-juce-extensions (pinned to the same commit as the other Low
 
 The **Build Windows** workflow builds, runs all tests, and validates the plugins three ways: pluginval at strictness 10, the Steinberg VST3 validator (SDK v3.8.1) and clap-validator 0.4.1. It then builds the Inno Setup installer (`installer/Ghost.iss`). It runs only when started by hand or when a `v*` tag is pushed, so it stays within free Actions minutes.
 
-To publish a release: **Actions > Build Windows > Run workflow**, enter a tag such as `v1.1.2` in **release_tag**, and run. The installer is attached to a new GitHub Release. The version shown in the installer comes from `project(Ghost VERSION ...)` in `CMakeLists.txt`, so bump it first.
+To publish a release: **Actions > Build Windows > Run workflow**, enter a tag such as `v1.1.3` in **release_tag**, and run. The installer is attached to a new GitHub Release. The version shown in the installer comes from `project(Ghost VERSION ...)` in `CMakeLists.txt`, so bump it first.
 
 ---
 
@@ -215,6 +222,7 @@ Two test tools are built alongside the plugin.
 - Editor: Easy and Pro show the right panels, and a theme change rebuilds the editor cleanly.
 - Host timing: playheads that jitter, freeze, update every other block, run at another rate or flicker between play and stop sound exactly like a clean host, with no tone in the silence. Real loops and seeks are still followed.
 - Runaway safety: every module, at random extreme settings, fades after the input stops (Ectoplasm's deliberate Freeze and Decay 100% hold are the only exceptions).
+- Static: a held tone through the real plug-in while the host loop wraps, playback restarts and the host resets it, for every factory preset; then every preset, host programs, A/B and host state loads switched while playing. None may be sharper than either sound on its own. Run it alone with `GhostTests static [v]`.
 - Functional checks that measure the effect itself: pitch shift, formant fundamental, delay time, filter slope, reverb T60, gate pattern, mono-bass and freeze pitch.
 
 **`GhostHostCheck`** loads the built `Ghost.vst3` through a VST3 host:

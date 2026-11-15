@@ -16,6 +16,7 @@ public:
         for (auto& d : flangeWet) d.allocate ((int) (sr * 0.03));
         for (auto& d : flangeDry) d.allocate ((int) (sr * 0.03));
         for (auto& d : doppler) d.allocate ((int) (sr * 0.02));
+        glide.prepare (sr);
         reset();
     }
     void reset() override
@@ -28,6 +29,7 @@ public:
         fbFlange[0] = fbFlange[1] = fbPhase[0] = fbPhase[1] = 0;
         freePhase = passPhase = 0;
         mix.primed = false;
+        glide.reset();
     }
 
     void process (float* L, float* R, int n, const ProcessContext& ctx) noexcept override
@@ -44,6 +46,7 @@ public:
         const float passRate = p.get (PH_PASSRATE);
         mix.setTarget (p.get (PH_MIX), n);
         if (ctx.discontinuity) { freePhase = 0; }
+        if (ctx.jumped) glide.arm();
 
         const double beatsPerSample = ctx.bpm / 60.0 / sr;
         const float centre = 0.0035f * (float) sr; // 3.5 ms: the through-zero point
@@ -53,8 +56,8 @@ public:
         for (int i = 0; i < n; ++i)
         {
             double cyc;
-            if (cpb > 0) cyc = (ctx.beatPos + i * beatsPerSample) * cpb;
-            else { freePhase += rate / sr; cyc = freePhase; }
+            if (cpb > 0) cyc = glide.next ((ctx.beatPos + i * beatsPerSample) * cpb);
+            else { freePhase += rate / sr; cyc = freePhase; glide.reset(); }
             passPhase += passRate / (float) sr; if (passPhase >= 1) passPhase -= 1;
 
             float out[2];
@@ -127,6 +130,7 @@ private:
     }
 
     double sr = 44100.0, freePhase = 0;
+    dsp::CycleGlide glide;   // synced position across playhead jumps
     float passPhase = 0;
     dsp::DelayLine flangeWet[2], flangeDry[2], doppler[2];
     float ap[2][6] {};

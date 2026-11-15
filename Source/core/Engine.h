@@ -8,6 +8,7 @@
 #include "../dsp/Module.h"
 #include "../dsp/SpecialFx.h"
 #include "../dsp/modules/Ectoplasm.h"
+#include "../state/SoundChangeGate.h"
 #include <juce_dsp/juce_dsp.h>
 
 namespace ghost
@@ -29,6 +30,21 @@ public:
     void attach (juce::AudioProcessorValueTreeState& state) { bank.attach (state); }
     void prepare (double sampleRate, int maxBlock);
     void reset();
+
+    /** Sound changes: wrap every bulk parameter change (preset, host program, A/B,
+        state load, user preset) in a lowkei::SoundChangeGate::Scope on this gate. The
+        engine keeps the old sound, fades to the latency-aligned dry (10 ms), feeds the
+        slots silence for 10 ms, takes every new setting at once and fades back in
+        (30 ms). Over silence the change is taken at once. */
+    lowkei::SoundChangeGate soundGate;
+
+    /** A host reset (stop, seek, VST3 setProcessing, CLAP reset), from any thread.
+        Carried out on the audio thread: at once over silence, otherwise faded to dry
+        first, so clearing the tails is never heard as a click. */
+    void requestReset() noexcept { resetRequested.store (true, std::memory_order_release); }
+
+    /** 0 = normal, 1 = fully faded to dry for a sound change (for the tests). */
+    float soundTransition() const noexcept { return transition; }
 
     /** Processes a stereo buffer in place. */
     void process (float* L, float* R, int n, const TransportInfo& transport) noexcept;
@@ -56,7 +72,9 @@ public:
 #endif
 
 private:
-    void processChunk (float* L, float* R, int n, int64_t pos, double beat, bool discontinuity) noexcept;
+    void processChunk (float* L, float* R, int n, int64_t pos, double beat, bool discontinuity, bool jumped) noexcept;
+    void beginBlockSoundChange() noexcept;
+    void flushTails() noexcept;
     void runSlot (int slot, int type, float* l, float* r, int n, const ProcessContext& ctx, const float* transient) noexcept;
     int computeLatency() const noexcept;
     void analyseOutput (const float* L, const float* R, int n) noexcept;
@@ -84,8 +102,20 @@ private:
     // size. This FIFO is what makes renders identical across block sizes.
     float fifoInL[kChunk] {}, fifoInR[kChunk] {}, fifoOutL[kChunk] {}, fifoOutR[kChunk] {};
     int fifoFill = 0;
-    bool pendingDiscontinuity = true;
+    bool pendingDiscontinuity = true, pendingJump = false;
     bool first = true;
+    float lastBlockPeak = 0;   // in or out, last block: is anything sounding?
+    std::array<bool, MT_Count> slottedLastChunk {};   // which modules ran last chunk
+
+    // Sound change state (audio thread). transition: 0 = normal, 1 = fully dry.
+    std::atomic<bool> resetRequested { false };
+    uint32_t seenSoundChange = 0, chunkSeed = 1;
+    bool holdingSound = false, flushOnSwap = false;
+    float transition = 0, transitionTarget = 0, transitionOut = 0, transitionIn = 0;
+    int swapHold = 0, swapHoldSamples = 480;
+    // Latency changes (Ectoplasm slotted or not) move the aligned dry tap: crossfaded.
+    int dryTapLat = -1, dryTapOld = 0, dryTapLeft = 0;
+    static constexpr int kDryTapFade = 256;
 
     // Compensation delays (latency of Ectoplasm).
     dsp::DelayLine dryDelay[2], parInDelay[2], parAccDelay[2];

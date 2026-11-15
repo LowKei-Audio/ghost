@@ -53,7 +53,8 @@ struct ProcessContext
     double bpm = 120.0;
     double beatPos = 0.0;        // quarter notes at chunk start
     int64_t samplePos = 0;       // absolute timeline sample at chunk start
-    bool discontinuity = false;  // timeline jumped (seek / loop / start)
+    bool discontinuity = false;  // the timeline started afresh (from silence): restart exactly
+    bool jumped = false;         // the playhead jumped under sound (loop / seek): ease across it
     uint32_t seed = 1;
     float silence = 0;           // 0 = input present, 1 = room is empty
     const float* transient = nullptr; // per-sample transient amount 0..1 for this chunk

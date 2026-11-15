@@ -8,8 +8,8 @@ namespace ghost
 class Pulse final : public Module
 {
 public:
-    void prepare (double sampleRate, int) override { sr = sampleRate; reset(); }
-    void reset() override { freePhase = 0; gainL = gainR = 1; mix.primed = false; }
+    void prepare (double sampleRate, int) override { sr = sampleRate; glide.prepare (sr); reset(); }
+    void reset() override { freePhase = 0; gainL = gainR = 1; mix.primed = false; glide.reset(); }
 
     void process (float* L, float* R, int n, const ProcessContext& ctx) noexcept override
     {
@@ -26,13 +26,14 @@ public:
         const double beatsPerSample = ctx.bpm / 60.0 / sr;
 
         if (ctx.discontinuity) freePhase = 0;
+        if (ctx.jumped) glide.arm();
 
         for (int i = 0; i < n; ++i)
         {
             // Cycle position: synced to the timeline, or free-running.
             double cycles;
-            if (stepBeats > 0) cycles = (ctx.beatPos + i * beatsPerSample) / stepBeats;
-            else { freePhase += rate / sr; cycles = freePhase; }
+            if (stepBeats > 0) cycles = glide.next ((ctx.beatPos + i * beatsPerSample) / stepBeats);
+            else { freePhase += rate / sr; cycles = freePhase; glide.reset(); }
             const double phL = cycles - std::floor (cycles);
             double phR = phL + stereo; phR -= std::floor (phR);
 
@@ -83,6 +84,7 @@ private:
                                               0b1110100011101100, 0b1101101101101101, 0b1011011011011010,
                                               0b1001001001101001, 0b1000001000001001 };
     double sr = 44100.0, freePhase = 0;
+    dsp::CycleGlide glide;   // synced position across playhead jumps
     float gainL = 1, gainR = 1;
     dsp::Ramp mix;
 };
