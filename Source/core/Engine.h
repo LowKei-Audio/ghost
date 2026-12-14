@@ -46,8 +46,10 @@ public:
     /** 0 = normal, 1 = fully faded to dry for a sound change (for the tests). */
     float soundTransition() const noexcept { return transition; }
 
-    /** Processes a stereo buffer in place. */
-    void process (float* L, float* R, int n, const TransportInfo& transport) noexcept;
+    /** Processes a stereo buffer in place. `keyL` / `keyR` are the Key (sidechain)
+        input for the same samples, or nullptr when the host routes none (1.2). */
+    void process (float* L, float* R, int n, const TransportInfo& transport,
+                  const float* keyL = nullptr, const float* keyR = nullptr) noexcept;
 
     /** Latency the host should compensate: the 32-sample chunk FIFO plus
         Ectoplasm's frame when it is slotted. */
@@ -86,6 +88,10 @@ private:
     std::array<int, MT_Count> feedPid {};
     Ectoplasm grabEcto { true };
     ModSystem modSystem;
+    ModSystem keySystem;            // 1.2: the same detectors on the Key input (Detect From: Key)
+    bool keyRouted = false;         // the host routed a Key this block
+    float keyPeakBlock = 0;
+    float chunkKeyPeak[32] {};      // per-sample max |Key| for the chunk being processed
     SpecialFx specialFx;
 
     int chainLatency = 0;
@@ -101,6 +107,7 @@ private:
     // Whole 32-sample chunks on a fixed timeline grid, whatever the host's block
     // size. This FIFO is what makes renders identical across block sizes.
     float fifoInL[kChunk] {}, fifoInR[kChunk] {}, fifoOutL[kChunk] {}, fifoOutR[kChunk] {};
+    float fifoKeyL[kChunk] {}, fifoKeyR[kChunk] {}, chunkKeyL[kChunk] {}, chunkKeyR[kChunk] {};   // the Key, on the same grid
     int fifoFill = 0;
     bool pendingDiscontinuity = true, pendingJump = false;
     bool first = true;

@@ -100,6 +100,9 @@ void ParamBank::evaluate (float* sources, const OuijaCorners& corners, bool poss
     const float tc = manifestTargetVal > manifestSmoothed ? 0.03f : 0.08f;
     manifestSmoothed += (manifestTargetVal - manifestSmoothed) * (1.0f - std::exp (-chunkSeconds / tc));
     const float m = manifestSmoothed;
+    // Manifest Mode (1.2): Classic drives the fixed targets below; Routes Only leaves
+    // Manifest to whatever the mod matrix routes it to (the Manifest source still moves).
+    const bool classicManifest = (int) std::lround (base (GL_MANIFEST_MODE)) == 0;
 
     // 4. Resolve every parameter.
     for (int i = 0; i < NUM_PARAMS; ++i)
@@ -120,7 +123,7 @@ void ParamBank::evaluate (float* sources, const OuijaCorners& corners, bool poss
                                  ? corners.values[(size_t) c][idx].load (std::memory_order_relaxed) : n);
             n = v;
         }
-        if (m > 0.0001f && manifestTarget[idx] >= 0.0f)
+        if (m > 0.0001f && manifestTarget[idx] >= 0.0f && classicManifest)
         {
             float target = manifestTarget[idx];
             if (manifestRelative[idx])

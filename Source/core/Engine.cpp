@@ -11,6 +11,7 @@
 #include "../dsp/modules/Pulse.h"
 #include "../dsp/modules/Breath.h"
 #include "../dsp/modules/Tether.h"
+#include "../dsp/modules/Revenant.h"
 
 namespace ghost
 {
@@ -30,6 +31,7 @@ Engine::Engine()
     modules[MT_Pulse]       = std::make_unique<Pulse>();
     modules[MT_Breath]      = std::make_unique<Breath>();
     modules[MT_Tether]      = std::make_unique<Tether>();
+    modules[MT_Revenant]    = std::make_unique<Revenant>();
 
     // Each module's Feed parameter (Full / Transients / Sustain).
     for (int t = 1; t < MT_Count; ++t)
@@ -45,6 +47,7 @@ void Engine::prepare (double sampleRate, int)
         modules[(size_t) t]->prepare (sr, kChunk);
     grabEcto.prepare (sr, kChunk);
     modSystem.prepare (sr);
+    keySystem.prepare (sr);
     specialFx.prepare (sr);
     for (int c = 0; c < 2; ++c)
     {
@@ -66,6 +69,7 @@ void Engine::reset()
         modules[(size_t) t]->reset();
     grabEcto.reset();
     modSystem.reset();
+    keySystem.reset();
     specialFx.reset();
     for (int c = 0; c < 2; ++c)
     {
@@ -145,8 +149,11 @@ int Engine::computeLatency() const noexcept
     return 0;
 }
 
-void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexcept
+void Engine::process (float* L, float* R, int n, const TransportInfo& tr, const float* keyL, const float* keyR) noexcept
 {
+    if (keyL != nullptr && keyR == nullptr) keyR = keyL;   // mono Key
+    keyRouted = keyL != nullptr;
+    keyPeakBlock = 0;
     bpm = juce::jlimit (20.0, 400.0, tr.hasBpm && tr.bpm > 0 ? tr.bpm : (double) bank.base (GL_BPM));
     beginBlockSoundChange();
     const bool soundFlowing = ! first && lastBlockPeak > 3.0e-5f;   // above -90 dBFS
@@ -216,6 +223,8 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexce
         std::fill (std::begin (fifoInR), std::end (fifoInR), 0.0f);
         std::fill (std::begin (fifoOutL), std::end (fifoOutL), 0.0f);
         std::fill (std::begin (fifoOutR), std::end (fifoOutR), 0.0f);
+        std::fill (std::begin (fifoKeyL), std::end (fifoKeyL), 0.0f);
+        std::fill (std::begin (fifoKeyR), std::end (fifoKeyR), 0.0f);
         pendingDiscontinuity = true;
         pendingJump = false;
     }
@@ -227,6 +236,16 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexce
     for (int i = 0; i < n; ++i)
     {
         fifoInL[fifoFill] = L[i]; fifoInR[fifoFill] = R[i];
+        if (keyRouted)
+        {
+            // The Key rides the same 32-sample grid, so it lines up with the input.
+            // Non-finite samples become silence (tiny values are kept: the Key must read
+            // exactly like the input would, so Detect Key fed the input matches Detect Input).
+            const float kl = std::isfinite (keyL[i]) ? keyL[i] : 0.0f, kr = std::isfinite (keyR[i]) ? keyR[i] : 0.0f;
+            fifoKeyL[fifoFill] = kl; fifoKeyR[fifoFill] = kr;
+            keyPeakBlock = std::max (keyPeakBlock, std::max (std::abs (kl), std::abs (kr)));
+        }
+        else fifoKeyL[fifoFill] = fifoKeyR[fifoFill] = 0.0f;
         L[i] = fifoOutL[fifoFill]; R[i] = fifoOutR[fifoFill];
         if (++fifoFill == kChunk)
         {
@@ -234,6 +253,8 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexce
             const int64_t chunkStart = pos + i - (kChunk - 1);
             std::copy (std::begin (fifoInL), std::end (fifoInL), fifoOutL);
             std::copy (std::begin (fifoInR), std::end (fifoInR), fifoOutR);
+            std::copy (std::begin (fifoKeyL), std::end (fifoKeyL), chunkKeyL);
+            std::copy (std::begin (fifoKeyR), std::end (fifoKeyR), chunkKeyR);
             processChunk (fifoOutL, fifoOutR, kChunk, chunkStart,
                           beatOffset + (double) chunkStart * beatsPerSample, pendingDiscontinuity, pendingJump);
             pendingDiscontinuity = pendingJump = false;
@@ -248,7 +269,11 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr) noexce
     GuiFeed::put (feed.outLevel, peakOut);
     GuiFeed::put (feed.wetLevel, peakWet);
     GuiFeed::put (feed.gainReduction, 1.0f - grMin);
-    GuiFeed::put (feed.silence, modSystem.silence());
+    const bool fromKey = bank.getInt (GL_DETECT) == 1;
+    GuiFeed::put (feed.silence, fromKey && keyRouted ? keySystem.silence() : modSystem.silence());
+    feed.keyState.store (! fromKey ? 0 : (keyRouted ? 1 : 2), std::memory_order_relaxed);
+    GuiFeed::put (feed.keyLevel, keyPeakBlock);
+    feed.revenantSpeaking.store (static_cast<Revenant*> (modules[MT_Revenant].get())->isSpeaking(), std::memory_order_relaxed);
     GuiFeed::put (feed.evp, sources[MS_EVP]);
     GuiFeed::put (feed.spectral, sources[MS_Spectral]);
     GuiFeed::put (feed.transientPulse, sources[MS_Transient]);
@@ -341,6 +366,23 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
 
     // 1. Modulation sources from the dry input, then effective parameters.
     modSystem.analyse (dryL, dryR, n, bank, pos, discontinuity, seed, sources.data(), transient);
+    // Detect From: Key (1.2). Silence, EVP, the spectral trigger and Hit (and with them
+    // Afterlife, Haunt Silence and Revenant) follow the Key. The Feed splits and the
+    // Wanderers stay on the input. With no Key routed, Input is used.
+    // The Key's detectors run whenever a Key is routed, so they are already settled
+    // when Detect is switched to Key (and Key fed the input reads exactly like Input).
+    const bool fromKey = keyRouted && bank.getInt (GL_DETECT) == 1;
+    if (keyRouted)
+    {
+        std::array<float, MS_Count> keySources {};
+        float keyTransient[kChunk];
+        keySystem.analyse (chunkKeyL, chunkKeyR, n, bank, pos, discontinuity, seed, keySources.data(), keyTransient);
+        if (fromKey)
+            for (int s : { MS_EVP, MS_EVPInv, MS_Spectral, MS_Silence, MS_Transient })
+                sources[(size_t) s] = keySources[(size_t) s];
+    }
+    const float silenceNow = fromKey ? keySystem.silence() : modSystem.silence();
+    for (int i = 0; i < n; ++i) chunkKeyPeak[i] = std::max (std::abs (chunkKeyL[i]), std::abs (chunkKeyR[i]));
     for (int s = 0; s < kNumSlots; ++s)
         sources[(size_t) (MS_Slot1 + s)] = dsp::levelTo01 (slotEnv[(size_t) s]);
     const auto held = [this] (int pid, int pad) { return bank.base (pid) >= 0.5f || midiPads[(size_t) pad].load (std::memory_order_relaxed); };
@@ -356,8 +398,9 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     ctx.discontinuity = discontinuity;
     ctx.jumped = jumped;
     ctx.seed = seed;
-    ctx.silence = modSystem.silence();
+    ctx.silence = silenceNow;
     ctx.transient = transient;
+    ctx.keyPeak = keyRouted ? chunkKeyPeak : nullptr;
     ctx.grains = &feed.grains;
 
     // 2. Slot chain.
@@ -460,7 +503,7 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
 
     // 4. Global mix. Afterlife lets the processed sound in only when the room is empty.
     {
-        const float target = bank.get (GL_MIX) * (bank.get (GL_AFTERLIFE) >= 0.5f ? modSystem.silence() : 1.0f);
+        const float target = bank.get (GL_MIX) * (bank.get (GL_AFTERLIFE) >= 0.5f ? silenceNow : 1.0f);
         wetAmount.setTarget (target, n);
         if (dryTapLat < 0) dryTapLat = lat;
         if (lat != dryTapLat) { dryTapOld = dryTapLat; dryTapLat = lat; dryTapLeft = kDryTapFade; }

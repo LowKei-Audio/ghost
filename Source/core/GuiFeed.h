@@ -20,6 +20,9 @@ struct GuiFeed
     std::atomic<uint32_t> hits { 0 };
     std::atomic<bool> ectoFrozen { false }, grabActive { false };
     std::atomic<int> latency { 0 };
+    std::atomic<int> keyState { 0 };            // 1.2: 0 detect from the input, 1 from the Key, 2 Key chosen but none routed
+    std::atomic<float> keyLevel { 0 };          // Key peak (linear), last block
+    std::atomic<bool> revenantSpeaking { false };
     std::array<std::atomic<float>, kNumSlots> slotLevel {};
     std::array<std::atomic<float>, kNumWanderers> wander {};
     std::array<std::atomic<float>, NUM_PARAMS> effNorm {};

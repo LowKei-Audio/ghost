@@ -23,14 +23,16 @@ The installer puts `Ghost.vst3` in `C:\Program Files\Common Files\VST3`, `Ghost.
 
 ## At a glance
 
-- **13 modules in an 8-slot chain.** Five haunted "Spirit" modules plus eight everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
+- **14 modules in an 8-slot chain.** Six haunted "Spirit" modules plus eight everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
+- **Revenant (new in 1.2).** Stop playing and your last phrase comes back, ghosted.
 - **Two routings.** Seance runs the slots in series; Parallel lets every slot hear the input.
 - **The Room.** Drag or fling the wisp to place the sound in space. Hold the mist to freeze the moment.
 - **Spirit Board.** Morph between four captured sounds with a planchette, or let the spirits move it.
 - **Haunt modulation.** Four Wanderers, an EVP follower, a spectral trigger, silence and hit detection, eight mod routes. Drag a source onto any knob.
-- **Manifest.** One knob that possesses everything.
+- **Key input (new in 1.2).** Let another track decide when Ghost haunts: its silences, its level and its hits.
+- **Manifest.** One knob that possesses everything, or only what you route it to.
 - **Five performance effects.** Banish, Possess, Grave Grab, Spirit Box and Rewind. Hold to engage, right-click to latch.
-- **43 factory presets.** All level-matched to within about 2 dB of the input.
+- **51 factory presets.** All level-matched to within about 2 dB of the input.
 - **Repeatable renders.** Every random choice is seeded from the timeline, so an exported bounce matches what you heard.
 - **Easy and Pro views.** Easy shows the essentials around a big Room. Pro shows every control.
 - **A/B compare with morph**, **MIDI learn**, MIDI-played pads, and a **light or dark theme** that follows Windows.
@@ -48,6 +50,7 @@ The installer puts `Ghost.vst3` in `C:\Program Files\Common Files\VST3`, `Ghost.
 | **Phantasm** | Through-zero flanger and asymmetric phaser. *Pass-Through* walks the sound past and through the listener. |
 | **Poltergeist** | Reacts only to hits: each one is thrown back as a burst of crushed, jittery echoes that clatter and stop dead. |
 | **Veil** | Next Room, Behind Wall, Underwater and Old Radio. |
+| **Revenant** | *Echo of the Dead* (new in 1.2). When the input goes quiet, the last phrase you played comes back: darker, optionally reversed and pitched down, repeating and fading. Play again and it stops at once. |
 
 ### Body (everyday)
 
@@ -59,7 +62,7 @@ The installer puts `Ghost.vst3` in `C:\Program Files\Common Files\VST3`, `Ghost.
 | **Haze** | Chorus, ensemble and vibrato. |
 | **Wither** | Tape, Tube, Wavefold and Bitcrush, with optional 2x/4x oversampling. |
 | **Pulse** | Synced tremolo, auto-pan and a 16-step trance gate. |
-| **Breath** | Sidechain-style pump locked to the beat. No sidechain routing needed. |
+| **Breath** | Sidechain-style pump. **Beat** locks it to the tempo, with no routing needed. **Key** (new in 1.2) ducks it from the Key input, like a real sidechain. |
 | **Tether** | Stereo width (0-200%), mid/side balance and mono low end. |
 
 Every module has a **Feed** switch:
@@ -68,6 +71,47 @@ Every module has a **Feed** switch:
 - **Sustain** processes everything except the hits.
 
 For example, send the drum hits to Poltergeist and only the tails to Ectoplasm.
+
+### Revenant in detail
+
+| Control | What it does |
+|---|---|
+| Length | How much comes back: 1 Beat, 2 Beats, 1 Bar, 2 Bars or 4 Bars, at your project tempo |
+| Direction | Forward, or Reverse |
+| Pitch | -24 to +12 semitones. Lower is slower and deeper, like a tape winding down |
+| Tone | Darkens the returning phrase (400 Hz to 20 kHz) |
+| Repeats | How many times it comes back (1 to 8) |
+| Decay | How much quieter each return is (0 to -24 dB) |
+| Feed, Mix | As every module |
+
+- Revenant listens for the same **Silence** as the Haunt panel. Set how quiet and for how long with *Threshold* and *Hold* there (400 ms by default).
+- Put Revenant **first** in the chain, so the modules after it (Crypt, Echo, Ectoplasm) haunt the returning phrase too.
+- Its memory is 12 seconds, so 4 Bars is shortened below 80 BPM.
+
+---
+
+## Key input (sidechain, new in 1.2)
+
+Ghost has an optional second input, **Key (Sidechain)**. It is off until your DAW routes a track into it, and it takes mono or stereo.
+
+- **Detect** (Haunt panel, next to the Wanderer tabs): **Input** or **Key**. With **Key**, the Silence, EVP, Spectral trigger and Hit sources listen to the Key, and so do **Afterlife**, Ectoplasm's **Haunt Silence** and **Revenant**. The Wanderers and the modules' Feed splits stay on Ghost's own input.
+- **Breath, Source Key:** a real sidechain pump from the Key (*Duck Speed* is the attack, *Recovery* the release).
+- The line under the Haunt knobs says what Ghost is listening to: *Detecting from the input*, *Detecting from the Key* (with its level), or *No Key routed: detecting from the input*. With nothing routed, Key simply follows the input, so nothing breaks.
+
+**Ideas**
+- Ghost on the beat, Detect **Key**, Afterlife on, the vocal on the Key: the beat is haunted only in the vocal's gaps. Preset: *Keyed > Haunt the Vocal Gaps*.
+- Revenant on a guitar, Detect **Key**, the vocal on the Key: when the singer stops, the guitar answers with its last phrase. Preset: *Keyed > Answer the Vocal*.
+- Breath **Key** on a pad with the kick on the Key. Preset: *Keyed > Sidechain Breath*.
+
+**Routing a track into Ghost's Key input**
+
+| DAW | How |
+|---|---|
+| FL Studio | Route the source track's mixer insert to Ghost's track with **Sidechain to this track**. In Ghost's wrapper (cog > **Processing**), set the sidechain input to that track. |
+| Serato Studio | Serato Studio 2.1.2 and later can feed a deck or pad into a plug-in's sidechain input. Choose the deck or pad as Ghost's sidechain source. |
+| Ableton Live | Show Ghost's device I/O (the triangle in its title bar) and set **Sidechain** to the source track. |
+| Reaper | Open Ghost's pin connector and send the source track to inputs 3/4. |
+| Studio One, Bitwig, Cubase | Use the plug-in's sidechain selector and choose the source track. |
 
 ---
 
@@ -112,6 +156,7 @@ Switch views with **EASY / PRO** at the top right. A new instance opens in Easy.
 
 **Manifest and special FX**
 - **Manifest:** feedback climbs, the shadow drops an octave, the stereo field opens to 200% and the spectral tail hangs forever. Drag a Wanderer onto it for build-ups.
+- **Manifest Mode** (Pro, under the Manifest knob, new in 1.2): **Classic** is the possession above. **Routes Only** turns those fixed targets off, so Manifest does only what you route it to: drag the **MANIFEST** chip (Haunt) onto any knob. Preset: *Performance > Custom Manifest*.
 - **Banish:** sucks the tail out with a one-beat reverse swell, then cuts to silence. A drop transition.
 - **Possess:** throws Manifest to 100% while held.
 - **Grave Grab:** freezes the moment.
@@ -153,6 +198,8 @@ Presets are organised into these categories:
 - **Demonic Possession**
 - **Combos**
 - **Performance**
+- **Revenants** (new in 1.2)
+- **Keyed** (new in 1.2: these expect a track routed into the Key input; without one they follow Ghost's own input)
 
 Use the arrows or the preset menu to browse them. A preset holds the sound only: every parameter and the Spirit Board corners. The view, the MIDI map and the A/B slots stay with your project. **Save** stores your own presets as `.ghostpreset` files in:
 
@@ -175,6 +222,7 @@ FL Studio and other hosts also see the factory presets as the plugin's program l
   - **Crypt:** changing Type, Size, Decay or Pre-Delay no longer clicks, and a module placed back in a slot starts clean instead of replaying an old tail.
 
   Your projects and presets are unchanged.
+- **New in 1.2.** Revenant, the Key input (Detect, Breath Key) and Manifest Mode, plus eight presets. Projects and presets from 1.1 sound exactly as before: every 1.1 preset and saved session was rendered by 1.1.3 and by 1.2 and compared, sample for sample. A 1.1 project loads with the new controls at their defaults (Detect Input, Manifest Classic, Breath Beat).
 - **Tempo.** Synced effects follow the host tempo. Without a host tempo (the standalone, or a host that does not send one), they use the Internal BPM, which you can tap.
 - **Serato Studio, FL Studio, Ableton Live, Bitwig Studio, Reaper.** Ghost is a standard stereo effect (mono input is accepted) with a MIDI input, in VST3 and CLAP. Every control is automatable. Use one format per project: VST3 and CLAP are separate plugins to a DAW, and their projects do not swap.
 
@@ -224,6 +272,8 @@ Two test tools are built alongside the plugin.
 - Runaway safety: every module, at random extreme settings, fades after the input stops (Ectoplasm's deliberate Freeze and Decay 100% hold are the only exceptions).
 - Static: a held tone through the real plug-in while the host loop wraps, playback restarts and the host resets it, for every factory preset; then every preset, host programs, A/B and host state loads switched while playing. None may be sharper than either sound on its own. Run it alone with `GhostTests static [v]`.
 - Functional checks that measure the effect itself: pitch shift, formant fundamental, delay time, filter slope, reverb T60, gate pattern, mono-bass and freeze pitch.
+- 1.2: Revenant (the phrase returns in the silence at the right pitch, repeats and decays, stops within 50 ms of playing again, renders identically at any block size); the Key input (bus layouts, Detect Key fed the input = Detect Input sample for sample, no Key routed = Input, Afterlife opening in the Key's gaps); Breath Key ducking (and falling back to the beat with no Key); Manifest Mode; and a 1.1 session loading with the new controls at their defaults.
+- **Release compatibility** (run by hand, not in CI): `GhostTests compat tests/data/compat_1_1_3.txt` renders every 1.1 preset and three saved 1.1 sessions and compares them with renders made by 1.1.3 (`compatwrite`). For 1.2: all 46 identical. It runs on one machine only, because Ghost's feedback and pitch detection can grow a last-bit rounding difference between compilers.
 
 **`GhostHostCheck`** loads the built `Ghost.vst3` through a VST3 host:
 - Scan and instantiation.
@@ -233,6 +283,7 @@ Two test tools are built alongside the plugin.
 - State restore into a second instance.
 - MIDI: a learned CC moves its control through the VST3 wrapper, and note 36 plays Banish.
 - Program changes.
+- The Key (sidechain) input bus.
 - Editor open, resize and close.
 - 8 simultaneous instances.
 
@@ -245,11 +296,12 @@ Run `GhostTests shot <preset> <file.png> [tab] [manifest] [slot] [standalone] [p
 ```
 Source/
   core/        parameters, parameter bank (modulation + morph), engine, presets, mod sources
-  dsp/         shared DSP, special FX, and dsp/modules/ (the 13 modules)
+  dsp/         shared DSP, special FX, and dsp/modules/ (the 14 modules)
   gui/         theme, widgets, the Room, Spirit Board, panels
   state/       MIDI learn
   standalone/  file player for the standalone app
-tests/         GhostTests (DSP) and HostCheck (VST3 host)
+tests/         GhostTests (DSP), HostCheck (VST3 host), Compat.h and data/ (release compatibility)
+tools/         build_docs.py (the .txt and .pdf versions of the docs)
 installer/     Inno Setup script for the Windows installer
 docs/          design spec and screenshots
 ```

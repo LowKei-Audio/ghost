@@ -6,7 +6,9 @@ namespace ghost
 GhostProcessor::GhostProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          // 1.2: optional Key (sidechain) for Detect From: Key and Breath's Key mode.
+                          .withInput ("Key (Sidechain)", juce::AudioChannelSet::stereo(), false)),
       state (*this, nullptr, "GHOST", createLayout()),
       midiLearn (*this)
 {
@@ -53,6 +55,7 @@ void GhostProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     bypassRing.clear();
     bypassWrite = 0;
     delayedDry.setSize (2, std::max (1, samplesPerBlock));
+    keyScratch.setSize (2, std::max (1, samplesPerBlock));
     wasBypassed = false;
     reportLatency (engine.latency());
 }
@@ -70,7 +73,30 @@ bool GhostProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
     if (layouts.getMainOutputChannelSet() != juce::AudioChannelSet::stereo())
         return false;
     const auto in = layouts.getMainInputChannelSet();
-    return in == juce::AudioChannelSet::stereo() || in == juce::AudioChannelSet::mono() || in.isDisabled();
+    if (! (in == juce::AudioChannelSet::stereo() || in == juce::AudioChannelSet::mono() || in.isDisabled()))
+        return false;
+    // Key (optional): off, mono or stereo.
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto key = layouts.getChannelSet (true, 1);
+        if (! key.isDisabled() && key != juce::AudioChannelSet::mono() && key != juce::AudioChannelSet::stereo())
+            return false;
+    }
+    return true;
+}
+
+int GhostProcessor::captureKey (const juce::AudioBuffer<float>& buffer)
+{
+    // Read the Key before anything writes to the buffer: with a mono main input the
+    // Key's first channel sits where the right output channel goes.
+    if (getBusCount (true) < 2 || ! getBus (true, 1)->isEnabled()) return 0;
+    const int first = getChannelIndexInProcessBlockBuffer (true, 1, 0);
+    const int count = juce::jmin (getBus (true, 1)->getNumberOfChannels(), buffer.getNumChannels() - first, 2);
+    if (count <= 0) return 0;
+    const int n = buffer.getNumSamples();
+    if (keyScratch.getNumSamples() < n) keyScratch.setSize (2, n, false, false, true);   // a host over its block size
+    for (int c = 0; c < count; ++c) keyScratch.copyFrom (c, 0, buffer, first + c, 0, n);
+    return count;
 }
 
 TransportInfo GhostProcessor::readTransport()
@@ -90,7 +116,7 @@ TransportInfo GhostProcessor::readTransport()
 void GhostProcessor::prepareInput (juce::AudioBuffer<float>& buffer)
 {
     const int n = buffer.getNumSamples();
-    const int ins = getTotalNumInputChannels();
+    const int ins = getMainBusNumInputChannels();   // not the Key's channels
     if (ins == 0) buffer.clear();
     else if (ins == 1) buffer.copyFrom (1, 0, buffer, 0, 0, n); // mono in -> stereo out
     if (isStandalone())
@@ -168,10 +194,13 @@ void GhostProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
     const int n = buffer.getNumSamples();
     if (buffer.getNumChannels() < 2 || n == 0)
         return;
+    const int keyChannels = captureKey (buffer);
     prepareInput (buffer);
     delayDry (buffer, engine.latencyForCurrentParams());
 
-    engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, readTransport());
+    engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, readTransport(),
+                    keyChannels > 0 ? keyScratch.getReadPointer (0) : nullptr,
+                    keyChannels > 1 ? keyScratch.getReadPointer (1) : nullptr);
 
     if (wasBypassed) // coming back from bypass: fade from the delayed dry into Ghost
     {
@@ -192,6 +221,7 @@ void GhostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juc
     const int n = buffer.getNumSamples();
     if (buffer.getNumChannels() < 2 || n == 0)
         return;
+    const int keyChannels = captureKey (buffer);
     prepareInput (buffer);
     const int latency = engine.latencyForCurrentParams();
     delayDry (buffer, latency);
@@ -199,7 +229,9 @@ void GhostProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juc
     if (! wasBypassed)
     {
         // Entering bypass: run Ghost once more and fade it out into the delayed dry.
-        engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, readTransport());
+        engine.process (buffer.getWritePointer (0), buffer.getWritePointer (1), n, readTransport(),
+                        keyChannels > 0 ? keyScratch.getReadPointer (0) : nullptr,
+                        keyChannels > 1 ? keyScratch.getReadPointer (1) : nullptr);
         crossfade (buffer, true);
         wasBypassed = true;
     }
@@ -296,6 +328,19 @@ void GhostProcessor::applySoundTree (const juce::ValueTree& source, bool release
     setPresetName (tree.getProperty ("presetName", getPresetName()));
     for (auto* tag : { "UI", "MIDIMAP", "COMPARE" })
         tree.removeChild (tree.getChildWithName (tag), nullptr);
+    // A sound saved by an older version lacks the parameters added since (1.2: Detect
+    // From, Manifest Mode, Breath Source, Revenant). APVTS would leave those at their
+    // *current* values, so a 1.1 session loaded after (say) Detect was set to Key would
+    // stay on Key. Every missing parameter loads at its default: the sound it was saved with.
+    for (int i = 0; i < NUM_PARAMS; ++i)
+        if (! tree.getChildWithProperty ("id", spec (i).id).isValid())
+            if (auto* prm = state.getParameter (spec (i).id))
+            {
+                juce::ValueTree child ("PARAM");
+                child.setProperty ("id", spec (i).id, nullptr);
+                child.setProperty ("value", prm->convertFrom0to1 (prm->getDefaultValue()), nullptr);
+                tree.appendChild (child, nullptr);
+            }
     state.replaceState (tree);
     if (releasePads)
         for (int pid : { FX_BANISH, FX_POSSESS, FX_GRAB, FX_SPIRIT, FX_REWIND })

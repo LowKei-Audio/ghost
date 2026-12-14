@@ -20,6 +20,8 @@ private:
     juce::OwnedArray<ModChip> chips;
     juce::OwnedArray<juce::TextButton> wanderTabs;
     juce::OwnedArray<ParamKnob> wanderKnobs, sourceKnobs;
+    ParamCombo detect;                 // 1.2: Detect From (Input / Key)
+    int shownKeyState = -1, shownKeyDb = 0;
     int selected = 0;
     std::array<float, 120> history {};
     int historyPos = 0;
@@ -118,6 +120,7 @@ public:
 private:
     GhostProcessor& proc;
     ParamKnob manifest;
+    ParamCombo manifestMode;           // 1.2: Classic / Routes Only (Pro view)
     juce::OwnedArray<HoldPad> pads;
     ParamCombo rewindLen, spiritRate;
 };

@@ -131,6 +131,8 @@ private:
     juce::SpinLock latencyLock;
     TransportInfo readTransport();
     void prepareInput (juce::AudioBuffer<float>& buffer);
+    /** Copies the Key (sidechain) into keyScratch; returns its channel count (0 = none routed). */
+    int captureKey (const juce::AudioBuffer<float>& buffer);
     /** Writes the input into the bypass delay and returns it delayed by `latency`. */
     void delayDry (const juce::AudioBuffer<float>& in, int latency);
     void crossfade (juce::AudioBuffer<float>& buffer, bool towardsDry);
@@ -138,7 +140,7 @@ private:
     // Bypass: the dry signal delayed by exactly the reported latency, so a
     // bypassed Ghost stays in time, plus a short crossfade on every switch.
     static constexpr int kBypassRing = 4096, kFade = 256;
-    juce::AudioBuffer<float> bypassRing, delayedDry;
+    juce::AudioBuffer<float> bypassRing, delayedDry, keyScratch;
     int bypassWrite = 0;
     bool wasBypassed = false;
 

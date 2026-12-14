@@ -1,9 +1,10 @@
-Ghost: Design Specification (v1.1)
+Ghost: Design Specification (v1.2)
 
 LowKei Audio. VST3 and CLAP plugin plus a Windows standalone. Phase 1 (design) approved 2026-10-26.
 Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline:
 Easy/Pro views, CLAP, MIDI learn, A/B morph, an OS-following theme, the shared vendor code and three
-validators in CI.
+validators in CI. v1.2.0 adds Revenant (the backlog's "Echo of the Dead"), a Key (sidechain) input
+for the detectors and Breath, and Manifest Mode (the backlog's editable Manifest).
 
 ----------------------------------------------------------------------------------------------------
 
@@ -20,7 +21,8 @@ This positions Ghost apart from its siblings: Hall of Illusions (ghost voices, e
 
 2. Signal flow
 
-    input -> [32-sample grid FIFO] -> modulation sources (from the dry input)
+    input -> [32-sample grid FIFO] -> modulation sources (from the dry input, or the Key: 1.2)
+    key   -> [same grid FIFO] ----------^   (and Breath's Key mode)
           -> parameter bank (host value -> Spirit Board morph -> Manifest -> mod matrix)
           -> 8-slot chain (Seance: series | Parallel: summed differences)
           -> Room (pan + distance) -> global mix / Afterlife -> tilt
@@ -43,26 +45,27 @@ This positions Ghost apart from its siblings: Hall of Illusions (ghost voices, e
 
 Spirit (haunted)
 
-  Module        Core                                                                                                                                                                                             Key controls
-  ------------- ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ ---------------------------------------------------------------------------------------------------------
-  Ectoplasm     STFT spectral body with a phase-vocoder frequency per bin. Max-hold swell, frequency-dependent decay, non-accumulating phase shimmer, sustain auto-gain.                                         Freeze, Smear, Decay (to infinite), Decay Shape, Tilt, Haunt Silence, Quality (Eco / HQ / Low Latency)
-  Apparition    Granular pitch from a 4.5 s buffer, up to 64 grains, scale quantisation. Formant mode: YIN pitch detection with sub-sample interpolation plus pitch-synchronous grains centred on pitch marks.   Pitch, Grain Size, Density, Pitch Spread, Reverse, Scale, Key, Delay, Feedback, Width, Formant, Quality
-  Phantasm      Through-zero flanger and 6-stage asymmetric phaser; Pass-Through (pan + Doppler + air loss sweep).                                                                                               Mode, Sync, Rate, Depth, Feedback, Asymmetry, Stereo, Pass-Through, Pass Speed
-  Poltergeist   Transient detector (fast vs slow envelope) triggers bursts of crushed, pitched, panned, sometimes reversed echoes that stop dead.                                                                Sensitivity, Bits, Downsample, Burst Length, Repeats, Spacing, Chaos, Decay
-  Veil          Distance and occlusion: Next Room, Behind Wall, Underwater, Old Radio.                                                                                                                           Mode, Distance, Occlusion, Wobble
+  Module           Core                                                                                                                                                                                                                                                                                                                                                                                                                                                     Key controls
+  ---------------- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- ---------------------------------------------------------------------------------------------------------
+  Ectoplasm        STFT spectral body with a phase-vocoder frequency per bin. Max-hold swell, frequency-dependent decay, non-accumulating phase shimmer, sustain auto-gain.                                                                                                                                                                                                                                                                                                 Freeze, Smear, Decay (to infinite), Decay Shape, Tilt, Haunt Silence, Quality (Eco / HQ / Low Latency)
+  Apparition       Granular pitch from a 4.5 s buffer, up to 64 grains, scale quantisation. Formant mode: YIN pitch detection with sub-sample interpolation plus pitch-synchronous grains centred on pitch marks.                                                                                                                                                                                                                                                           Pitch, Grain Size, Density, Pitch Spread, Reverse, Scale, Key, Delay, Feedback, Width, Formant, Quality
+  Phantasm         Through-zero flanger and 6-stage asymmetric phaser; Pass-Through (pan + Doppler + air loss sweep).                                                                                                                                                                                                                                                                                                                                                       Mode, Sync, Rate, Depth, Feedback, Asymmetry, Stereo, Pass-Through, Pass Speed
+  Poltergeist      Transient detector (fast vs slow envelope) triggers bursts of crushed, pitched, panned, sometimes reversed echoes that stop dead.                                                                                                                                                                                                                                                                                                                        Sensitivity, Bits, Downsample, Burst Length, Repeats, Spacing, Chaos, Decay
+  Veil             Distance and occlusion: Next Room, Behind Wall, Underwater, Old Radio.                                                                                                                                                                                                                                                                                                                                                                                   Mode, Distance, Occlusion, Wobble
+  Revenant (1.2)   "Echo of the Dead". A 12 s stereo memory of what the slot hears. When Silence rises (input or Key), the phrase ending 100 ms after the last sample above the Silence threshold, Length beats long, is frozen and replayed: linear-interpolated varispeed, 10 ms edge fades, a 90 Hz high-pass and the Tone low-pass, each repeat quieter by Decay. Recording pauses while it speaks; sound returning stops it within 30 ms. A phrase is replayed once.   Length (1 beat to 4 bars), Direction, Pitch, Tone, Repeats, Decay
 
 Body (everyday)
 
-  Module   Core                                                                                               Key controls
-  -------- -------------------------------------------------------------------------------------------------- --------------------------------------------------------------------------------
-  Shroud   TPT state-variable filter, 12/24 dB, drive, DJ mode (low-pass left of centre, high-pass right)     Type, Slope, Cutoff, Resonance, DJ Filter, Drive
-  Echo     Cubic-interpolated delay up to 6.5 s; Digital, Tape (glide, wow, flutter, saturation), Ping-Pong   Mode, Sync (13 note values), Time, Feedback, Low/High Cut, Wow, Ducking, Width
-  Crypt    8-line FDN with Hadamard mixing, 4-stage input diffusion, damping, modulation                      Type, Size, Decay (T60), Pre-Delay, Damping, Low Cut, Movement, Width
-  Haze     Chorus (quadrature), Ensemble (3 voices + shimmer), Vibrato                                        Mode, Rate, Depth, Delay, Feedback, Width
-  Wither   Tape, Tube (asymmetric, DC-blocked), Fold, Crush; 2x/4x polyphase oversampling                     Mode, Drive, Tone, Bits, Downsample, Oversampling, Trim
-  Pulse    Tremolo, Auto-Pan, 16-step Gate with 8 patterns                                                    Mode, Sync, Rate, Depth, Shape, Gate Pattern, Smooth, Stereo Phase
-  Breath   Beat-locked pump curve                                                                             Rate, Depth, Duck Speed, Recovery, Offset
-  Tether   Mid/side width, mid and side gain, Linkwitz-Riley mono-below, balance                              Width, Mid, Side, Mono Below, Balance
+  Module   Core                                                                                                                                                                                                                                                    Key controls
+  -------- ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- --------------------------------------------------------------------------------
+  Shroud   TPT state-variable filter, 12/24 dB, drive, DJ mode (low-pass left of centre, high-pass right)                                                                                                                                                          Type, Slope, Cutoff, Resonance, DJ Filter, Drive
+  Echo     Cubic-interpolated delay up to 6.5 s; Digital, Tape (glide, wow, flutter, saturation), Ping-Pong                                                                                                                                                        Mode, Sync (13 note values), Time, Feedback, Low/High Cut, Wow, Ducking, Width
+  Crypt    8-line FDN with Hadamard mixing, 4-stage input diffusion, damping, modulation                                                                                                                                                                           Type, Size, Decay (T60), Pre-Delay, Damping, Low Cut, Movement, Width
+  Haze     Chorus (quadrature), Ensemble (3 voices + shimmer), Vibrato                                                                                                                                                                                             Mode, Rate, Depth, Delay, Feedback, Width
+  Wither   Tape, Tube (asymmetric, DC-blocked), Fold, Crush; 2x/4x polyphase oversampling                                                                                                                                                                          Mode, Drive, Tone, Bits, Downsample, Oversampling, Trim
+  Pulse    Tremolo, Auto-Pan, 16-step Gate with 8 patterns                                                                                                                                                                                                         Mode, Sync, Rate, Depth, Shape, Gate Pattern, Smooth, Stereo Phase
+  Breath   Beat-locked pump curve, or (1.2, Source Key) ducking from the Key's level: attack 1-30 ms (Duck Speed), release 60 ms-1.2 s (Recovery), -40 dBFS to -6 dBFS on the Key maps to no duck to full Depth. With no Key routed, Key falls back to the beat.   Rate, Depth, Duck Speed, Recovery, Offset, Source
+  Tether   Mid/side width, mid and side gain, Linkwitz-Riley mono-below, balance                                                                                                                                                                                   Width, Mid, Side, Mono Below, Balance
 
 Common to every module:
 
@@ -79,13 +82,14 @@ A module can sit in only one slot. Choosing it for another slot moves it.
 4. Modulation (Haunt)
 
   Source                     Behaviour
-  -------------------------- ---------------------------------------------------------------------------------------------------------------------------------------------------------
+  -------------------------- ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
   Wanderer 1-4               Smooth value noise (Catmull-Rom). Speed, Min, Max, Nerve (adds a faster layer). Phase integrates speed and is re-anchored to the timeline after a seek.
   EVP / EVP Inverted         Envelope follower with attack and release.
   Spectral Trigger           Band-passed envelope (low and high edges).
   Silence                    1 when the input stays under the threshold for the hold time.
   Transient                  Pulse on each detected hit.
   Slot 1-8 Level             What each slot adds to the signal (Cross-Haunt).
+  Detect From (1.2)          Input or Key. With Key, EVP, EVP Inverted, Spectral, Silence and Transient come from a second, identical detector on the Key (run whenever a Key is routed, so it is settled when you switch), and so do Afterlife, Haunt Silence and Revenant. Wanderers and the Feed splits stay on the input. No Key routed: Input.
   Manifest, Planchette X/Y   The macro and the board position.
 
 -   Routes. 8 routes, each with a source, a target (108 destinations), a depth of -100% to +100%,
@@ -101,7 +105,11 @@ A module can sit in only one slot. Choosing it for another slot moves it.
 -   Parallel: every slot hears the input; the slots' differences are summed.
 -   Cross-Haunt: slot-level sources modulating other slots (for example the reverb level shrinking
     grain size).
--   Manifest: fixed targets in v1. User-editable curves are planned for v1.1. At 100%:
+-   Manifest Mode (1.2): Classic (the default) drives the fixed targets below; Routes Only turns
+    them off, so Manifest does only what the mod matrix routes from the Manifest source. This is the
+    backlog's "user-editable Manifest", built on the matrix that already existed instead of a second
+    editor.
+-   Manifest (Classic): fixed targets. At 100%:
 
   Target                At Manifest 100%
   --------------------- --------------------------------------
@@ -228,21 +236,40 @@ Right-click a pad to latch it.
     loop is at most the Feedback setting (below 1), whether grains are scattered or
     pitch-synchronous. The formant-mode overlap was also corrected (2 x ratio, not 2 / ratio).
     Preset levels moved by at most 1.2 dB and all stay within the level-matching range.
+13. Revenant is a module, not a global stage (v1.2). As a slot it gets Mix, Feed, Bypass and a
+    generated panel for free, and its position decides what haunts it (first in the chain: every
+    module after it). Module types are saved by number, so it is appended to the enum (type 14) and
+    listed with the Spirit family by moduleMenuOrder().
+14. The Key rides the 32-sample grid (v1.2). It goes through the same FIFO as the input, so Detect
+    Key fed the input is bit-identical to Detect Input. Its detector runs whenever a Key is routed.
+15. Older sounds load at the defaults (v1.2). APVTS leaves a parameter missing from a loaded state
+    at its current value, so a 1.1 session loaded after Detect was set to Key would have stayed on
+    Key. applySoundTree now adds every missing parameter at its default before loading.
+16. Release compatibility check (v1.2). Every 1.1 preset and three saved 1.1 sessions were rendered
+    by 1.1.3 and by 1.2 on one machine: all 46 identical. The check (GhostTests compat) is kept out
+    of CI, because Ghost's feedback and pitch detection can grow a last-bit rounding difference
+    between compilers.
 
 ----------------------------------------------------------------------------------------------------
 
 9. Parameter rules
 
--   211 parameters, all automatable. v1.1 added none: views, theme, MIDI map and A/B are session or
-    user state, not parameters.
+-   222 parameters, all automatable. v1.1 added none: views, theme, MIDI map and A/B are session or
+    user state, not parameters. v1.2 added 11: Detect From, Manifest Mode, Breath Source and
+    Revenant's eight.
 -   Parameter ids carry version hint 1 and are locked.
 -   New parameters go only at the end of GHOST_PARAMS, because the mod-target list is derived from
     table order.
 
 ----------------------------------------------------------------------------------------------------
 
-10. v1.1 backlog
+-   Adding a module or a mod target lengthens the Slot and Route Target choice lists. Sessions and
+    presets store the index, so they are unaffected; a host automation lane drawn on a Slot or Route
+    Target parameter would shift (no factory preset or test relies on one).
 
--   Echo of the Dead: replay the last phrase before silence, ghosted.
+----------------------------------------------------------------------------------------------------
+
+10. Backlog
+
+-   Done in 1.2: Echo of the Dead (Revenant), editable Manifest (Manifest Mode + the matrix).
 -   Spectral paint on a spectrogram.
--   User-editable Manifest curves.

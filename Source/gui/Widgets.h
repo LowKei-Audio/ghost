@@ -85,6 +85,7 @@ private:
 class ParamCombo final : public juce::Component
 {
 public:
+    /** label "-" shows the box alone, filling the component. */
     ParamCombo (GhostProcessor& p, int pid, const juce::String& label = {});
     void resized() override;
     void paint (juce::Graphics&) override;

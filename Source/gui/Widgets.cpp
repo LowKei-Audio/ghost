@@ -327,12 +327,14 @@ ParamCombo::ParamCombo (GhostProcessor& p, int pid, const juce::String& l)
 void ParamCombo::resized()
 {
     auto r = getLocalBounds();
+    if (label == "-") { box.setBounds (r); return; }   // box only: the panel draws its own caption
     r.removeFromTop (15);
     box.setBounds (r.removeFromTop (std::min (26, std::max (18, r.getHeight()))));
 }
 
 void ParamCombo::paint (juce::Graphics& g)
 {
+    if (label == "-") return;
     theme::drawLabel (g, label, getLocalBounds().removeFromTop (14));
 }
 

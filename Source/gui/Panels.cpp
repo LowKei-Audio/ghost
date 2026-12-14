@@ -5,8 +5,12 @@ namespace ghost
 // =============================================================================
 // HauntPanel
 // =============================================================================
-HauntPanel::HauntPanel (GhostProcessor& p) : proc (p)
+HauntPanel::HauntPanel (GhostProcessor& p) : proc (p), detect (p, GL_DETECT, "-")
 {
+    detect.box.setTooltip ("Detect from: Input (this track) or Key (the sidechain input). With Key, Silence, EVP, "
+                           "the spectral trigger and Hit follow another track, and so do Afterlife, Haunt Silence and Revenant. "
+                           "Route a track into Ghost's Key input in your DAW.");
+    addAndMakeVisible (detect);
     for (int s : { MS_W1, MS_W2, MS_W3, MS_W4, MS_EVP, MS_EVPInv, MS_Spectral, MS_Silence, MS_Transient, MS_Manifest })
         addAndMakeVisible (chips.add (new ModChip (p, s)));
     for (int w = 0; w < kNumWanderers; ++w)
@@ -53,6 +57,8 @@ void HauntPanel::resized()
     r.removeFromTop (8);
     auto wander = r.removeFromTop (124);
     auto tabs = wander.removeFromTop (24);
+    detect.setBounds (tabs.removeFromRight (92).reduced (0, 1));
+    tabs.removeFromRight (52);   // "DETECT" caption (painted)
     tabs.removeFromLeft (90);
     for (auto* b : wanderTabs) b->setBounds (tabs.removeFromLeft (44).reduced (2, 0));
     wander.removeFromLeft (156); // scope
@@ -91,6 +97,25 @@ void HauntPanel::paint (juce::Graphics& g)
     theme::drawLabel (g, "EVP follower", labels.removeFromLeft (third), juce::Justification::centred);
     theme::drawLabel (g, "Spectral trigger", labels.removeFromLeft (third), juce::Justification::centred);
     theme::drawLabel (g, "Silence", labels, juce::Justification::centred);
+
+    // 1.2: what the detectors listen to.
+    {
+        auto c = getLocalBounds().reduced (10, 6).withTrimmedTop (18 + 64 + 8).removeFromTop (24);   // the Wanderer tabs row (see resized)
+        c = c.withTrimmedRight (92 + 6).removeFromRight (46);
+        theme::drawLabel (g, "Detect", c, juce::Justification::centredRight);
+        juce::String text;
+        juce::Colour colour = theme::textDim;
+        switch (shownKeyState)
+        {
+            case 1:  text = shownKeyDb > -60 ? "Detecting from the Key: " + juce::String (shownKeyDb) + " dB" : juce::String ("Detecting from the Key: silent");
+                     colour = theme::sourceColour (MS_Silence); break;
+            case 2:  text = "No Key routed: detecting from the input"; colour = theme::manifest; break;
+            default: text = "Detecting from the input"; break;
+        }
+        g.setColour (colour);
+        g.setFont (theme::font (11.0f));
+        g.drawText (text, getLocalBounds().reduced (10, 6).removeFromBottom (16), juce::Justification::centred);
+    }
 }
 
 void HauntPanel::refresh()
@@ -98,6 +123,13 @@ void HauntPanel::refresh()
     for (auto* c : chips) c->refresh();
     for (auto* k : wanderKnobs) k->refresh();
     for (auto* k : sourceKnobs) k->refresh();
+    const int ks = proc.engine.feed.keyState.load();
+    const int kdb = (int) std::lround (dsp::gainToDb (proc.engine.feed.keyLevel.load()) / 3.0) * 3;   // 3 dB steps: no flicker
+    if (ks != shownKeyState || (ks == 1 && kdb != shownKeyDb))
+    {
+        shownKeyState = ks; shownKeyDb = kdb;
+        repaint (getLocalBounds().reduced (10, 6).removeFromBottom (16));
+    }
     history[(size_t) historyPos] = proc.engine.feed.wander[(size_t) selected].load();
     historyPos = (historyPos + 1) % (int) history.size();
     repaint (getLocalBounds().reduced (10, 6).withTrimmedTop (16 + 72 + 24).withHeight (100).withWidth (150));
@@ -158,7 +190,7 @@ void MatrixPanel::chooseTarget (int route)
     m.addSubMenu ("Wanderers", haunt);
     m.addSeparator();
     m.addSectionHeader ("Spirit");
-    for (int t = 1; t < MT_Count; ++t)
+    for (int t : moduleMenuOrder())
     {
         if (t == MT_Shroud) m.addSectionHeader ("Body");
         m.addSubMenu (moduleInfo (t).name, perModule[(size_t) t]);
@@ -237,7 +269,7 @@ void ModulePanel::rebuild()
     if (shownType <= MT_None)
     {
         // One-click module chooser for an empty slot.
-        for (int t = 1; t < MT_Count; ++t)
+        for (int t : moduleMenuOrder())
         {
             auto* b = pickers.add (new juce::TextButton (moduleInfo (t).name));
             b->setTooltip (moduleInfo (t).tagline);
@@ -297,12 +329,16 @@ void ModulePanel::resized()
     {
         r.removeFromTop (6);
         auto spiritRow = r.removeFromTop (34), bodyRow = r.removeFromTop (40).withTrimmedTop (6);
+        // Pickers are in menu order (Spirit first); each row is sized for its family.
+        int spiritCount = 0;
+        for (int t : moduleMenuOrder()) spiritCount += moduleInfo (t).spirit ? 1 : 0;
+        const int bodyCount = (int) moduleMenuOrder().size() - spiritCount;
         int i = 0;
         for (auto* b : pickers)
         {
-            const bool isSpirit = moduleInfo (i + 1).spirit;
+            const bool isSpirit = moduleInfo (moduleMenuOrder()[(size_t) i]).spirit;
             auto& row = isSpirit ? spiritRow : bodyRow;
-            const int count = isSpirit ? 5 : 8;
+            const int count = isSpirit ? spiritCount : bodyCount;
             b->setBounds (row.removeFromLeft (std::min (130, (r.getWidth()) / count)).reduced (3, 0));
             ++i;
         }
@@ -463,7 +499,7 @@ public:
         const int current = (int) proc.paramValue (slotTypePid (slot));
         m.addItem ("Empty", current != 0, false, [this] { proc.setParamValue (slotTypePid (slot), 0.0f); });
         m.addSectionHeader ("Spirit");
-        for (int t = 1; t < MT_Count; ++t)
+        for (int t : moduleMenuOrder())
         {
             if (t == MT_Shroud) m.addSectionHeader ("Body");
             int usedIn = -1;
@@ -648,12 +684,15 @@ void SlotMixPanel::refresh()
 // FxPanel
 // =============================================================================
 FxPanel::FxPanel (GhostProcessor& p)
-    : proc (p), manifest (p, GL_MANIFEST, "Manifest", true),
+    : proc (p), manifest (p, GL_MANIFEST, "Manifest", true), manifestMode (p, GL_MANIFEST_MODE, "-"),
       rewindLen (p, FX_REWIND_LEN, "Rewind"), spiritRate (p, FX_SPIRIT_RATE, "Spirit Box")
 {
     manifest.setTooltip ("Manifest: one knob that possesses everything. Feedback climbs, the shadow drops an octave, "
                          "the stereo field opens to 200% and the spectral tail hangs forever. Drag a mod source onto it for build-ups.");
     addAndMakeVisible (manifest);
+    manifestMode.box.setTooltip ("Manifest Mode. Classic: Manifest drives its fixed targets (feedback, octave, width, endless tails). "
+                                 "Routes Only: Manifest does only what you route it to in the Matrix (drag the MANIFEST chip onto any knob).");
+    addAndMakeVisible (manifestMode);
     struct Def { int pid; const char* title; const char* hint; juce::Colour c; };
     const Def defs[] = {
         { FX_BANISH, "Banish", "Sucks the tail out with a reverse swell over one beat, then silence. A drop transition.", theme::danger },
@@ -675,6 +714,7 @@ void FxPanel::resized()
     if (getHeight() > 250)
     {
         // Tall (Easy view): a big Manifest on top, the pads two by two underneath.
+        manifestMode.setVisible (false);   // a Pro control
         manifest.setBounds (r.removeFromTop (150).withSizeKeepingCentre (150, 150));
         r.removeFromTop (22);
         const int rowH = r.getHeight() / 3, colW = r.getWidth() / 2;
@@ -686,7 +726,13 @@ void FxPanel::resized()
         for (int i = 0; i < 5; ++i) pads[i]->setBounds (pads[i]->getBounds().reduced (3, 0));
         return;
     }
-    manifest.setBounds (r.removeFromLeft (118));
+    {
+        auto col = r.removeFromLeft (118);
+        manifestMode.setVisible (true);
+        manifestMode.setBounds (col.removeFromBottom (22).reduced (4, 0));
+        col.removeFromBottom (2);
+        manifest.setBounds (col);
+    }
     r.removeFromLeft (10);
     // Three pads on top; two pads plus the two option boxes underneath.
     const int padW = r.getWidth() / 3;

@@ -7,6 +7,8 @@
 
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "Compat.h"
+#include <map>
 #include <juce_events/juce_events.h>
 #include <chrono>
 #include <cstdio>
@@ -557,6 +559,85 @@ int staticSuite (bool verbose)
     return failures - before;
 }
 
+
+// ---- Release compatibility (see Compat.h) ----------------------------------
+int compatWrite (const char* path)
+{
+    std::FILE* f = std::fopen (path, "w");
+    if (f == nullptr) return 1;
+    std::fprintf (f, "# Ghost reference renders (tests/Compat.h), written by GhostTests compatwrite.\n");
+    const auto& presets = factoryPresets();
+    for (int i = 0; i < (int) presets.size(); ++i)
+    {
+        auto p = compat::fresh();
+        p->setCurrentProgram (i);
+        compat::write (f, "preset", presets[(size_t) i].name, compat::render (*p));
+    }
+    for (int s = 0; s < compat::kSessions; ++s)
+    {
+        auto src = compat::fresh();
+        compat::makeSession (*src, s);
+        juce::MemoryBlock blob;
+        src->getStateInformation (blob);
+        std::fprintf (f, "state %d %s\n", s, blob.toBase64Encoding().toRawUTF8());
+        auto a = compat::fresh();
+        a->setStateInformation (blob.getData(), (int) blob.getSize());
+        compat::write (f, "session", juce::String (s), compat::render (*a));
+    }
+    std::fclose (f);
+    std::printf ("wrote %s\n", path);
+    return 0;
+}
+
+int compatCheck (const char* path)
+{
+    juce::StringArray lines;
+    juce::File (path).readLines (lines);
+    if (lines.isEmpty()) { std::printf ("no references at %s\n", path); return 1; }
+    const auto& presets = factoryPresets();
+    std::map<juce::String, juce::MemoryBlock> states;
+    int presetIndex = 0, checked = 0, bad = 0;
+    double worst = 0;
+    for (int i = 0; i + 1 < lines.size(); ++i)
+    {
+        const auto head = juce::StringArray::fromTokens (lines[i], " ", {});
+        if (head.size() < 2) continue;
+        if (head[0] == "state") { states[head[1]].fromBase64Encoding (head[2]); continue; }
+        if (head[0] != "preset" && head[0] != "session") continue;
+        std::vector<double> want;
+        for (auto& t : juce::StringArray::fromTokens (lines[++i], " ", {})) if (t.isNotEmpty()) want.push_back (t.getDoubleValue());
+        auto p = compat::fresh();
+        juce::String what = head[0] + " " + head[1];
+        if (head[0] == "preset")
+        {
+            // 1.1 presets keep their program numbers (new presets are appended).
+            const bool same = presetIndex < (int) presets.size() && presets[(size_t) presetIndex].name.replace (" ", "_") == head[1];
+            if (! same) { ++bad; std::printf ("  [FAIL] preset %d is no longer %s\n", presetIndex, head[1].toRawUTF8()); }
+            p->setCurrentProgram (presetIndex++);
+        }
+        else
+        {
+            // Set the 1.2 controls away from their defaults first: an older session must
+            // still load as it sounded (missing parameters load at their defaults).
+            p->setParamValue (GL_DETECT, 1.0f);
+            p->setParamValue (GL_MANIFEST_MODE, 1.0f);
+            p->setParamValue (BR_SOURCE, 1.0f);
+            const auto& blob = states[head[1]];
+            p->setStateInformation (blob.getData(), (int) blob.getSize());
+        }
+        const auto got = compat::render (*p);
+        double d = got.size() == want.size() ? 0.0 : 1.0e9;
+        for (size_t k = 0; k < std::min (got.size(), want.size()); ++k) d = std::max (d, std::abs (got[k] - want[k]));
+        worst = std::max (worst, d);
+        ++checked;
+        // 1e-12: the stored text round-trips samples exactly; the RMS values (doubles) to ~1e-18.
+        if (d > 1.0e-12) { ++bad; std::printf ("  [FAIL] %s differs by %.3g\n", what.toRawUTF8(), d); }
+    }
+    std::printf ("  compat: %d renders checked, %d differ, worst difference %.3g (%s)\n", checked, bad, worst,
+                 worst <= 1.0e-12 ? "identical" : "NOT identical");
+    return bad == 0 ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -673,6 +754,8 @@ int main (int argc, char** argv)
         std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
         return failures == 0 ? 0 : 1;
     }
+    if (argc > 2 && juce::String (argv[1]) == "compatwrite") return compatWrite (argv[2]);
+    if (argc > 2 && juce::String (argv[1]) == "compat") return compatCheck (argv[2]);
     if (argc > 2 && juce::String (argv[1]) == "probe")
         return probe (juce::String (argv[2]).getIntValue());
 
@@ -1326,11 +1409,217 @@ int main (int argc, char** argv)
             check (r.finite && r.peak <= 1.0f && during > 1.0e-4f, juce::String (spec (fx).name) + ": " + note);
     }
 
+
+    std::printf ("\n== 1.2: Revenant, the Key input, Breath Key, Manifest Mode ==\n");
+    {
+        constexpr double sr = 48000.0;
+        // A 440 Hz phrase for 1.5 s, then silence (the phrase should come back, ghosted).
+        const auto phrase = [] (int64_t i, int) -> float { return i < 72000 ? 0.4f * (float) std::sin (2.0 * 3.14159265 * 440.0 * (double) i / 48000.0) : 0.0f; };
+        auto revenant = [&] (std::function<void (GhostProcessor&)> setup, double seconds = 5.0, int block = 512,
+                             std::function<float (int64_t, int)> input = {})
+        {
+            auto p = makeProcessor (sr, block);
+            setOnly (*p, { MT_Revenant });
+            p->setParamValue (RV_MIX, 1.0f);
+            p->setParamValue (RV_TONE, 20000.0f);
+            if (setup) setup (*p);
+            return render (*p, seconds, block, {}, input ? input : phrase);
+        };
+        {
+            const auto r = revenant ({}, 6.5);
+            // The Silence detector holds 400 ms after the input stops; the 1.6 s phrase
+            // (1 bar asked for, 1.5 s of tone recorded) returns about 0.7 s later.
+            const float ghost = r.rms ((size_t) (sr * 2.4), (size_t) (sr * 3.5));
+            const float hz = dominantHz (r.l, (size_t) (sr * 2.4), sr);
+            check (r.finite && r.peak <= 1.0f && ghost > 0.05f && std::abs (hz - 440.0f) < 8.0f,
+                   "Revenant: the phrase comes back in the silence (" + juce::String (20.0f * std::log10 (ghost), 1) + " dB rms, " + juce::String (hz, 1) + " Hz)");
+            // Repeats 2 at Decay -6 dB: a second, quieter pass, then nothing.
+            const float second = r.rms ((size_t) (sr * 4.0), (size_t) (sr * 5.0));
+            const float after = r.rms ((size_t) (sr * 5.6), r.l.size());
+            const float dropDb = 20.0f * std::log10 (second / ghost);
+            check (std::abs (dropDb + 6.0f) < 0.5f && after < 1.0e-4f,
+                   "Revenant: Repeats and Decay (2nd pass " + juce::String (dropDb, 1) + " dB, then silent)");
+        }
+        {
+            const auto r = revenant ([] (GhostProcessor& p) { p.setParamValue (RV_PITCH, -12.0f); });
+            const float hz = dominantHz (r.l, (size_t) (sr * 2.4), sr);
+            check (std::abs (hz - 220.0f) < 5.0f, "Revenant Pitch -12: the phrase returns an octave down (" + juce::String (hz, 1) + " Hz)");
+        }
+        {
+            // Playing again stops it at once: from 3 s the tone resumes, and 50 ms later the
+            // output is the dry input alone (Ghost's 32-sample grid latency).
+            const auto back = [] (int64_t i, int) -> float
+            { return (i < 72000 || i >= 144000) ? 0.4f * (float) std::sin (2.0 * 3.14159265 * 440.0 * (double) i / 48000.0) : 0.0f; };
+            const auto r = revenant ([] (GhostProcessor& p) { p.setParamValue (RV_REPEATS, 8.0f); }, 4.0, 512, back);
+            float err = 0;
+            for (int64_t i = (int64_t) (sr * 3.05); i < (int64_t) (sr * 4.0); ++i)
+                err = std::max (err, std::abs (r.l[(size_t) i] - back (i - 32, 0)));
+            check (err < 2.0e-3f, "Revenant stops when you play again (left over after 50 ms: " + juce::String (err, 5) + ")");
+        }
+        {
+            const auto a = revenant ([] (GhostProcessor& p) { p.setParamValue (RV_DIRECTION, 1.0f); p.setParamValue (RV_PITCH, -5.0f); }, 5.0, 512);
+            const auto b = revenant ([] (GhostProcessor& p) { p.setParamValue (RV_DIRECTION, 1.0f); p.setParamValue (RV_PITCH, -5.0f); }, 5.0, 37);
+            check (maxDiff (a, b) == 0.0f && a.rms ((size_t) (sr * 2.4), (size_t) (sr * 3.4)) > 0.05f,
+                   "Revenant reversed and pitched: bit-identical at block sizes 512 and 37");
+        }
+
+        // Key input helpers: the Key rides channels 2-3 of the host buffer.
+        auto keyed = [] (bool stereoKey)
+        {
+            auto p = std::make_unique<GhostProcessor>();
+            juce::AudioProcessor::BusesLayout l;
+            l.inputBuses.add (juce::AudioChannelSet::stereo());
+            l.inputBuses.add (stereoKey ? juce::AudioChannelSet::stereo() : juce::AudioChannelSet::mono());
+            l.outputBuses.add (juce::AudioChannelSet::stereo());
+            const bool ok = p->setBusesLayout (l);
+            p->setRateAndBufferSizeDetails (48000.0, 512);
+            p->prepareToPlay (48000.0, 512);
+            return std::make_pair (std::move (p), ok);
+        };
+        auto renderKey = [] (GhostProcessor& p, double seconds, std::function<float (int64_t, int)> in,
+                             std::function<float (int64_t, int)> key, int block = 512)
+        {
+            TestHead head; head.sr = 48000.0;
+            p.setPlayHead (&head);
+            const int keyCh = p.getBus (true, 1)->isEnabled() ? p.getBus (true, 1)->getNumberOfChannels() : 0;
+            Render out;
+            juce::MidiBuffer midi;
+            const auto total = (int64_t) (seconds * 48000.0);
+            for (int64_t pos = 0; pos < total; pos += block)
+            {
+                const int n = (int) std::min<int64_t> (block, total - pos);
+                juce::AudioBuffer<float> buf (2 + keyCh, n);
+                for (int i = 0; i < n; ++i)
+                {
+                    for (int c = 0; c < 2; ++c) buf.setSample (c, i, in (pos + i, c));
+                    for (int c = 0; c < keyCh; ++c) buf.setSample (2 + c, i, key ? key (pos + i, c) : 0.0f);
+                }
+                head.pos = pos;
+                p.processBlock (buf, midi);
+                for (int i = 0; i < n; ++i)
+                {
+                    out.l.push_back (buf.getSample (0, i)); out.r.push_back (buf.getSample (1, i));
+                    out.finite &= std::isfinite (buf.getSample (0, i)) && std::isfinite (buf.getSample (1, i));
+                    out.peak = std::max (out.peak, std::abs (buf.getSample (0, i)));
+                }
+            }
+            p.setPlayHead (nullptr);
+            return out;
+        };
+        const auto voice = [] (int64_t i, int c) { return signal (i, c, 48000.0); };   // has a 1 s gap every 4 s
+        const auto steady = [] (int64_t i, int) -> float { return 0.3f * (float) std::sin (2.0 * 3.14159265 * 110.0 * (double) i / 48000.0); };
+
+        {
+            auto [p, ok] = keyed (true);
+            check (ok, "Key bus: stereo main with a stereo Key accepted");
+            auto [q, okMono] = keyed (false);
+            check (okMono, "Key bus: a mono Key accepted");
+            check (! makeProcessor()->getBus (true, 1)->isEnabled(), "Key bus starts off (a plain stereo setup)");
+        }
+        {
+            // Detect From Key, fed the input itself: bit-identical to Detect From Input.
+            auto [a, okA] = keyed (true);
+            auto [b, okB] = keyed (true);
+            for (auto* p : { a.get(), b.get() })
+            {
+                setOnly (*p, { MT_Ectoplasm, MT_Revenant, MT_Crypt });
+                p->setParamValue (GL_AFTERLIFE, 1.0f);
+                p->addModRoute (MS_EVP, CR_SIZE, 0.5f);
+            }
+            b->setParamValue (GL_DETECT, 1.0f);
+            const auto ra = renderKey (*a, 9.0, voice, voice);
+            const auto rb = renderKey (*b, 9.0, voice, voice);
+            check (okA && okB && maxDiff (ra, rb) == 0.0f, "Detect Key fed with the input = Detect Input (bit-identical: the Key rides the same grid)");
+            check (b->engine.feed.keyState.load() == 1, "the Haunt panel is told: detecting from the Key");
+        }
+        {
+            // Detect Key with no Key routed: exactly Detect Input, and said so.
+            auto a = makeProcessor(), b = makeProcessor();
+            for (auto* p : { a.get(), b.get() }) { setOnly (*p, { MT_Revenant, MT_Crypt }); p->setParamValue (GL_AFTERLIFE, 1.0f); }
+            b->setParamValue (GL_DETECT, 1.0f);
+            const auto ra = render (*a, 6.0, 512), rb = render (*b, 6.0, 512);
+            check (maxDiff (ra, rb) == 0.0f && b->engine.feed.keyState.load() == 2, "Detect Key, no Key routed: follows the input (and says No Key)");
+        }
+        {
+            // Afterlife from the Key: a steady pad never goes silent, but the vocal on the Key
+            // does (1 s in every 4): the haunted pad comes through only in the vocal's gaps.
+            auto [p, ok] = keyed (true);
+            setOnly (*p, { MT_Crypt });
+            p->setParamValue (CR_MIX, 1.0f);
+            p->setParamValue (GL_AFTERLIFE, 1.0f);
+            p->setParamValue (GL_DETECT, 1.0f);
+            const auto r = renderKey (*p, 8.0, steady, voice);
+            Render dry;
+            for (int64_t i = 0; i < (int64_t) r.l.size(); ++i) { dry.l.push_back (steady (i - 32, 0)); dry.r.push_back (steady (i - 32, 1)); }
+            auto wet = [&] (double a, double b)
+            {
+                double e = 0;
+                for (int64_t i = (int64_t) (a * 48000); i < (int64_t) (b * 48000); ++i) e += std::pow (r.l[(size_t) i] - dry.l[(size_t) i], 2.0);
+                return (float) std::sqrt (e / ((b - a) * 48000));
+            };
+            const float during = wet (5.0, 6.8), gap = wet (7.6, 7.95);
+            check (ok && gap > during * 10.0f, "Afterlife from the Key: the effect opens in the vocal's gaps ("
+                   + juce::String (20.0f * std::log10 (gap / std::max (during, 1.0e-9f)), 1) + " dB more wet)");
+        }
+        {
+            // Breath, Source Key: a kick on the Key pumps a steady pad.
+            auto [p, ok] = keyed (false);
+            setOnly (*p, { MT_Breath });
+            p->setParamValue (BR_SOURCE, 1.0f);
+            p->setParamValue (BR_DEPTH, 1.0f);
+            const auto kick = [] (int64_t i, int) -> float
+            { const int64_t t = i % 24000; return t < 2400 ? 0.8f * (float) std::sin (2.0 * 3.14159265 * 55.0 * (double) i / 48000.0) : 0.0f; };
+            const auto r = renderKey (*p, 4.0, steady, kick);
+            Render lv; lv.l = r.l; lv.r = r.r;
+            const float onKick = lv.rms ((size_t) (24000 * 4 + 800), (size_t) (24000 * 4 + 2200));
+            const float between = lv.rms ((size_t) (24000 * 4 + 16000), (size_t) (24000 * 4 + 23000));
+            check (ok && onKick < between * 0.2f, "Breath Key: the pad ducks on each kick (" + juce::String (20.0f * std::log10 (onKick / between), 1) + " dB)");
+            // Breath Key with no Key routed falls back to the beat-locked pump.
+            auto a = makeProcessor(), b = makeProcessor();
+            for (auto* q : { a.get(), b.get() }) setOnly (*q, { MT_Breath });
+            b->setParamValue (BR_SOURCE, 1.0f);
+            check (maxDiff (render (*a, 3.0, 512), render (*b, 3.0, 512)) == 0.0f, "Breath Key, no Key routed: the beat-locked pump");
+        }
+        {
+            // Manifest Mode: Routes Only at Manifest 100% with no routes = Manifest 0.
+            auto a = makeProcessor(), b = makeProcessor(), c = makeProcessor();
+            b->setParamValue (GL_MANIFEST_MODE, 1.0f); b->setParamValue (GL_MANIFEST, 1.0f);
+            c->setParamValue (GL_MANIFEST, 1.0f);
+            const auto ra = render (*a, 4.0, 512), rb = render (*b, 4.0, 512), rc = render (*c, 4.0, 512);
+            check (maxDiff (ra, rb) == 0.0f && maxDiff (ra, rc) > 0.01f, "Manifest Mode Routes Only: no fixed targets (Classic still possesses)");
+            // ...but a route from the Manifest source still works.
+            auto d = makeProcessor();
+            d->setParamValue (GL_MANIFEST_MODE, 1.0f); d->setParamValue (GL_MANIFEST, 1.0f);
+            d->addModRoute (MS_Manifest, GL_TILT, 1.0f);
+            check (maxDiff (ra, render (*d, 4.0, 512)) > 0.01f, "Manifest Mode Routes Only: a Manifest route still moves its target");
+        }
+        {
+            // An older session (no 1.2 parameters) loads with the 1.2 controls at their defaults,
+            // even into an instance where they were changed.
+            auto src = makeProcessor();
+            juce::MemoryBlock blob;
+            src->getStateInformation (blob);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (blob.getData(), (int) blob.getSize());
+            for (auto* id : { "detect", "manifest_mode", "br_source", "rv_length", "rv_mix" })
+                if (auto* e = xml->getChildByAttribute ("id", id)) xml->removeChildElement (e, true);
+            juce::MemoryBlock old;
+            juce::AudioProcessor::copyXmlToBinary (*xml, old);
+            auto dst = makeProcessor();
+            dst->setParamValue (GL_DETECT, 1.0f); dst->setParamValue (GL_MANIFEST_MODE, 1.0f);
+            dst->setParamValue (BR_SOURCE, 1.0f); dst->setParamValue (RV_LENGTH, 4.0f); dst->setParamValue (RV_MIX, 0.1f);
+            dst->setStateInformation (old.getData(), (int) old.getSize());
+            check (dst->paramValue (GL_DETECT) == 0.0f && dst->paramValue (GL_MANIFEST_MODE) == 0.0f && dst->paramValue (BR_SOURCE) == 0.0f
+                       && dst->paramValue (RV_LENGTH) == 2.0f && std::abs (dst->paramValue (RV_MIX) - 0.7f) < 1.0e-4f,
+                   "a 1.1 session loads with the 1.2 controls at their defaults");
+        }
+    }
+
     std::printf ("\n== Mono input / stopped transport / other sample rates ==\n");
     {
         auto p = std::make_unique<GhostProcessor>();
         juce::AudioProcessor::BusesLayout layout;
         layout.inputBuses.add (juce::AudioChannelSet::mono());
+        layout.inputBuses.add (juce::AudioChannelSet::disabled());   // the Key (1.2), off
         layout.outputBuses.add (juce::AudioChannelSet::stereo());
         check (p->setBusesLayout (layout), "mono in / stereo out accepted");
         for (double sr : { 44100.0, 96000.0 })

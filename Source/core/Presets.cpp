@@ -141,6 +141,34 @@ std::vector<FactoryPreset> build()
         + route (0, MS_W1, GL_MANIFEST, 0.4f));
     add (perf, "Empty Room", chain ({}));
 
+    // ---- Added in 1.2 (appended: every 1.1 preset keeps its program number) ----
+    const char* revenants = "Revenants";
+    add (revenants, "Echo of the Dead", chain ({ MT_Revenant, MT_Crypt }) + V {
+        { CR_TYPE, 2 }, { CR_DECAY, 4.0f }, { CR_MIX, 0.4f } });
+    add (revenants, "Backwards Seance", chain ({ MT_Revenant, MT_Echo, MT_Crypt }) + V {
+        { RV_DIRECTION, 1 }, { RV_PITCH, -5 }, { RV_REPEATS, 3 }, { EO_MODE, 1 }, { EO_FEEDBACK, 0.45f }, { EO_MIX, 0.3f },
+        { CR_TYPE, 2 }, { CR_MIX, 0.35f } });
+    add (revenants, "Last Words", chain ({ MT_Revenant, MT_Haze, MT_Crypt }) + V {
+        { RV_LENGTH, 1 }, { RV_PITCH, -2 }, { RV_TONE, 2500 }, { RV_REPEATS, 4 }, { RV_DECAY, -4 },
+        { HZ_MODE, 1 }, { HZ_MIX, 0.4f }, { CR_TYPE, 1 }, { CR_MIX, 0.3f } });
+    add (revenants, "Sunken Phrase", chain ({ MT_Revenant, MT_Veil, MT_Crypt }) + V {
+        { RV_LENGTH, 3 }, { RV_PITCH, -12 }, { RV_TONE, 1500 }, { RV_REPEATS, 1 }, { RV_MIX, 0.9f },
+        { VE_MODE, 2 }, { VE_DISTANCE, 0.4f }, { CR_TYPE, 2 }, { CR_DECAY, 6.0f }, { CR_MIX, 0.4f } });
+
+    // Keyed: route another track (a vocal, a kick) into Ghost's Key input.
+    const char* keyed = "Keyed";
+    add (keyed, "Haunt the Vocal Gaps", chain ({ MT_Ectoplasm, MT_Crypt }) + V {
+        { GL_DETECT, 1 }, { GL_AFTERLIFE, 1 }, { EC_MIX, 0.8f }, { EC_DECAY, 0.8f }, { CR_TYPE, 2 }, { CR_MIX, 0.45f } });
+    add (keyed, "Sidechain Breath", chain ({ MT_Breath }) + V {
+        { BR_SOURCE, 1 }, { BR_DEPTH, 0.75f }, { BR_ATTACK, 0.7f }, { BR_RELEASE, 0.35f } });
+    add (keyed, "Answer the Vocal", chain ({ MT_Revenant, MT_Echo, MT_Crypt }) + V {
+        { GL_DETECT, 1 }, { RV_LENGTH, 1 }, { RV_PITCH, -7 }, { RV_REPEATS, 2 }, { EO_SYNC, 7 }, { EO_MIX, 0.3f }, { CR_MIX, 0.3f } });
+
+    add (perf, "Custom Manifest", chain ({ MT_Shroud, MT_Echo, MT_Crypt }) + V {
+        { GL_MANIFEST_MODE, 1 }, { SH_TYPE, 0 }, { SH_CUTOFF, 16000 }, { EO_SYNC, 9 }, { EO_FEEDBACK, 0.3f }, { EO_MIX, 0.2f },
+        { CR_TYPE, 2 }, { CR_MIX, 0.2f } }
+        + route (0, MS_Manifest, SH_CUTOFF, -0.55f) + route (1, MS_Manifest, EO_FEEDBACK, 0.6f) + route (2, MS_Manifest, CR_MIX, 0.5f));
+
     // Output trims so presets land within a couple of dB of the input
     // (measured with the test runner's reference material).
     const std::pair<const char*, float> trims[] = {

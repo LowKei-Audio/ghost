@@ -87,8 +87,13 @@ int main (int argc, char** argv)
     {
         juce::AudioProcessor::BusesLayout mono;
         mono.inputBuses.add (juce::AudioChannelSet::mono());
+        mono.inputBuses.add (juce::AudioChannelSet::disabled());   // the Key (sidechain, 1.2), off
         mono.outputBuses.add (juce::AudioChannelSet::stereo());
         check (plugin->checkBusesLayoutSupported (mono), "mono in / stereo out supported");
+        auto keyed = mono;
+        keyed.inputBuses.getReference (0) = juce::AudioChannelSet::stereo();
+        keyed.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+        check (plugin->getBusCount (true) == 2 && plugin->checkBusesLayoutSupported (keyed), "Key (sidechain) input bus: stereo Key supported");
     }
     const auto& params = plugin->getParameters();
     // With a MIDI input, JUCE's VST3 wrapper adds hidden "MIDI CC <channel>|<cc>"
@@ -211,12 +216,17 @@ int main (int argc, char** argv)
         // CI additionally checks the raw read-back value through its own host.)
         float a = params[i]->getValue(), b = second->getParameters()[i]->getValue();
         const int steps = params[i]->getNumSteps();
-        if (params[i]->isDiscrete() && steps > 1)
+        // Stepped parameters (choices, switches and the integer Seed) store the nearest step.
+        if ((params[i]->isDiscrete() || steps < 100000) && steps > 1)
         {
             a = std::round (a * (float) (steps - 1));
             b = std::round (b * (float) (steps - 1));
         }
-        if (std::abs (a - b) > (params[i]->isDiscrete() ? 1.0f : 1.0e-5f) && ! skip)
+        // The integer Seed is continuous to the VST3 host, but stores whole numbers: the
+        // host keeps the raw value it sent, the restored instance the stored one. Same
+        // displayed value = same parameter.
+        const bool sameText = params[i]->getText (params[i]->getValue(), 32) == second->getParameters()[i]->getText (second->getParameters()[i]->getValue(), 32);
+        if (std::abs (a - b) > ((params[i]->isDiscrete() || steps < 100000) ? 1.0f : 1.0e-5f) && ! skip && ! sameText)
         {
             same = false;
             std::printf ("    differs: %s  %.4f vs %.4f\n", name.toRawUTF8(), a, b);

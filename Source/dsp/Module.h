@@ -1,5 +1,5 @@
 #pragma once
-// Base class for the 13 slot modules.
+// Base class for the 14 slot modules.
 
 #include "../core/ParamBank.h"
 #include "DspUtils.h"
@@ -57,7 +57,8 @@ struct ProcessContext
     bool jumped = false;         // the playhead jumped under sound (loop / seek): ease across it
     uint32_t seed = 1;
     float silence = 0;           // 0 = input present, 1 = room is empty
-    const float* transient = nullptr; // per-sample transient amount 0..1 for this chunk
+    const float* transient = nullptr; // per-sample transient amount 0..1 for this chunk (always from the input)
+    const float* keyPeak = nullptr;   // 1.2: per-sample max |Key| for this chunk, or nullptr when no Key is routed
     GrainEventSink* grains = nullptr;
 };
 

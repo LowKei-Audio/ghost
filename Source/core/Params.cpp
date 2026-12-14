@@ -25,8 +25,9 @@ const ModuleInfo kModules[MT_Count] = {
     { "Haze",        false, "Chorus, ensemble and vibrato." },
     { "Wither",      false, "Saturation, tape warmth, wavefolding and bitcrush." },
     { "Pulse",       false, "Synced tremolo, auto-pan and trance gate." },
-    { "Breath",      false, "Sidechain-style pump locked to the beat. No sidechain needed." },
+    { "Breath",      false, "Pump locked to the beat (no sidechain needed), or ducked by the Key input." },
     { "Tether",      false, "Stereo width, mid/side balance and mono low end." },
+    { "Revenant",    true,  "Echo of the Dead: when the input goes quiet, the last phrase comes back, ghosted." },
 };
 
 juce::String trimFloat (float v, int decimals)
@@ -85,6 +86,19 @@ int destIndexForParam (int pid)
 const ModuleInfo& moduleInfo (int type)
 {
     return kModules[juce::jlimit (0, (int) MT_Count - 1, type)];
+}
+
+const std::vector<int>& moduleMenuOrder()
+{
+    static const std::vector<int> order = []
+    {
+        std::vector<int> o;
+        for (bool spirit : { true, false })
+            for (int t = 1; t < MT_Count; ++t)
+                if (kModules[t].spirit == spirit) o.push_back (t);
+        return o;
+    }();
+    return order;
 }
 
 juce::StringArray moduleNames()

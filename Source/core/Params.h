@@ -30,6 +30,7 @@ enum ModuleType : int
     MT_Ectoplasm, MT_Apparition, MT_Phantasm, MT_Poltergeist, MT_Veil,       // Spirit
     MT_Shroud, MT_Echo, MT_Crypt, MT_Haze, MT_Wither, MT_Pulse, MT_Breath,   // Body
     MT_Tether,
+    MT_Revenant,                                                             // Spirit (1.2), appended: saved by index
     MT_Count
 };
 
@@ -269,7 +270,21 @@ constexpr int G = -1; // global (not owned by a module)
     X(TE_MONO,    "te_mono",      "Mono Below",   Float, 0, 400, 0, 120, "Hz", MT_Tether, FM, "") \
     X(TE_BALANCE, "te_balance",   "Balance",      Float, -1, 1, 0, 0, "pan", MT_Tether, FM, "") \
     X(TE_FEED,    "te_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Tether, F0, GHOST_FEED) \
-    X(TE_MIX,     "te_mix",       "Mix",          Float, 0, 1, 1, 0, "%", MT_Tether, FM, "")
+    X(TE_MIX,     "te_mix",       "Mix",          Float, 0, 1, 1, 0, "%", MT_Tether, FM, "") \
+    /* ======== Added in 1.2 (appended: earlier ids, indexes and mod targets keep their place) ======== */ \
+    /* ---- Key input and Manifest ---- */ \
+    X(GL_DETECT,  "detect",       "Detect From",  Choice, 0, 1, 0, 0, "", G, F0, "Input|Key") \
+    X(GL_MANIFEST_MODE, "manifest_mode", "Manifest Mode", Choice, 0, 1, 0, 0, "", G, F0, "Classic|Routes Only") \
+    X(BR_SOURCE,  "br_source",    "Source",       Choice, 0, 1, 0, 0, "", MT_Breath, F0, "Beat|Key") \
+    /* ---- Revenant (Echo of the Dead: replays the last phrase into the silence) ---- */ \
+    X(RV_LENGTH,  "rv_length",    "Length",       Choice, 0, 1, 2, 0, "", MT_Revenant, F0, "1 Beat|2 Beats|1 Bar|2 Bars|4 Bars") \
+    X(RV_DIRECTION,"rv_direction","Direction",    Choice, 0, 1, 0, 0, "", MT_Revenant, F0, "Forward|Reverse") \
+    X(RV_PITCH,   "rv_pitch",     "Pitch",        Float, -24, 12, 0, 0, "st", MT_Revenant, FM, "") \
+    X(RV_TONE,    "rv_tone",      "Tone",         Float, 400, 20000, 3500, 2500, "Hz", MT_Revenant, FM, "") \
+    X(RV_REPEATS, "rv_repeats",   "Repeats",      Float, 1, 8, 2, 0, "", MT_Revenant, FM, "") \
+    X(RV_DECAY,   "rv_decay",     "Decay",        Float, -24, 0, -6, 0, "dB", MT_Revenant, FM, "") \
+    X(RV_FEED,    "rv_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Revenant, F0, GHOST_FEED) \
+    X(RV_MIX,     "rv_mix",       "Mix",          Float, 0, 1, 0.7f, 0, "%", MT_Revenant, FM, "")
 
 enum Pid : int
 {
@@ -337,6 +352,9 @@ struct ModuleInfo
     const char* tagline;    // one line shown in the module panel
 };
 const ModuleInfo& moduleInfo (int type);
+/** Module types in menu order: the Spirit family, then Body. Type numbers are saved,
+    so a module added later is appended to the enum but listed with its family here. */
+const std::vector<int>& moduleMenuOrder();
 juce::StringArray moduleNames();       // includes "Empty" for MT_None
 const std::vector<int>& paramsForModule (int type);
 
