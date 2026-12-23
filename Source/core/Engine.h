@@ -4,6 +4,7 @@
 
 #include "ParamBank.h"
 #include "ModSystem.h"
+#include "Ritual.h"
 #include "GuiFeed.h"
 #include "../dsp/Module.h"
 #include "../dsp/SpecialFx.h"
@@ -28,6 +29,7 @@ public:
 
     Engine();
     void attach (juce::AudioProcessorValueTreeState& state) { bank.attach (state); }
+    void attach (std::atomic<float>* values) { bank.attach (values); }
     void prepare (double sampleRate, int maxBlock);
     void reset();
 
@@ -89,6 +91,7 @@ private:
     Ectoplasm grabEcto { true };
     ModSystem modSystem;
     ModSystem keySystem;            // 1.2: the same detectors on the Key input (Detect From: Key)
+    Ritual ritual;                  // 1.3: the 16-step source
     bool keyRouted = false;         // the host routed a Key this block
     float keyPeakBlock = 0;
     float chunkKeyPeak[32] {};      // per-sample max |Key| for the chunk being processed

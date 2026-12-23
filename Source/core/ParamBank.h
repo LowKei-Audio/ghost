@@ -28,6 +28,8 @@ class ParamBank
 {
 public:
     void attach (juce::AudioProcessorValueTreeState& state);
+    /** 1.3: attach to plain values held elsewhere (Conjure's scratch engine, off the message thread). */
+    void attach (std::atomic<float>* values);
 
     /** Evaluate all effective values. `sources` holds MS_Count mod-source values
         in 0..1 (the bank fills MS_Manifest / MS_OuijaX / MS_OuijaY itself). */

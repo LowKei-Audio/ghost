@@ -23,6 +23,7 @@ GhostProcessor::GhostProcessor()
 GhostProcessor::~GhostProcessor()
 {
     stopTimer();
+    if (conjureThread.joinable()) conjureThread.join();   // a Conjure in flight finishes (under a second)
     for (int s = 0; s < kNumSlots; ++s)
         state.removeParameterListener (spec (slotTypePid (s)).id, this);
     state.removeParameterListener (spec (EC_QUALITY).id, this);
@@ -184,6 +185,87 @@ void GhostProcessor::handleMidi (const juce::MidiBuffer& midi, bool playPads)
 void GhostProcessor::timerCallback()
 {
     midiLearn.applyPending();
+    applyPendingConjure();
+}
+
+// --- Conjure (1.3) ------------------------------------------------------------------------
+ConjureRequest GhostProcessor::makeConjureRequest (bool newChain, uint32_t seed)
+{
+    ConjureRequest req;
+    req.current.resize ((size_t) NUM_PARAMS);
+    for (int i = 0; i < NUM_PARAMS; ++i) req.current[(size_t) i] = paramValue (i);
+    for (int s = 0; s < kNumSlots; ++s) req.locked[(size_t) s] = slotLocks[(size_t) s].load();
+    req.newChain = newChain;
+    req.seed = seed;
+    return req;
+}
+
+void GhostProcessor::applyConjured (const ConjureResult& r)
+{
+    if (! r.ok) return;
+    {
+        const juce::ScopedLock sl (sessionLock);
+        conjureUndo.push_back ({ captureValues(), presetName });
+        if (conjureUndo.size() > 16) conjureUndo.erase (conjureUndo.begin());
+    }
+    // A whole new sound, like a preset: through the gate, the corners cleared.
+    lowkei::SoundChangeGate::Scope change (engine.soundGate);
+    for (int i = 0; i < NUM_PARAMS; ++i)
+    {
+        if (! isSoundParameter (i)) continue;
+        if (std::abs (paramValue (i) - r.plain[(size_t) i]) > 1.0e-6f) setParamValue (i, r.plain[(size_t) i]);
+    }
+    for (int c = 0; c < 4; ++c) clearCorner (c);
+    conjureLevel.store (r.levelDb);
+    setPresetName ("Conjured " + juce::String (++conjureCount));
+    updateHostDisplay (ChangeDetails().withParameterInfoChanged (true));
+}
+
+void GhostProcessor::conjure (bool newChain)
+{
+    if (conjuring.exchange (true)) return;
+    if (conjureThread.joinable()) conjureThread.join();
+    auto req = makeConjureRequest (newChain, static_cast<uint32_t> (juce::Random::getSystemRandom().nextInt()) | 1u);
+    conjureThread = std::thread ([this, req]
+    {
+        auto result = std::make_unique<ConjureResult> (ghost::conjure (req));
+        const juce::ScopedLock sl (sessionLock);
+        conjureReady = std::move (result);
+    });
+}
+
+void GhostProcessor::applyPendingConjure()
+{
+    std::unique_ptr<ConjureResult> ready;
+    {
+        const juce::ScopedLock sl (sessionLock);
+        ready = std::move (conjureReady);
+    }
+    if (ready == nullptr) return;
+    applyConjured (*ready);
+    conjuring.store (false);
+}
+
+ConjureResult GhostProcessor::conjureNow (bool newChain, uint32_t seed)
+{
+    const auto r = ghost::conjure (makeConjureRequest (newChain, seed));
+    applyConjured (r);
+    return r;
+}
+
+bool GhostProcessor::undoConjure()
+{
+    UndoEntry previous;
+    {
+        const juce::ScopedLock sl (sessionLock);
+        if (conjureUndo.empty()) return false;
+        previous = std::move (conjureUndo.back());
+        conjureUndo.pop_back();
+    }
+    lowkei::SoundChangeGate::Scope change (engine.soundGate);
+    applyValues (previous.values);
+    setPresetName (previous.name);
+    return true;
 }
 
 void GhostProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -515,6 +597,9 @@ void GhostProcessor::swapSlots (int a, int b)
     const float ba = paramValue (slotBypassPid (a)), bb = paramValue (slotBypassPid (b));
     setParamValue (slotTypePid (a), tb); setParamValue (slotTypePid (b), ta);
     setParamValue (slotBypassPid (a), bb); setParamValue (slotBypassPid (b), ba);
+    // A Conjure lock belongs to the module, so it moves with it (1.3).
+    const bool la = slotLocks[(size_t) a].load(), lb = slotLocks[(size_t) b].load();
+    slotLocks[(size_t) a].store (lb); slotLocks[(size_t) b].store (la);
 }
 
 // ---- MIDI learn helpers -------------------------------------------------------

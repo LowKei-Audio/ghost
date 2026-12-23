@@ -4,12 +4,12 @@ namespace ghost
 {
 // ---- Content ----------------------------------------------------------------
 GhostContent::GhostContent (GhostProcessor& p)
-    : proc (p), topBar (p), room (p), board (p), haunt (p), matrix (p), modulePanel (p), fx (p), slotMix (p), chain (p), output (p)
+    : proc (p), topBar (p), room (p), board (p), haunt (p), ritual (p), matrix (p), modulePanel (p), fx (p), slotMix (p), chain (p), output (p)
 {
     setOpaque (true);
-    for (auto* c : std::initializer_list<juce::Component*> { &topBar, &room, &board, &haunt, &matrix, &modulePanel, &fx, &slotMix, &chain, &output })
+    for (auto* c : std::initializer_list<juce::Component*> { &topBar, &room, &board, &haunt, &ritual, &matrix, &modulePanel, &fx, &slotMix, &chain, &output })
         addAndMakeVisible (c);
-    for (auto* t : { &tabBoard, &tabHaunt, &tabMatrix })
+    for (auto* t : { &tabBoard, &tabHaunt, &tabRitual, &tabMatrix })
     {
         t->setRadioGroupId (0x7AB5);
         t->setClickingTogglesState (true);
@@ -18,6 +18,8 @@ GhostContent::GhostContent (GhostProcessor& p)
     tabBoard.onClick = [this] { showTab (0); };
     tabHaunt.onClick = [this] { showTab (1); };
     tabMatrix.onClick = [this] { showTab (2); };
+    tabRitual.onClick = [this] { showTab (3); };   // 3: the saved tab numbers of 1.2 keep their meaning
+    tabRitual.setTooltip ("Ritual: a 16-step pattern locked to the beat. Draw it, then drag RITUAL onto any knob.");
     tabBoard.setTooltip ("Spirit Board: morph between four captured sounds.");
     tabHaunt.setTooltip ("Haunt: the modulation sources. Drag a chip onto any knob.");
     tabMatrix.setTooltip ("Matrix: all eight modulation routes in one place.");
@@ -38,7 +40,7 @@ GhostContent::GhostContent (GhostProcessor& p)
 void GhostContent::applyMode()
 {
     const bool pro = proc.ui.proMode;
-    for (auto* c : std::initializer_list<juce::Component*> { &tabBoard, &tabHaunt, &tabMatrix, &modulePanel })
+    for (auto* c : std::initializer_list<juce::Component*> { &tabBoard, &tabHaunt, &tabRitual, &tabMatrix, &modulePanel })
         c->setVisible (pro);
     slotMix.setVisible (! pro);
     chain.setEasy (! pro);
@@ -49,11 +51,13 @@ void GhostContent::applyMode()
 
 void GhostContent::showTab (int tab)
 {
-    proc.ui.rightTab = juce::jlimit (0, 2, tab);
+    proc.ui.rightTab = juce::jlimit (0, 3, tab);
     const bool pro = proc.ui.proMode;
     board.setVisible (pro && proc.ui.rightTab == 0);
     haunt.setVisible (pro && proc.ui.rightTab == 1);
     matrix.setVisible (pro && proc.ui.rightTab == 2);
+    ritual.setVisible (pro && proc.ui.rightTab == 3);
+    tabRitual.setToggleState (proc.ui.rightTab == 3, juce::dontSendNotification);
     tabBoard.setToggleState (proc.ui.rightTab == 0, juce::dontSendNotification);
     tabHaunt.setToggleState (proc.ui.rightTab == 1, juce::dontSendNotification);
     tabMatrix.setToggleState (proc.ui.rightTab == 2, juce::dontSendNotification);
@@ -79,13 +83,16 @@ void GhostContent::layoutPro (juce::Rectangle<int> r)
     rightArea = middle;
     auto inner = rightArea.reduced (6);
     auto tabs = inner.removeFromTop (30);
-    const int tw = tabs.getWidth() / 3;
-    tabBoard.setBounds (tabs.removeFromLeft (tw).reduced (2, 0));
+    // SPIRIT BOARD is the longest name, so it gets the most room.
+    const int tw = (tabs.getWidth() - 116) / 3;
+    tabBoard.setBounds (tabs.removeFromLeft (116).reduced (2, 0));
     tabHaunt.setBounds (tabs.removeFromLeft (tw).reduced (2, 0));
+    tabRitual.setBounds (tabs.removeFromLeft (tw).reduced (2, 0));
     tabMatrix.setBounds (tabs.reduced (2, 0));
     inner.removeFromTop (4);
     board.setBounds (inner);
     haunt.setBounds (inner);
+    ritual.setBounds (inner);
     matrix.setBounds (inner);
 
     auto lower = r.removeFromTop (174).reduced (10, 0);
@@ -143,6 +150,7 @@ void GhostContent::tick (float dt)
     topBar.refresh();
     if (board.isVisible()) board.refresh();
     if (haunt.isVisible()) haunt.refresh();
+    if (ritual.isVisible()) ritual.refresh();
     if (matrix.isVisible()) matrix.refresh();
     if (modulePanel.isVisible()) modulePanel.refresh();
     if (slotMix.isVisible()) slotMix.refresh();

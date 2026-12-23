@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 // The editor's panels. Each exposes refresh(), called by the editor's single
 // frame timer, so nothing animates or repaints unless something changed.
 
@@ -25,6 +26,35 @@ private:
     int selected = 0;
     std::array<float, 120> history {};
     int historyPos = 0;
+};
+
+// ---- Ritual (1.3): the 16-step Haunt source ------------------------------------------
+class RitualPanel final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit RitualPanel (GhostProcessor& p);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void refresh();
+private:
+    /** Draws the step under the mouse (and every step crossed since the last event). */
+    void drawAt (juce::Point<float> pos);
+    void setStep (int step, float value);
+    int stepAt (float x) const;
+    GhostProcessor& proc;
+    ModChip chip;
+    ParamCombo rate;
+    ParamKnob steps, glide, swing;
+    juce::TextButton random { "RANDOM" }, reset { "RESET" };
+    juce::Rectangle<int> grid;
+    std::array<float, kRitualSteps> shownValue {};
+    int shownStep = -1, shownSteps = -1, lastDrawStep = -1;
+    float lastDrawValue = 0.0f;
+    std::set<int> touched;   // steps in the current gesture
 };
 
 // ---- Mod matrix -----------------------------------------------------------------
@@ -90,7 +120,22 @@ private:
     GhostProcessor& proc;
     juce::OwnedArray<Tile> tiles;
     juce::TextButton seance { "SEANCE" }, parallel { "PARALLEL" };
+    /** Conjure (1.3): a click draws a new chain; a right-click offers Keep chain and Undo. */
+    struct ConjureButton final : juce::TextButton
+    {
+        using juce::TextButton::TextButton;
+        std::function<void()> onMenu;
+        void mouseDown (const juce::MouseEvent& e) override
+        {
+            if (e.mods.isPopupMenu() && onMenu) { onMenu(); return; }
+            juce::TextButton::mouseDown (e);
+        }
+    };
+    ConjureButton conjure { "CONJURE" };
+    juce::TextButton undo { "UNDO" };
+    void showConjureMenu();
     int shownRouting = -1;
+    bool shownConjuring = false, shownCanUndo = true;
     bool easy = false;
 };
 

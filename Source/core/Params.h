@@ -31,6 +31,8 @@ enum ModuleType : int
     MT_Shroud, MT_Echo, MT_Crypt, MT_Haze, MT_Wither, MT_Pulse, MT_Breath,   // Body
     MT_Tether,
     MT_Revenant,                                                             // Spirit (1.2), appended: saved by index
+    MT_Banshee,                                                              // Spirit (1.3)
+    MT_Rigor,                                                                // Body (1.3)
     MT_Count
 };
 
@@ -284,7 +286,43 @@ constexpr int G = -1; // global (not owned by a module)
     X(RV_REPEATS, "rv_repeats",   "Repeats",      Float, 1, 8, 2, 0, "", MT_Revenant, FM, "") \
     X(RV_DECAY,   "rv_decay",     "Decay",        Float, -24, 0, -6, 0, "dB", MT_Revenant, FM, "") \
     X(RV_FEED,    "rv_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Revenant, F0, GHOST_FEED) \
-    X(RV_MIX,     "rv_mix",       "Mix",          Float, 0, 1, 0.7f, 0, "%", MT_Revenant, FM, "")
+    X(RV_MIX,     "rv_mix",       "Mix",          Float, 0, 1, 0.7f, 0, "%", MT_Revenant, FM, "") \
+    /* ---- 1.3: Banshee (vowel formants) ---- */ \
+    X(BN_VOWEL,   "bn_vowel",     "Vowel",        Float, 0, 4, 0, 0, "vowel", MT_Banshee, FM, "") \
+    X(BN_VOICE,   "bn_voice",     "Voice",        Float, -12, 12, 0, 0, "st", MT_Banshee, FM, "") \
+    X(BN_RESO,    "bn_reso",      "Resonance",    Float, 0, 1, 0.4f, 0, "%", MT_Banshee, FM, "") \
+    X(BN_SHRIEK,  "bn_shriek",    "Shriek",       Float, 0, 1, 0, 0, "%", MT_Banshee, FM, "") \
+    X(BN_WHISPER, "bn_whisper",   "Whisper",      Float, 0, 1, 0, 0, "%", MT_Banshee, FM, "") \
+    X(BN_FEED,    "bn_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Banshee, F0, GHOST_FEED) \
+    X(BN_MIX,     "bn_mix",       "Mix",          Float, 0, 1, 0.5f, 0, "%", MT_Banshee, FM, "") \
+    /* ---- 1.3: Rigor (transient shaper) ---- */ \
+    X(RG_ATTACK,  "rg_attack",    "Attack",       Float, -1, 1, 0.4f, 0, "%", MT_Rigor, FM, "") \
+    X(RG_SUSTAIN, "rg_sustain",   "Sustain",      Float, -1, 1, 0, 0, "%", MT_Rigor, FM, "") \
+    X(RG_SPEED,   "rg_speed",     "Speed",        Float, 2, 50, 12, 10, "ms", MT_Rigor, FM, "") \
+    X(RG_CLIP,    "rg_clip",      "Clip",         Bool, 0, 1, 0, 0, "", MT_Rigor, F0, "") \
+    X(RG_FEED,    "rg_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Rigor, F0, GHOST_FEED) \
+    X(RG_MIX,     "rg_mix",       "Mix",          Float, 0, 1, 1, 0, "%", MT_Rigor, FM, "") \
+    /* ---- 1.3: Ritual (16-step Haunt source) ---- */ \
+    X(RT_RATE,    "rt_rate",      "Ritual Rate",  Choice, 0, 1, 2, 0, "", G, F0, "1/32|1/16T|1/16|1/8T|1/8|1/4|1/2|1 Bar") \
+    X(RT_STEPS,   "rt_steps",     "Ritual Steps", Int, 1, 16, 16, 0, "", G, F0, "") \
+    X(RT_GLIDE,   "rt_glide",     "Ritual Glide", Float, 0, 1, 0, 0, "%", G, F0, "") \
+    X(RT_SWING,   "rt_swing",     "Ritual Swing", Float, 0, 1, 0, 0, "%", G, F0, "") \
+    X(RT_S1,  "rt_s1",  "Ritual Step 1",  Float, 0, 1, 1.0f,  0, "%", G, F0, "") \
+    X(RT_S2,  "rt_s2",  "Ritual Step 2",  Float, 0, 1, 0.2f,  0, "%", G, F0, "") \
+    X(RT_S3,  "rt_s3",  "Ritual Step 3",  Float, 0, 1, 0.55f, 0, "%", G, F0, "") \
+    X(RT_S4,  "rt_s4",  "Ritual Step 4",  Float, 0, 1, 0.2f,  0, "%", G, F0, "") \
+    X(RT_S5,  "rt_s5",  "Ritual Step 5",  Float, 0, 1, 0.8f,  0, "%", G, F0, "") \
+    X(RT_S6,  "rt_s6",  "Ritual Step 6",  Float, 0, 1, 0.2f,  0, "%", G, F0, "") \
+    X(RT_S7,  "rt_s7",  "Ritual Step 7",  Float, 0, 1, 0.55f, 0, "%", G, F0, "") \
+    X(RT_S8,  "rt_s8",  "Ritual Step 8",  Float, 0, 1, 0.0f,  0, "%", G, F0, "") \
+    X(RT_S9,  "rt_s9",  "Ritual Step 9",  Float, 0, 1, 1.0f,  0, "%", G, F0, "") \
+    X(RT_S10, "rt_s10", "Ritual Step 10", Float, 0, 1, 0.2f,  0, "%", G, F0, "") \
+    X(RT_S11, "rt_s11", "Ritual Step 11", Float, 0, 1, 0.55f, 0, "%", G, F0, "") \
+    X(RT_S12, "rt_s12", "Ritual Step 12", Float, 0, 1, 0.2f,  0, "%", G, F0, "") \
+    X(RT_S13, "rt_s13", "Ritual Step 13", Float, 0, 1, 0.8f,  0, "%", G, F0, "") \
+    X(RT_S14, "rt_s14", "Ritual Step 14", Float, 0, 1, 0.4f,  0, "%", G, F0, "") \
+    X(RT_S15, "rt_s15", "Ritual Step 15", Float, 0, 1, 0.65f, 0, "%", G, F0, "") \
+    X(RT_S16, "rt_s16", "Ritual Step 16", Float, 0, 1, 0.3f,  0, "%", G, F0, "")
 
 enum Pid : int
 {
@@ -334,6 +372,7 @@ enum ModSource : int
     MS_EVP, MS_EVPInv, MS_Spectral, MS_Silence, MS_Transient,
     MS_Slot1, MS_Slot2, MS_Slot3, MS_Slot4, MS_Slot5, MS_Slot6, MS_Slot7, MS_Slot8,
     MS_Manifest, MS_OuijaX, MS_OuijaY,
+    MS_Ritual,                    // 1.3, appended: routes store the index
     MS_Count
 };
 juce::StringArray modSourceNames();
@@ -365,4 +404,6 @@ inline int slotTypePid (int slot)   { return S1_TYPE + slot * 2; }
 inline int slotBypassPid (int slot) { return S1_BYP + slot * 2; }
 inline int routePid (int route, int field) { return M1_SRC + route * 4 + field; } // field: 0 src,1 dst,2 amt,3 bi
 inline int wandererPid (int w, int field)  { return W1_RATE + w * 4 + field; }    // field: 0 rate,1 min,2 max,3 nerve
+constexpr int kRitualSteps = 16;
+inline int ritualStepPid (int step) { return RT_S1 + step; }
 } // namespace ghost

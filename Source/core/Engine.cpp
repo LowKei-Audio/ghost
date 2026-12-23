@@ -12,6 +12,8 @@
 #include "../dsp/modules/Breath.h"
 #include "../dsp/modules/Tether.h"
 #include "../dsp/modules/Revenant.h"
+#include "../dsp/modules/Banshee.h"
+#include "../dsp/modules/Rigor.h"
 
 namespace ghost
 {
@@ -32,6 +34,8 @@ Engine::Engine()
     modules[MT_Breath]      = std::make_unique<Breath>();
     modules[MT_Tether]      = std::make_unique<Tether>();
     modules[MT_Revenant]    = std::make_unique<Revenant>();
+    modules[MT_Banshee]     = std::make_unique<Banshee>();
+    modules[MT_Rigor]       = std::make_unique<Rigor>();
 
     // Each module's Feed parameter (Full / Transients / Sustain).
     for (int t = 1; t < MT_Count; ++t)
@@ -48,6 +52,7 @@ void Engine::prepare (double sampleRate, int)
     grabEcto.prepare (sr, kChunk);
     modSystem.prepare (sr);
     keySystem.prepare (sr);
+    ritual.prepare (sr);
     specialFx.prepare (sr);
     for (int c = 0; c < 2; ++c)
     {
@@ -70,6 +75,7 @@ void Engine::reset()
     grabEcto.reset();
     modSystem.reset();
     keySystem.reset();
+    ritual.reset();
     specialFx.reset();
     for (int c = 0; c < 2; ++c)
     {
@@ -274,6 +280,8 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr, const 
     feed.keyState.store (! fromKey ? 0 : (keyRouted ? 1 : 2), std::memory_order_relaxed);
     GuiFeed::put (feed.keyLevel, keyPeakBlock);
     feed.revenantSpeaking.store (static_cast<Revenant*> (modules[MT_Revenant].get())->isSpeaking(), std::memory_order_relaxed);
+    GuiFeed::put (feed.ritual, sources[MS_Ritual]);
+    feed.ritualStep.store (ritual.currentStep(), std::memory_order_relaxed);
     GuiFeed::put (feed.evp, sources[MS_EVP]);
     GuiFeed::put (feed.spectral, sources[MS_Spectral]);
     GuiFeed::put (feed.transientPulse, sources[MS_Transient]);
@@ -334,6 +342,7 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
         holdingSound = false;
         transitionTarget = 0.0f;
         if (flushOnSwap) { flushTails(); flushOnSwap = false; }
+        for (int t = 1; t < MT_Count; ++t) modules[(size_t) t]->soundChanged();   // 1.3
         chainLatency = computeLatency();
     }
     if (! holdingSound) chunkSeed = (uint32_t) std::lround (bank.base (GL_SEED));
@@ -385,6 +394,8 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     for (int i = 0; i < n; ++i) chunkKeyPeak[i] = std::max (std::abs (chunkKeyL[i]), std::abs (chunkKeyR[i]));
     for (int s = 0; s < kNumSlots; ++s)
         sources[(size_t) (MS_Slot1 + s)] = dsp::levelTo01 (slotEnv[(size_t) s]);
+    // Ritual (1.3): read from the beat, so it is locked to the timeline.
+    sources[MS_Ritual] = ritual.next (bank, beat, bpm, n, discontinuity);
     const auto held = [this] (int pid, int pad) { return bank.base (pid) >= 0.5f || midiPads[(size_t) pad].load (std::memory_order_relaxed); };
     if (! holdingSound)
         bank.evaluate (sources.data(), corners, held (FX_POSSESS, PadPossess), (float) n / (float) sr);

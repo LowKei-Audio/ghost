@@ -22,6 +22,14 @@ V route (int r, int src, int dstPid, float amount, bool bipolar = false)
              { routePid (r, 2), amount }, { routePid (r, 3), bipolar ? 1.0f : 0.0f } };
 }
 V operator+ (V a, const V& b) { a.insert (a.end(), b.begin(), b.end()); return a; }
+/** A Ritual pattern (1.3): rate (choice index), the step values, glide and swing. */
+V ritual (int rate, std::initializer_list<float> steps, float glide = 0.0f, float swing = 0.0f)
+{
+    V v { { RT_RATE, (float) rate }, { RT_STEPS, (float) steps.size() }, { RT_GLIDE, glide }, { RT_SWING, swing } };
+    int k = 0;
+    for (float x : steps) v.push_back ({ ritualStepPid (k++), x });
+    return v;
+}
 
 std::vector<FactoryPreset> build()
 {
@@ -169,6 +177,55 @@ std::vector<FactoryPreset> build()
         { CR_TYPE, 2 }, { CR_MIX, 0.2f } }
         + route (0, MS_Manifest, SH_CUTOFF, -0.55f) + route (1, MS_Manifest, EO_FEEDBACK, 0.6f) + route (2, MS_Manifest, CR_MIX, 0.5f));
 
+    // ---- Added in 1.3 (appended: every 1.2 preset keeps its program number) ----
+    // Rituals: the 16-step source moving the sound in time with the beat.
+    const char* rituals = "Rituals";
+    add (rituals, "Ritual Filter Gate", chain ({ MT_Shroud, MT_Echo }) + V {
+        { SH_TYPE, 0 }, { SH_CUTOFF, 700 }, { SH_RESO, 0.35f }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.3f }, { EO_MIX, 0.18f } }
+        + ritual (2, { 1, 0.1f, 0.5f, 0.1f, 0.85f, 0.1f, 0.4f, 0.0f, 1, 0.2f, 0.6f, 0.1f, 0.9f, 0.3f, 0.7f, 0.15f }, 0.12f)
+        + route (0, MS_Ritual, SH_CUTOFF, 0.65f));
+    add (rituals, "Ritual Vowels", chain ({ MT_Banshee, MT_Crypt }) + V {
+        { BN_MIX, 0.75f }, { BN_RESO, 0.5f }, { CR_TYPE, 1 }, { CR_DECAY, 1.6f }, { CR_MIX, 0.25f } }
+        + ritual (4, { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 0.5f, 0.75f, 0.25f }, 0.25f)
+        + route (0, MS_Ritual, BN_VOWEL, 1.0f));
+    add (rituals, "Possessed Panning", chain ({ MT_Haze, MT_Crypt }) + V {
+        { HZ_MODE, 1 }, { HZ_MIX, 0.35f }, { CR_TYPE, 2 }, { CR_MIX, 0.25f } }
+        + ritual (2, { 0.0f, 1.0f, 0.3f, 0.8f, 0.5f, 0.1f, 0.9f, 0.6f }, 0.15f, 0.4f)
+        + route (0, MS_Ritual, GL_ROOM_X, 0.9f, true));
+    add (rituals, "Gliding Seance", chain ({ MT_Phantasm, MT_Echo, MT_Crypt }) + V {
+        { PH_MODE, 1 }, { PH_DEPTH, 0.5f }, { PH_FEEDBACK, 0.4f }, { PH_MIX, 0.5f }, { EO_MODE, 1 }, { EO_SYNC, 9 },
+        { EO_FEEDBACK, 0.35f }, { EO_MIX, 0.2f }, { CR_MIX, 0.2f } }
+        + ritual (4, { 0.0f, 1.0f, 0.4f, 0.8f }, 0.7f)
+        + route (0, MS_Ritual, PH_DEPTH, 0.5f));
+
+    // Banshee (1.3): the sound talks, whispers and screams.
+    add (evp, "Banshee Choir", chain ({ MT_Banshee, MT_Haze, MT_Crypt }) + V {
+        { BN_RESO, 0.6f }, { BN_MIX, 0.6f }, { HZ_MODE, 1 }, { HZ_MIX, 0.4f }, { CR_TYPE, 2 }, { CR_DECAY, 4.0f }, { CR_MIX, 0.35f } }
+        + route (0, MS_W1, BN_VOWEL, 0.6f));
+    add (evp, "Whispering Walls", chain ({ MT_Banshee, MT_Veil, MT_Crypt }) + V {
+        { BN_VOWEL, 2.5f }, { BN_WHISPER, 0.7f }, { BN_MIX, 0.55f }, { VE_MODE, 1 }, { VE_DISTANCE, 0.4f }, { CR_TYPE, 0 }, { CR_MIX, 0.3f } }
+        + route (0, MS_W2, BN_VOWEL, 0.4f));
+    add (dp, "Banshee Wail", chain ({ MT_Banshee, MT_Wither, MT_Crypt }) + V {
+        { BN_VOICE, 5 }, { BN_SHRIEK, 0.5f }, { BN_RESO, 0.6f }, { BN_MIX, 0.6f }, { WI_MODE, 1 }, { WI_DRIVE, 0.35f },
+        { CR_TYPE, 2 }, { CR_DECAY, 5.0f }, { CR_MIX, 0.35f } }
+        + route (0, MS_W3, BN_VOWEL, 0.5f));
+    add (dp, "Demon Throat", chain ({ MT_Banshee, MT_Apparition, MT_Crypt }) + V {
+        { BN_VOICE, -9 }, { BN_VOWEL, 3 }, { BN_RESO, 0.7f }, { BN_MIX, 0.7f }, { AP_PITCH, -12 }, { AP_MIX, 0.3f },
+        { CR_TYPE, 3 }, { CR_MIX, 0.25f } });
+
+    // Rigor (1.3): shaping the hits and the tails.
+    add (everyday, "Punch Drums", chain ({ MT_Rigor }) + V {
+        { RG_ATTACK, 0.6f }, { RG_SUSTAIN, -0.2f }, { RG_SPEED, 10 }, { RG_CLIP, 1 } });
+    add (everyday, "Tight Room", chain ({ MT_Rigor, MT_Crypt }) + V {
+        { RG_ATTACK, 0.2f }, { RG_SUSTAIN, -0.6f }, { CR_TYPE, 0 }, { CR_SIZE, 0.3f }, { CR_DECAY, 0.8f }, { CR_MIX, 0.25f } });
+    add (everyday, "Long Tails", chain ({ MT_Rigor, MT_Echo, MT_Crypt }) + V {
+        { RG_ATTACK, -0.2f }, { RG_SUSTAIN, 0.6f }, { EO_MODE, 1 }, { EO_SYNC, 9 }, { EO_FEEDBACK, 0.3f }, { EO_MIX, 0.18f },
+        { CR_TYPE, 1 }, { CR_MIX, 0.22f } });
+    add (combos, "Rigor Mortis", chain ({ MT_Rigor, MT_Poltergeist, MT_Crypt }) + V {
+        { RG_ATTACK, 0.8f }, { RG_CLIP, 1 }, { PG_FEED, 1 }, { PG_MIX, 0.5f }, { CR_TYPE, 3 }, { CR_MIX, 0.25f } }
+        + ritual (2, { 1, 0.2f, 0.6f, 0.2f, 1, 0.4f, 0.8f, 0.0f })
+        + route (0, MS_Ritual, PG_MIX, 0.4f));
+
     // Output trims so presets land within a couple of dB of the input
     // (measured with the test runner's reference material).
     const std::pair<const char*, float> trims[] = {
@@ -177,6 +234,10 @@ std::vector<FactoryPreset> build()
         { "Underwater Chorus", 4.5f }, { "Broken Radio", 10.5f }, { "Through the Wall", 8.0f },
         { "Riser Possession", -1.5f }, { "Phantom Flange", -2.0f }, { "White Lady Hollow", -5.0f },
         { "Manifestation", -2.5f },
+        // 1.3
+        { "Gliding Seance", -2.0f }, { "Banshee Choir", 2.0f }, { "Whispering Walls", 8.0f }, { "Banshee Wail", 1.0f },
+        { "Demon Throat", 1.5f }, { "Punch Drums", -2.5f }, { "Tight Room", 1.0f }, { "Long Tails", -1.5f },
+        { "Rigor Mortis", -5.0f },
     };
     for (auto& [name, db] : trims)
         for (auto& preset : p)

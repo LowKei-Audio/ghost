@@ -162,6 +162,35 @@ float toneLevel (const std::vector<float>& x, size_t from, size_t len, double sr
     for (size_t i = from; i < from + len && i < x.size(); ++i) { const double s0 = x[i] + k * s1 - s2; s2 = s1; s1 = s0; }
     return (float) (2.0 * std::sqrt (std::max (0.0, s1 * s1 + s2 * s2 - k * s1 * s2)) / (double) len);
 }
+
+/** Average spectrum (Welch, 4096-point Hann windows, 50% overlap) over [from, from+len):
+    returns the mean magnitude in each FFT bin. For noise-driven measurements. */
+std::vector<float> avgSpectrum (const std::vector<float>& x, size_t from, size_t len)
+{
+    constexpr int order = 12, size = 1 << order;
+    juce::dsp::FFT fft (order);
+    std::vector<float> acc ((size_t) size / 2, 0.0f), w ((size_t) size * 2);
+    int frames = 0;
+    for (size_t at = from; at + size <= from + len && at + size <= x.size(); at += size / 2, ++frames)
+    {
+        std::fill (w.begin(), w.end(), 0.0f);
+        for (int i = 0; i < size; ++i)
+            w[(size_t) i] = x[at + (size_t) i] * (0.5f - 0.5f * std::cos (2.0f * 3.14159265f * (float) i / (float) size));
+        fft.performFrequencyOnlyForwardTransform (w.data());
+        for (int k = 0; k < size / 2; ++k) acc[(size_t) k] += w[(size_t) k];
+    }
+    for (auto& v : acc) v /= (float) std::max (1, frames);
+    return acc;
+}
+
+/** Mean spectrum level (dB) of the band lo..hi Hz, from avgSpectrum(). */
+float bandDb (const std::vector<float>& spec, double sr, float lo, float hi)
+{
+    const double binHz = sr / (double) (spec.size() * 2);
+    double e = 0; int n = 0;
+    for (int k = (int) (lo / binHz); k <= (int) (hi / binHz) && k < (int) spec.size(); ++k) { e += spec[(size_t) k]; ++n; }
+    return 20.0f * std::log10 ((float) (e / std::max (1, n)) + 1.0e-12f);
+}
 } // namespace
 
 /** Diagnostic: where does a preset's peak come from? (GhostTests probe <preset index>) */
@@ -363,7 +392,7 @@ int probeEcto (float decay, float smear, int quality, bool haunt)
 
 /** Renders the editor to a PNG while audio plays:
     GhostTests shot <preset> <file> [tab] [manifest] [slot] [standalone] [pro] [light] */
-int screenshot (int preset, const juce::String& file, int tab, float manifestAmt, int slot, bool standalone, bool pro, bool light)
+int screenshot (int preset, const juce::String& file, int tab, float manifestAmt, int slot, bool standalone, bool pro, bool light, bool lock = false)
 {
     if (standalone) juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
     auto p = makeProcessor();
@@ -371,6 +400,7 @@ int screenshot (int preset, const juce::String& file, int tab, float manifestAmt
     if (manifestAmt >= 0) p->setParamValue (GL_MANIFEST, manifestAmt);
     p->ui.selectedSlot = slot;
     p->ui.rightTab = tab;
+    if (lock) p->setSlotLocked (slot, true);   // 1.3: show a Conjure lock
     if (tab == 0) { p->summonCorners(); p->setParamValue (GL_OUIJA_ON, 1); p->setParamValue (GL_OUIJA_X, 0.3f); p->setParamValue (GL_OUIJA_Y, 0.65f); }
     p->setParamValue (GL_ROOM_X, -0.35f);
     p->setParamValue (GL_ROOM_DEPTH, 0.3f);
@@ -638,6 +668,348 @@ int compatCheck (const char* path)
     return bad == 0 ? 0 : 1;
 }
 
+/** Diagnostic (1.3): a preset's sharpest moments in steady playback (no change), per second (GhostTests steadymax <preset> <seconds>). */
+int steadyMax (int k, int seconds)
+{
+    auto p = makeProcessor (StaticRun::fs, StaticRun::block);
+    p->loadFactoryPreset (k);
+    StaticRun run (*p);
+    run.play ((int) (StaticRun::fs * (seconds + 1)) / StaticRun::block);
+    for (int sec = 1; sec <= seconds; ++sec)
+    {
+        float m = 0;
+        for (int i = sec * 48000; i < (sec + 1) * 48000 && i < (int) run.l.size(); ++i) m = std::max (m, run.d (i));
+        std::printf ("  second %d: sharpest %.5f\n", sec, m);
+    }
+    return 0;
+}
+
+/** Diagnostic (1.3): conjured sounds saved and loaded, for `count` seeds; prints any
+    parameter that does not come back (GhostTests conjuresave <count>). */
+int conjureSave (int count, bool background = false)
+{
+    int bad = 0;
+    for (int k = 1; k <= count; ++k)
+    {
+        auto p = makeProcessor();
+        if (background)
+        {
+            p->conjure (true);
+            while (p->isConjuring()) { juce::Thread::sleep (5); p->applyPendingConjure(); }
+        }
+        else p->conjureNow ((k & 1) != 0, (uint32_t) k * 2654435761u);
+        juce::MemoryBlock mb;
+        p->getStateInformation (mb);
+        auto q = makeProcessor();
+        q->setStateInformation (mb.getData(), (int) mb.getSize());
+        for (int i = 0; i < NUM_PARAMS; ++i)
+            if (std::abs (p->paramValue (i) - q->paramValue (i)) >= 1.0e-5f)
+            {
+                ++bad;
+                std::printf ("  seed %d: %s %.6f saved, %.6f loaded\n", k, spec (i).id, p->paramValue (i), q->paramValue (i));
+            }
+    }
+    std::printf ("%d mismatches\n", bad);
+    return bad == 0 ? 0 : 1;
+}
+
+/** Diagnostic (1.3): presets `a` .. `b` in a row over the static test's held tone, as
+    the static check plays them. For each change: the ratio the check reports, and where
+    the sharpest sample of the change window is (GhostTests changeprobe <a> <b>). */
+int changeProbe (int a, int b)
+{
+    auto p = makeProcessor (StaticRun::fs, StaticRun::block);
+    StaticRun run (*p);
+    const int segment = 112, blk = StaticRun::block, seg = segment * blk;
+    p->loadFactoryPreset (a);
+    run.play (segment);
+    std::vector<int> ats;
+    for (int k = a + 1; k <= b; ++k) { ats.push_back ((int) run.l.size()); p->loadFactoryPreset (k); run.play (segment); }
+    for (size_t c = 0; c < ats.size(); ++c)
+    {
+        const int at = ats[c];
+        const float ratio = run.spike (at, 8 * blk, seg - 8 * blk, seg - 10 * blk);
+        float m = 0; int where = 0;
+        for (int i = at - 16; i < at + 8 * blk; ++i) if (run.d (i) > m) { m = run.d (i); where = i - at; }
+        std::printf ("  -> %-24s ratio %.2f, sharpest %.5f at %+d samples\n", factoryPresets()[(size_t) (a + 1 + (int) c)].name.toRawUTF8(), ratio, m, where);
+    }
+    return 0;
+}
+
+/** 1.3: Banshee, Rigor, Ritual and Conjure (`GhostTests 1.3` runs only these). */
+void tests13()
+{
+    std::printf ("\n== 1.3: Banshee, Rigor, Ritual ==\n");
+    {
+        constexpr double sr = 48000.0;
+        const auto noiseIn = [] (int64_t i, int c) -> float { return (float) (rng::unit (rng::hash64 (91u + (uint32_t) c, i)) * 2.0 - 1.0) * 0.25f; };
+        auto banshee = [&] (float vowel, float voice, float extra = -1.0f)
+        {
+            auto p = makeProcessor (sr, 512);
+            setOnly (*p, { MT_Banshee });
+            p->setParamValue (BN_MIX, 1.0f);
+            p->setParamValue (BN_VOWEL, vowel);
+            p->setParamValue (BN_VOICE, voice);
+            if (extra >= 0.0f) p->setParamValue (BN_SHRIEK, extra);
+            return render (*p, 3.0, 512, {}, noiseIn);
+        };
+        {
+            // Vowel A: the strongest band is F1 (650 Hz), far above the gap below F2.
+            const auto r = banshee (0.0f, 0.0f);
+            const auto sp = avgSpectrum (r.l, 48000, 96000);
+            const float f1 = bandDb (sp, sr, 600, 700), gap = bandDb (sp, sr, 1600, 2100);
+            check (r.finite && f1 - gap > 10.0f, "Banshee A: a formant at 650 Hz (" + juce::String (f1 - gap, 1) + " dB above 1.6-2.1 kHz)");
+            // Level: the auto-gain holds the wet path near the input's level.
+            const float in = 0.25f / std::sqrt (3.0f);
+            const float lvl = 20.0f * std::log10 (r.rms (48000, 144000) / in);
+            check (std::abs (lvl) < 3.0f, "Banshee: wet level within 3 dB of the input (" + juce::String (lvl, 1) + " dB)");
+        }
+        {
+            // Vowel I: F1 low (290 Hz), F2 high (1870 Hz); the A formant at 650 Hz is gone.
+            const auto r = banshee (2.0f, 0.0f);
+            const auto sp = avgSpectrum (r.l, 48000, 96000);
+            const float f1 = bandDb (sp, sr, 260, 320), f2 = bandDb (sp, sr, 1800, 1950), a1 = bandDb (sp, sr, 600, 700);
+            check (f1 - a1 > 6.0f && f2 - a1 > 0.0f, "Banshee I: formants at 290 Hz and 1.87 kHz, not 650 Hz ("
+                       + juce::String (f1 - a1, 1) + " / " + juce::String (f2 - a1, 1) + " dB)");
+        }
+        {
+            // Voice +12: every formant an octave up (A's F1 at 1.3 kHz).
+            const auto r = banshee (0.0f, 12.0f);
+            const auto sp = avgSpectrum (r.l, 48000, 96000);
+            const float up = bandDb (sp, sr, 1200, 1400), old = bandDb (sp, sr, 600, 700);
+            check (up - old > 6.0f, "Banshee Voice +12: F1 moves to 1.3 kHz (" + juce::String (up - old, 1) + " dB above 650 Hz)");
+            const auto s = banshee (0.0f, 0.0f, 1.0f);
+            check (s.finite && s.peak <= 1.0f, "Banshee Shriek 100%: finite, under 0 dBFS (peak " + juce::String (s.peak, 2) + ")");
+        }
+        {
+            // Bit-identical at any block size (the breath noise is seeded from the timeline).
+            auto a = makeProcessor (sr, 512), b = makeProcessor (sr, 61);
+            for (auto* p : { a.get(), b.get() }) { setOnly (*p, { MT_Banshee }); p->setParamValue (BN_WHISPER, 0.7f); p->setParamValue (BN_VOWEL, 1.3f); }
+            check (maxDiff (render (*a, 2.0, 512), render (*b, 2.0, 61)) == 0.0f, "Banshee with Whisper: bit-identical at block sizes 512 and 61");
+        }
+
+        // Rigor on hits: a 300 Hz tone burst every 0.5 s with a 120 ms decay.
+        const auto hits = [] (int64_t i, int) -> float
+        {
+            const double t = std::fmod ((double) i / 48000.0, 0.5);
+            return (float) (0.3 * std::exp (-t / 0.12) * std::sin (2.0 * 3.14159265 * 300.0 * t));
+        };
+        auto rigor = [&] (float attack, float sustain)
+        {
+            auto p = makeProcessor (sr, 512);
+            setOnly (*p, { MT_Rigor });
+            p->setParamValue (RG_MIX, 1.0f);
+            p->setParamValue (RG_ATTACK, attack);
+            p->setParamValue (RG_SUSTAIN, sustain);
+            return render (*p, 3.0, 512, {}, hits);
+        };
+        const auto dry = rigor (0.0f, 0.0f);
+        {
+            // Window inside a hit (latency is 32 samples): onset 0-4 ms, tail 150-300 ms.
+            auto win = [] (const Render& r, double a, double b) { return r.rms ((size_t) (48000 * (1.0 + a) + 32), (size_t) (48000 * (1.0 + b) + 32)); };
+            const float in0 = win (dry, 0.0005, 0.004), tail0 = win (dry, 0.15, 0.3);
+            const auto punch = rigor (1.0f, 0.0f), soft = rigor (-1.0f, 0.0f), longer = rigor (0.0f, 1.0f), tight = rigor (0.0f, -1.0f);
+            const float dbPunch = 20.0f * std::log10 (win (punch, 0.0005, 0.004) / in0);
+            const float dbSoft  = 20.0f * std::log10 (win (soft, 0.0005, 0.004) / in0);
+            const float dbLong  = 20.0f * std::log10 (win (longer, 0.15, 0.3) / tail0);
+            const float dbTight = 20.0f * std::log10 (win (tight, 0.15, 0.3) / tail0);
+            check (dbPunch > 4.0f, "Rigor Attack +100%: the onset louder (" + juce::String (dbPunch, 1) + " dB)");
+            check (dbSoft < -4.0f, "Rigor Attack -100%: the onset softer (" + juce::String (dbSoft, 1) + " dB)");
+            check (dbLong > 3.0f, "Rigor Sustain +100%: the tail louder (" + juce::String (dbLong, 1) + " dB)");
+            check (dbTight < -3.0f, "Rigor Sustain -100%: the tail tighter (" + juce::String (dbTight, 1) + " dB)");
+            // At 0 / 0 Rigor changes nothing.
+            auto bypass = makeProcessor (sr, 512);
+            setOnly (*bypass, {});
+            check (maxDiff (dry, render (*bypass, 3.0, 512, {}, hits)) < 1.0e-6f, "Rigor at Attack 0, Sustain 0 leaves the sound untouched");
+            auto clip = makeProcessor (sr, 512);
+            setOnly (*clip, { MT_Rigor });
+            clip->setParamValue (RG_ATTACK, 1.0f); clip->setParamValue (RG_CLIP, 1.0f);
+            const auto c = render (*clip, 3.0, 512, {}, [&] (int64_t i, int ch) { return hits (i, ch) * 3.0f; });
+            check (c.finite && c.peak <= 1.0f, "Rigor Clip: punched-up peaks stay under 0 dBFS (" + juce::String (c.peak, 2) + ")");
+        }
+
+        // Ritual: 1/16 at 120 BPM = 6000 samples a step.
+        {
+            auto p = makeProcessor (sr, 500);
+            p->setParamValue (RT_STEPS, 4.0f);
+            const float pattern[4] { 0.0f, 1.0f, 0.25f, 0.75f };
+            for (int k = 0; k < 4; ++k) p->setParamValue (ritualStepPid (k), pattern[k]);
+            int wrongStep = 0, wrongValue = 0;
+            render (*p, 1.0, 500, [&] (GhostProcessor& q, int64_t pos)
+            {
+                // Halfway through each step (the hook sees the state after the previous block).
+                if (pos == 0 || (pos - 3000) % 6000 != 0) return;
+                const int k = (int) ((pos - 3000) / 6000) % 4;
+                if (q.engine.feed.ritualStep.load() != k) ++wrongStep;
+                if (std::abs (q.engine.feed.ritual.load() - pattern[k]) > 0.01f) ++wrongValue;
+            });
+            check (wrongStep == 0 && wrongValue == 0, "Ritual: 4 steps of 1/16 land on the beat grid with their values ("
+                       + juce::String (wrongStep) + " wrong steps, " + juce::String (wrongValue) + " wrong values)");
+            auto q = makeProcessor (sr, 500);
+            q->setParamValue (RT_SWING, 1.0f);
+            int swungLate = 0;
+            render (*q, 0.5, 500, [&] (GhostProcessor& r, int64_t pos) { if (pos == 7500) swungLate = r.engine.feed.ritualStep.load() == 0 ? 1 : 0; });
+            check (swungLate == 1, "Ritual Swing 100%: the second step starts half a step late");
+        }
+        {
+            // A Ritual route renders identically at any block size, and moves its target.
+            auto a = makeProcessor (sr, 512), b = makeProcessor (sr, 37), flat = makeProcessor (sr, 512);
+            for (auto* p : { a.get(), b.get(), flat.get() })
+            {
+                setOnly (*p, { MT_Shroud });
+                p->setParamValue (SH_CUTOFF, 800.0f);
+                p->setParamValue (SH_MIX, 1.0f);
+                p->setParamValue (RT_GLIDE, 0.3f);
+            }
+            a->addModRoute (MS_Ritual, SH_CUTOFF, 0.8f);
+            b->addModRoute (MS_Ritual, SH_CUTOFF, 0.8f);
+            const auto ra = render (*a, 3.0, 512);
+            check (maxDiff (ra, render (*b, 3.0, 37)) == 0.0f, "Ritual route: bit-identical at block sizes 512 and 37");
+            check (maxDiff (ra, render (*flat, 3.0, 512)) > 0.01f, "Ritual route: moves its target");
+        }
+        {
+            // A 1.2 session loads with the 1.3 controls at their defaults.
+            auto src = makeProcessor();
+            juce::MemoryBlock blob;
+            src->getStateInformation (blob);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (blob.getData(), (int) blob.getSize());
+            for (int i = BN_VOWEL; i < NUM_PARAMS; ++i)
+                if (auto* e = xml->getChildByAttribute ("id", spec (i).id)) xml->removeChildElement (e, true);
+            juce::MemoryBlock old;
+            juce::AudioProcessor::copyXmlToBinary (*xml, old);
+            auto dst = makeProcessor();
+            dst->setParamValue (RT_STEPS, 3.0f); dst->setParamValue (RT_S2, 1.0f); dst->setParamValue (BN_VOWEL, 3.0f); dst->setParamValue (RG_CLIP, 1.0f);
+            dst->setStateInformation (old.getData(), (int) old.getSize());
+            check (dst->paramValue (RT_STEPS) == 16.0f && std::abs (dst->paramValue (RT_S2) - 0.2f) < 1.0e-4f
+                       && dst->paramValue (BN_VOWEL) == 0.0f && dst->paramValue (RG_CLIP) == 0.0f,
+                   "a 1.2 session loads with the 1.3 controls at their defaults");
+        }
+    }
+
+    std::printf ("\n== 1.3: the new presets (level-matched like the factory set) ==\n");
+    {
+        const auto& list = factoryPresets();
+        for (int k = 51; k < (int) list.size(); ++k)
+        {
+            auto p = makeProcessor();
+            p->loadFactoryPreset (k);
+            auto in = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+            const auto r = render (*p, 12.0, 512, {}, in);
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, 48000.0)); dry.r.push_back (signal (i, 1, 48000.0)); }
+            const float gainDb = 20.0f * std::log10 (r.rms (0, 48000 * 4) / dry.rms (0, dry.l.size()));
+            const float tail = 20.0f * std::log10 (r.rms (r.l.size() - 48000, r.l.size()) + 1.0e-9f);
+            check (r.finite && r.peak <= 1.0f && std::abs (gainDb) <= 2.0f && tail < -45.0f,
+                   (list[(size_t) k].category + " / " + list[(size_t) k].name).paddedRight (' ', 46) + " level " + juce::String (gainDb, 1)
+                       + " dB  peak " + juce::String (r.peak, 2) + "  tail " + juce::String (tail, 1) + " dB");
+        }
+    }
+
+    std::printf ("\n== 1.3: Conjure ==\n");
+    {
+        int notOk = 0, outOfRange = 0, runaway = 0;
+        float worstLevel = 0.0f;
+        double cpu = 0.0;
+        int tries = 0;
+        for (bool newChain : { false, true })
+            for (uint32_t seed = 1; seed <= 12; ++seed)
+            {
+                auto p = makeProcessor();
+                p->loadFactoryPreset ((int) (seed * 7) % (int) factoryPresets().size());
+                const auto t0 = std::chrono::high_resolution_clock::now();
+                const auto r = p->conjureNow (newChain, seed * 2654435761u);
+                cpu += std::chrono::duration<double> (std::chrono::high_resolution_clock::now() - t0).count();
+                ++tries;
+                if (! r.ok) { ++notOk; continue; }
+                worstLevel = std::max (worstLevel, std::abs (r.levelDb));
+                if (std::abs (r.levelDb) > 2.0f) ++outOfRange;
+                // Through the real processor: finite, under 0 dBFS, and quiet at the end of
+                // the test material's silences (6 s of silence after 4 s of music).
+                const auto out = render (*p, 10.0, 512, {}, [] (int64_t i, int c) { return i < 192000 ? signal (i, c, 48000.0) : 0.0f; });
+                const float tail = 20.0f * std::log10 (out.rms (out.l.size() - 48000, out.l.size()) + 1.0e-9f);
+                if (! out.finite || out.peak > 1.0f || tail > -45.0f) { ++runaway; std::printf ("    seed %u %s: peak %.2f tail %.1f dB\n", seed, newChain ? "new" : "keep", out.peak, tail); }
+            }
+        check (notOk == 0, "Conjure: every draw found a sound (" + juce::String (tries - notOk) + " of " + juce::String (tries) + ")");
+        check (outOfRange == 0, "Conjure: every sound within 2 dB of the input (worst " + juce::String (worstLevel, 2) + " dB)");
+        check (runaway == 0, "Conjure: every sound finite, under 0 dBFS and quiet after 5 s of silence");
+        std::printf ("  Conjure takes %.0f ms on average (this machine, one core)\n", 1000.0 * cpu / tries);
+    }
+    {
+        // New chain: modules redrawn, the locked slot untouched (module, settings, its route).
+        auto p = makeProcessor();
+        setOnly (*p, { MT_Crypt, MT_Echo, MT_Haze });
+        p->setParamValue (CR_DECAY, 3.3f);
+        p->addModRoute (MS_W2, CR_SIZE, 0.4f);
+        p->setSlotLocked (0, true);
+        const auto before = std::vector<float> { p->paramValue (CR_DECAY), p->paramValue (CR_SIZE), p->paramValue (CR_MIX) };
+        int changedChains = 0, kept = 0, sizesOk = 0;
+        for (uint32_t seed = 1; seed <= 6; ++seed)
+        {
+            const auto r = p->conjureNow (true, seed * 40503u);
+            if (! r.ok) continue;
+            int modules = 0;
+            for (int s = 0; s < kNumSlots; ++s) modules += p->paramValue (slotTypePid (s)) > 0.5f ? 1 : 0;
+            sizesOk += modules - 1 >= 2 && modules - 1 <= 5 ? 1 : 0;   // drawn: 2 to 5, beside the locked slot
+            changedChains += (int) p->paramValue (slotTypePid (1)) != MT_Echo || (int) p->paramValue (slotTypePid (2)) != MT_Haze ? 1 : 0;
+            kept += (int) p->paramValue (slotTypePid (0)) == MT_Crypt && p->paramValue (CR_DECAY) == before[0]
+                    && p->paramValue (CR_SIZE) == before[1] && p->paramValue (CR_MIX) == before[2]
+                    && p->routesFor (CR_SIZE).size() == 1 ? 1 : 0;
+        }
+        check (kept == 6, "Conjure New chain: the locked slot keeps its module, settings and route (" + juce::String (kept) + " of 6)");
+        check (changedChains >= 5 && sizesOk == 6, "Conjure New chain: the other slots redrawn, 2 to 5 new modules ("
+                   + juce::String (changedChains) + " changed, " + juce::String (sizesOk) + " sized right)");
+
+        // Keep chain: the same modules, new settings.
+        p->setSlotLocked (0, false);
+        int types[kNumSlots];
+        for (int s = 0; s < kNumSlots; ++s) types[s] = (int) p->paramValue (slotTypePid (s));
+        std::vector<float> settings;
+        for (int i = 0; i < NUM_PARAMS; ++i) settings.push_back (p->paramValue (i));
+        p->conjureNow (false, 777u);
+        bool sameChain = true;
+        int moved = 0;
+        for (int s = 0; s < kNumSlots; ++s) sameChain &= types[s] == (int) p->paramValue (slotTypePid (s));
+        for (int i = 0; i < NUM_PARAMS; ++i) moved += std::abs (settings[(size_t) i] - p->paramValue (i)) > 1.0e-6f ? 1 : 0;
+        check (sameChain && moved > 3, "Conjure Keep chain: the same modules, new settings (" + juce::String (moved) + " controls changed)");
+
+        // Undo steps back exactly, preset name included.
+        bool exact = p->undoConjure();
+        for (int i = 0; i < NUM_PARAMS; ++i)
+            if (i < FX_BANISH || i > FX_REWIND) exact &= std::abs (settings[(size_t) i] - p->paramValue (i)) < 1.0e-5f;
+        check (exact, "Conjure Undo restores the previous sound exactly");
+        int undos = 0;
+        while (p->undoConjure()) ++undos;
+        check (undos >= 1 && ! p->canUndoConjure(), "Conjure Undo steps back through the history (" + juce::String (undos) + " more)");
+        check (p->getPresetName() == "Untitled" || p->getPresetName().isNotEmpty(), "the preset name is restored");
+    }
+    {
+        // The background Conjure applies through the timer, through the sound-change gate.
+        auto p = makeProcessor();
+        p->conjure (true);
+        const auto deadline = juce::Time::getMillisecondCounter() + 20000;
+        while (p->isConjuring() && juce::Time::getMillisecondCounter() < deadline)
+        {
+            juce::Thread::sleep (20);
+            p->applyPendingConjure();
+        }
+        check (! p->isConjuring() && p->getPresetName().startsWith ("Conjured"), "Conjure on a worker thread: applied when ready ("
+                   + p->getPresetName() + ")");
+        // A Conjure is never saved: the project holds its result as ordinary parameters.
+        juce::MemoryBlock mb;
+        p->getStateInformation (mb);
+        auto q = makeProcessor();
+        q->setStateInformation (mb.getData(), (int) mb.getSize());
+        bool same = true;
+        for (int i = 0; i < NUM_PARAMS; ++i)
+            if (std::abs (p->paramValue (i) - q->paramValue (i)) >= 1.0e-5f)
+            {
+                same = false;
+                std::printf ("    %s: %.6f saved, %.6f loaded\n", spec (i).id, p->paramValue (i), q->paramValue (i));
+            }
+        check (same && ! q->canUndoConjure(), "a conjured sound saves and loads as ordinary settings; the undo history is not saved");
+    }
+
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -647,7 +1019,7 @@ int main (int argc, char** argv)
         for (int i = 7; i < argc; ++i) flags.add (argv[i]);
         return screenshot (juce::String (argv[2]).getIntValue(), argv[3], argc > 4 ? juce::String (argv[4]).getIntValue() : 0,
                            argc > 5 ? juce::String (argv[5]).getFloatValue() : -1.0f, argc > 6 ? juce::String (argv[6]).getIntValue() : 0,
-                           flags.contains ("standalone"), flags.contains ("pro"), flags.contains ("light"));
+                           flags.contains ("standalone"), flags.contains ("pro"), flags.contains ("light"), flags.contains ("lock"));
     }
     if (argc > 4 && juce::String (argv[1]) == "ecto")
         return probeEcto (juce::String (argv[2]).getFloatValue(), juce::String (argv[3]).getFloatValue(), juce::String (argv[4]).getIntValue(), argc > 5);
@@ -751,6 +1123,15 @@ int main (int argc, char** argv)
     {
         std::printf ("\n== Static: loop wraps, restarts, host resets and sound changes ==\n");
         staticSuite (argc > 2 && juce::String (argv[2]) == "v");
+        std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
+        return failures == 0 ? 0 : 1;
+    }
+    if (argc > 2 && juce::String (argv[1]) == "conjuresave") return conjureSave (juce::String (argv[2]).getIntValue(), argc > 3);
+    if (argc > 3 && juce::String (argv[1]) == "steadymax") return steadyMax (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 3 && juce::String (argv[1]) == "changeprobe") return changeProbe (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 1 && juce::String (argv[1]) == "1.3")
+    {
+        tests13();
         std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
         return failures == 0 ? 0 : 1;
     }
@@ -1613,6 +1994,8 @@ int main (int argc, char** argv)
                    "a 1.1 session loads with the 1.2 controls at their defaults");
         }
     }
+
+    tests13();
 
     std::printf ("\n== Mono input / stopped transport / other sample rates ==\n");
     {

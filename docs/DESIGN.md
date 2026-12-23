@@ -1,7 +1,7 @@
-# Ghost: Design Specification (v1.2)
+# Ghost: Design Specification (v1.3)
 
 LowKei Audio. VST3 and CLAP plugin plus a Windows standalone.
-Phase 1 (design) approved 2026-10-26. Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline: Easy/Pro views, CLAP, MIDI learn, A/B morph, an OS-following theme, the shared vendor code and three validators in CI. v1.2.0 adds Revenant (the backlog's "Echo of the Dead"), a Key (sidechain) input for the detectors and Breath, and Manifest Mode (the backlog's editable Manifest).
+Phase 1 (design) approved 2026-10-26. Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline: Easy/Pro views, CLAP, MIDI learn, A/B morph, an OS-following theme, the shared vendor code and three validators in CI. v1.2.0 adds Revenant (the backlog's "Echo of the Dead"), a Key (sidechain) input for the detectors and Breath, and Manifest Mode (the backlog's editable Manifest). v1.3.0 adds Banshee (vowel formants), Rigor (transient shaper), Ritual (a 16-step Haunt source) and Conjure (one-click, level-matched new sounds).
 
 ---
 
@@ -42,6 +42,7 @@ key   -> [same grid FIFO] ----------^   (and Breath's Key mode)
 | Phantasm | Through-zero flanger and 6-stage asymmetric phaser; Pass-Through (pan + Doppler + air loss sweep). | Mode, Sync, Rate, Depth, Feedback, Asymmetry, Stereo, Pass-Through, Pass Speed |
 | Poltergeist | Transient detector (fast vs slow envelope) triggers bursts of crushed, pitched, panned, sometimes reversed echoes that stop dead. | Sensitivity, Bits, Downsample, Burst Length, Repeats, Spacing, Chaos, Decay |
 | Veil | Distance and occlusion: Next Room, Behind Wall, Underwater, Old Radio. | Mode, Distance, Occlusion, Wobble |
+| Banshee (1.3) | Three TPT band-pass formants per channel (F1-F3 of a tenor's A-E-I-O-U, interpolated; k x bp for unity gain at the centre), scaled by Voice (frequencies x 2^(st/12), bandwidths x its square root) and narrowed by Resonance (0.6x to 3x Q). Shriek: a high-Q band-pass at 1.35 x F3 through tanh drive. Whisper: xorshift noise, seeded from the timeline per chunk, shaped by a 4 ms / 80 ms envelope of the input, replaces part of the input. A 300 ms mean-square auto-gain (0 to +24 dB) holds the wet level near the input's. Coefficients per 32-sample chunk. | Vowel, Voice, Resonance, Shriek, Whisper |
 | Revenant (1.2) | "Echo of the Dead". A 12 s stereo memory of what the slot hears. When Silence rises (input or Key), the phrase ending 100 ms after the last sample above the Silence threshold, `Length` beats long, is frozen and replayed: linear-interpolated varispeed, 10 ms edge fades, a 90 Hz high-pass and the Tone low-pass, each repeat quieter by Decay. Recording pauses while it speaks; sound returning stops it within 30 ms. A phrase is replayed once. | Length (1 beat to 4 bars), Direction, Pitch, Tone, Repeats, Decay |
 
 ### Body (everyday)
@@ -56,6 +57,7 @@ key   -> [same grid FIFO] ----------^   (and Breath's Key mode)
 | Pulse | Tremolo, Auto-Pan, 16-step Gate with 8 patterns | Mode, Sync, Rate, Depth, Shape, Gate Pattern, Smooth, Stereo Phase |
 | Breath | Beat-locked pump curve, or (1.2, Source Key) ducking from the Key's level: attack 1-30 ms (Duck Speed), release 60 ms-1.2 s (Recovery), -40 dBFS to -6 dBFS on the Key maps to no duck to full Depth. With no Key routed, Key falls back to the beat. | Rate, Depth, Duck Speed, Recovery, Offset, Source |
 | Tether | Mid/side width, mid and side gain, Linkwitz-Riley mono-below, balance | Width, Mid, Side, Mono Below, Balance |
+| Rigor (1.3) | Transient shaper on the linked (stereo max) level. Onset = (fast-attack env - Speed-attack env) / fast; tail = (slow-release env (20 x Speed) - fast-release env (2 x Speed)) / slow. Gain (dB) = Attack x 15 x onset + Sustain x 15 x tail, clamped to -30..+18, smoothed over 0.5 ms. Clip: transparent below 0.5, tanh-rounded into +-1. No latency; exact at 0 / 0. | Attack, Sustain, Speed, Clip |
 
 **Common to every module:**
 - **Mix.** Equal-power for decorrelated effects (Ectoplasm, Apparition, Phantasm, Echo, Crypt, Haze); linear where the wet signal is correlated with the dry.
@@ -78,8 +80,9 @@ A module can sit in only one slot. Choosing it for another slot moves it.
 | Slot 1-8 Level | What each slot adds to the signal (Cross-Haunt). |
 | Detect From (1.2) | Input or Key. With Key, EVP, EVP Inverted, Spectral, Silence and Transient come from a second, identical detector on the Key (run whenever a Key is routed, so it is settled when you switch), and so do Afterlife, Haunt Silence and Revenant. Wanderers and the Feed splits stay on the input. No Key routed: Input. |
 | Manifest, Planchette X/Y | The macro and the board position. |
+| Ritual (1.3) | A 16-step sequencer read from the beat position: step = floor(beat / step length), with every second step delayed by Swing x half a step, modulo Steps, so it is locked to the timeline (bounces match, any block size). Glide: a one-pole at the chunk rate with a time constant of 3 ms (a hard step on a mix or a filter would click) up to the whole step. Rate 1/32 to 1 Bar. Appended as source 21. |
 
-- **Routes.** 8 routes, each with a source, a target (108 destinations), a depth of -100% to +100%, and a bipolar switch.
+- **Routes.** 8 routes, each with a source, a target (118 destinations in 1.3; 108 in 1.2), a depth of -100% to +100%, and a bipolar switch.
 - **Drag and drop.** Dragging a source chip onto a knob creates or reuses a route.
 - **Knob display.** Each knob shows one coloured band per route and a live position dot.
 
@@ -112,6 +115,18 @@ A module can sit in only one slot. Choosing it for another slot moves it.
 
 - **Afterlife:** the global wet amount is multiplied by the Silence detector.
 - **Spirit Board:** bilinear morph across corners A-D of all morphable parameters. Uncaptured corners follow the knobs. Summon creates seeded variations. Spirit Mode drives the planchette from Wanderers 1 and 2.
+
+---
+
+## 5b. Conjure (1.3)
+
+`ghost::conjure()` (Source/core/Conjure) is a pure function: the current values, the slot locks, Keep or New chain and a seed in; a new sound out.
+
+1. **Chain.** Keep, or New: 1-2 Spirit and 1-3 Body modules not already locked, sorted by a natural rank (Revenant, Rigor, Shroud, Wither, Banshee, Apparition, Poltergeist, Phantasm, Haze, Pulse, Breath, Echo, Veil, Ectoplasm, Crypt, Tether). Locked slots keep their place, module, settings and routes.
+2. **Settings.** Every control of an unlocked module is drawn around its default (+-35% of its range), choices half the time, Feed 75% Full. Tamed: feedback at most 55% of its range, Ectoplasm and Crypt decay at most 70%, drive, resonance, Shriek, Whisper and Chaos at most 60%, Revenant 1-2 returns of at most 1 bar. Left alone: Freeze (off), Quality, Oversampling, Wither Trim, the DJ filter, Breath Source. A new chain also gets one or two routes (Wanderer 1-3, Ritual or EVP, depth 15-35%) onto non-Mix controls of its modules, with a fresh Ritual pattern when Ritual is chosen.
+3. **Level.** The candidate is rendered by a scratch `Engine` (attached to its own atomics, so it runs off the message thread) through 3.5 s of hits and a voice, then 6 s of silence. Rejected: not finite, quieter than -30 dB, or louder than -45 dBFS in the last second of the silence. Output is set to the inverse of the measured level, re-measured, corrected once, and accepted within 2 dB and under 0 dBFS. Up to 8 attempts, later ones leaning on smaller chains.
+
+The processor runs it on a worker thread and applies the result on the message thread (its timer) through the sound-change gate, clears the Spirit Board corners, and pushes the previous values and preset name onto a 16-deep undo stack. Locks and undo are session-only (not saved). About 0.7 s of CPU on the build machine.
 
 ---
 
@@ -180,12 +195,19 @@ Right-click a pad to latch it.
 14. **The Key rides the 32-sample grid (v1.2).** It goes through the same FIFO as the input, so Detect Key fed the input is bit-identical to Detect Input. Its detector runs whenever a Key is routed.
 15. **Older sounds load at the defaults (v1.2).** APVTS leaves a parameter missing from a loaded state at its current value, so a 1.1 session loaded after Detect was set to Key would have stayed on Key. `applySoundTree` now adds every missing parameter at its default before loading.
 16. **Release compatibility check (v1.2).** Every 1.1 preset and three saved 1.1 sessions were rendered by 1.1.3 and by 1.2 on one machine: all 46 identical. The check (`GhostTests compat`) is kept out of CI, because Ghost's feedback and pitch detection can grow a last-bit rounding difference between compilers.
+17. **Ritual got its own tab (v1.3).** The plan put it beside the Wanderer tabs in Haunt, but that row is full and a grid there would have been 9 px a step. The fourth tab (SPIRIT BOARD | HAUNT | RITUAL | MATRIX) gives it a full panel. Its saved tab number is 3, so 1.2's numbers keep their meaning.
+18. **Conjure lives in the chain strip (v1.3),** next to Seance and Parallel: it is visible in both views, and it acts on the chain. The top bar had about 8 px to spare.
+19. **Banshee's auto-gain is RMS, up to +24 dB (v1.3).** Peak followers left a formant-filtered signal 4.7 dB quiet (its crest factor is far lower than broadband noise's); three narrow formants keep only a sliver of white noise, so +18 dB was not enough. Measured: within 0.1 dB on noise, -0.2 dB on music.
+20. **Conjure renders with a scratch Engine, not a second processor (v1.3).** `ParamBank::attach (std::atomic<float>*)` lets an Engine run without an APVTS or a Timer, so the worker thread never touches the message thread.
+21. **A Conjure lock follows its module (v1.3):** `swapSlots` swaps the locks too.
+22. **Release compatibility check (v1.3).** Every 1.2 preset and three saved 1.2 sessions were rendered by 1.2.0 and by 1.3 on one machine: all 54 identical (`tests/data/compat_1_2_0.txt`).
+23. **Modules hear about sound changes (v1.3).** `Module::soundChanged()` is called on every module at the instant the engine takes a new sound (the slots are silent and the output is dry). Only Banshee uses it: its 300 ms auto-gain was set for the old sound, so after a preset change it overshot for a moment (Banshee Wail to Demon Throat: 1.81x in the static check). It now re-measures with 15 ms followers for 0.1 s, hidden by the 30 ms fade-in.
 
 ---
 
 ## 9. Parameter rules
 
-- 222 parameters, all automatable. v1.1 added none: views, theme, MIDI map and A/B are session or user state, not parameters. v1.2 added 11: Detect From, Manifest Mode, Breath Source and Revenant's eight.
+- 255 parameters, all automatable. v1.1 added none: views, theme, MIDI map and A/B are session or user state, not parameters. v1.2 added 11: Detect From, Manifest Mode, Breath Source and Revenant's eight. v1.3 added 33: Banshee's 7, Rigor's 6 and Ritual's 20 (Rate, Steps, Glide, Swing and 16 steps). The Ritual parameters are not mod targets (a route onto a step of its own source would be a loop).
 - Parameter ids carry version hint 1 and are locked.
 - New parameters go only at the end of `GHOST_PARAMS`, because the mod-target list is derived from table order.
 
@@ -195,7 +217,23 @@ Right-click a pad to latch it.
 
 ---
 
+## 9b. Verification (1.3.0)
+
+| Check | Result |
+|---|---|
+| GhostTests, full suite | 233 checks, all pass (it includes the 1.3 checks) |
+| GhostTests 1.3 | 40 checks, all pass: Banshee's formants and level, Rigor's gains, Ritual's grid and swing, bit-identical renders, a 1.2 session at the 1.3 defaults, the 12 new presets within 0.6 dB, Conjure (24 draws within 1.22 dB, locks, Keep chain, Undo, the background path, save and load) |
+| Static (every preset, loop wraps, restarts, host resets, sound changes) | 0 clicks over every preset (63) and every change; worst ratios wrap 1.00, restart 1.21, host reset 0.99, sound change 0.98. Found and fixed on the way: Banshee overshooting after a sound change (now re-measured quickly on the swap, the new `Module::soundChanged()`; Banshee Wail to Demon Throat 1.81 to 0.32), and Ritual Filter Gate's hard 4-octave filter steps (Glide 0.12; its sharpest step 5x lower) |
+| Compatibility with 1.2.0 | 54 of 54 renders identical (worst difference 1.7e-18) |
+| GhostHostCheck (VST3 host) | 45 checks, all pass (scan, 4 rates x 4 block sizes with automation, latency, bypass, state, MIDI, 63 programs, the Key bus, the editor, 8 instances) |
+| pluginval, strictness 10 (Linux VST3) | All 25 test groups pass |
+| CPU (one core, build machine) | Banshee 2.7%, Rigor 1.9%, eight heavy modules 16.9%. Conjure about 0.6-0.7 s per draw, on its own thread |
+
+---
+
 ## 10. Backlog
 
 - Done in 1.2: Echo of the Dead (Revenant), editable Manifest (Manifest Mode + the matrix).
+- Done in 1.3: Banshee, Rigor, Ritual, Conjure.
+- Conjure styles (genre-flavoured draws) and a "mutate" amount, held back from 1.3 to keep its scope.
 - Spectral paint on a spectrogram.

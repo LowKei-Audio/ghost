@@ -4,6 +4,8 @@
 #include <atomic>
 #include "core/Engine.h"
 #include "core/Presets.h"
+#include "core/Conjure.h"
+#include <thread>
 #include "standalone/FilePlayer.h"
 #include "state/MidiLearn.h"
 
@@ -108,6 +110,24 @@ public:
     void morph (float amount);
     float getMorph() const noexcept { return morphAmount.load(); }
 
+    // ---- Conjure (1.3; message thread; locks and undo are session-only) -----------
+    /** Draws a new, level-matched sound on a worker thread; it is applied (through the
+        sound-change gate) when ready. `newChain` redraws the modules too. Ignored while
+        a Conjure is already running. */
+    void conjure (bool newChain);
+    /** Draws and applies at once on this thread (tests). Returns the result. */
+    ConjureResult conjureNow (bool newChain, uint32_t seed);
+    bool isConjuring() const noexcept { return conjuring.load(); }
+    /** Steps back to the sound before the last Conjure (up to 16 deep). */
+    bool undoConjure();
+    bool canUndoConjure() const { const juce::ScopedLock sl (sessionLock); return ! conjureUndo.empty(); }
+    void setSlotLocked (int slot, bool locked) { if (juce::isPositiveAndBelow (slot, kNumSlots)) slotLocks[(size_t) slot].store (locked); }
+    bool isSlotLocked (int slot) const { return juce::isPositiveAndBelow (slot, kNumSlots) && slotLocks[(size_t) slot].load(); }
+    /** The level of the last conjured sound relative to the input (dB), for the tests. */
+    float lastConjureLevelDb() const noexcept { return conjureLevel.load(); }
+    /** Applies a finished background Conjure (called by the timer; tests may call it). */
+    void applyPendingConjure();
+
 private:
     void timerCallback() override; // applies MIDI-learned CC values on the message thread
     /** Parameters, Spirit Board corners and the preset name: what a preset holds. */
@@ -160,6 +180,18 @@ private:
     std::array<bool, 2> abUsed { true, false };  // (sessionLock)
     std::atomic<int> activeSlot { 0 };
     std::atomic<float> morphAmount { 0.0f };
+
+    // Conjure (1.3).
+    ConjureRequest makeConjureRequest (bool newChain, uint32_t seed);
+    void applyConjured (const ConjureResult& r);
+    std::array<std::atomic<bool>, kNumSlots> slotLocks {};
+    struct UndoEntry { std::vector<float> values; juce::String name; };   // normalised values and the preset name
+    std::vector<UndoEntry> conjureUndo;                     // (sessionLock) newest last
+    std::atomic<bool> conjuring { false };
+    std::atomic<float> conjureLevel { 0.0f };
+    std::thread conjureThread;
+    std::unique_ptr<ConjureResult> conjureReady;            // (sessionLock) waiting for the timer
+    int conjureCount = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GhostProcessor)
 };
