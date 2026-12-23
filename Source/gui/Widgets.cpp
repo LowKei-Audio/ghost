@@ -454,6 +454,7 @@ float ModChip::liveValue() const
         case MS_OuijaX: return f.ouijaX.load();
         case MS_OuijaY: return f.ouijaY.load();
         case MS_Ritual: return f.ritual.load();
+        case MS_Ritual2: return f.ritual2.load();
         default:
             if (source >= MS_Slot1 && source <= MS_Slot8) return f.slotLevel[(size_t) (source - MS_Slot1)].load();
             return 0.0f;

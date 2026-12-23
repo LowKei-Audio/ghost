@@ -25,6 +25,11 @@ struct GuiFeed
     std::atomic<bool> revenantSpeaking { false };
     std::atomic<float> ritual { 0 };            // 1.3: Ritual's value
     std::atomic<int> ritualStep { 0 };          // 1.3: the step playing now
+    std::atomic<float> ritual2 { 0 };           // 1.4: Ritual 2's value
+    std::atomic<int> ritual2Step { 0 };
+    std::array<std::atomic<bool>, 2> ritualPlays { { true, true } };   // 1.4: false while a step is skipped
+    std::atomic<float> casketGr { 0 };          // 1.4: Casket gain reduction (dB, >= 0)
+    std::atomic<int> casketKey { 0 };           // 1.4: 0 Self, 1 Key, 2 Key chosen but none routed
     std::array<std::atomic<float>, kNumSlots> slotLevel {};
     std::array<std::atomic<float>, kNumWanderers> wander {};
     std::array<std::atomic<float>, NUM_PARAMS> effNorm {};

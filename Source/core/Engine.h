@@ -91,7 +91,8 @@ private:
     Ectoplasm grabEcto { true };
     ModSystem modSystem;
     ModSystem keySystem;            // 1.2: the same detectors on the Key input (Detect From: Key)
-    Ritual ritual;                  // 1.3: the 16-step source
+    Ritual ritual { 0 };            // 1.3: the 16-step source
+    Ritual ritual2 { 1 };           // 1.4: its second lane
     bool keyRouted = false;         // the host routed a Key this block
     float keyPeakBlock = 0;
     float chunkKeyPeak[32] {};      // per-sample max |Key| for the chunk being processed

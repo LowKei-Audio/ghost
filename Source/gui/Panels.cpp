@@ -382,7 +382,9 @@ void ModulePanel::paint (juce::Graphics& g)
     g.drawText (title, head.removeFromLeft (150), juce::Justification::centredLeft);
     g.setColour (theme::textDim);
     g.setFont (theme::font (12.5f));
-    g.drawText (t > 0 ? juce::String (moduleInfo (t).tagline) : juce::String ("Choose a module. Spirit modules haunt; Body modules are everyday tools."),
+    const auto status = statusLine();
+    g.drawText (t > 0 ? (status.isNotEmpty() ? status : juce::String (moduleInfo (t).tagline))
+                      : juce::String ("Choose a module. Spirit modules haunt; Body modules are everyday tools."),
                 head.withTrimmedRight (t > 0 ? 90 : 0), juce::Justification::centredLeft, true);
     if (t <= 0)
     {
@@ -391,11 +393,28 @@ void ModulePanel::paint (juce::Graphics& g)
     }
 }
 
+/** 1.4: Casket shows what it is doing (its gain reduction, and what it listens to) in place of its tagline. */
+juce::String ModulePanel::statusLine() const
+{
+    if (shownType != MT_Casket) return {};
+    const auto& f = proc.engine.feed;
+    const int key = f.casketKey.load();
+    const juce::String detect = key == 0 ? "Detect: Self"
+                              : key == 1 ? "Detect: Key (ducking to the sidechain)"
+                                         : "Detect: Key, but no Key is routed, so it listens to its own input";
+    return "Gain reduction " + juce::String (GuiFeed::get (f.casketGr), 1) + " dB   |   " + detect;
+}
+
 void ModulePanel::refresh()
 {
     if (proc.ui.selectedSlot != shownSlot || (int) proc.paramValue (slotTypePid (proc.ui.selectedSlot)) != shownType)
         rebuild();
     for (auto* k : knobs) k->refresh();
+    if (shownType == MT_Casket)
+    {
+        const int gr = (int) std::lround (GuiFeed::get (proc.engine.feed.casketGr) * 10.0f), key = proc.engine.feed.casketKey.load();
+        if (gr != shownCasketGr || key != shownCasketKey) { shownCasketGr = gr; shownCasketKey = key; repaint (0, 0, getWidth(), 40); }
+    }
 }
 
 // =============================================================================
@@ -570,10 +589,34 @@ ChainStrip::ChainStrip (GhostProcessor& p) : proc (p)
     conjure.getProperties().set ("accent", (juce::int64) theme::ecto.getARGB());
     conjure.onClick = [this] { proc.conjure (true); refresh(); };
     conjure.onMenu = [this] { showConjureMenu(); };
-    undo.setTooltip ("Undo Conjure: back to the sound before (up to 16 steps).");
+    undo.setTooltip ("Undo: back to the sound before the last Conjure or Mutate (up to 16 steps).");
     undo.onClick = [this] { proc.undoConjure(); refresh(); };
+    // 1.4: Style steers Conjure; Mutate nudges the sound you have.
+    for (int k = 0; k < conjureStyleNames().size(); ++k) style.addItem ("Style: " + conjureStyleNames()[k], k + 1);
+    style.setSelectedItemIndex (juce::jlimit (0, (int) CS_Count - 1, proc.ui.conjureStyle.load()), juce::dontSendNotification);
+    style.setTooltip ("Conjure style: what a new sound leans towards. Any, Haunted, Lo-Fi, Ambient, Rhythmic or Vocal.");
+    style.onChange = [this] { proc.ui.conjureStyle = juce::jmax (0, style.getSelectedItemIndex()); };
+    mutate.setTooltip ("Mutate: nudge this sound a little, level-matched. Click again for more. "
+                       "Right-click: how far (Subtle, Medium, Wild). Locked slots stay as they are.");
+    mutate.onClick = [this] { proc.mutate(); refresh(); };
+    mutate.onMenu = [this] { showMutateMenu(); };
+    addAndMakeVisible (style);
     addAndMakeVisible (conjure);
+    addAndMakeVisible (mutate);
     addAndMakeVisible (undo);
+}
+
+void ChainStrip::showMutateMenu()
+{
+    juce::PopupMenu m;
+    const auto names = mutateAmountNames();
+    const int cur = proc.ui.mutateAmount.load();
+    for (int k = 0; k < names.size(); ++k)
+        m.addItem ("Mutate: " + names[k], true, cur == k, [this, k] { proc.ui.mutateAmount = k; });
+    m.addSeparator();
+    m.addItem ("Mutate now", ! proc.isConjuring(), false, [this] { proc.mutate(); refresh(); });
+    m.addItem ("Undo", proc.canUndoConjure(), false, [this] { proc.undoConjure(); refresh(); });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&mutate));
 }
 
 void ChainStrip::showConjureMenu()
@@ -582,7 +625,14 @@ void ChainStrip::showConjureMenu()
     m.addItem ("Conjure a new chain", ! proc.isConjuring(), false, [this] { proc.conjure (true); refresh(); });
     m.addItem ("Conjure new settings (keep the chain)", ! proc.isConjuring(), false, [this] { proc.conjure (false); refresh(); });
     m.addSeparator();
-    m.addItem ("Undo Conjure", proc.canUndoConjure(), false, [this] { proc.undoConjure(); refresh(); });
+    m.addItem ("Mutate this sound", ! proc.isConjuring(), false, [this] { proc.mutate(); refresh(); });
+    m.addSeparator();
+    juce::PopupMenu styles;
+    const auto names = conjureStyleNames();
+    for (int k = 0; k < names.size(); ++k)
+        styles.addItem (names[k], true, proc.ui.conjureStyle.load() == k, [this, k] { proc.ui.conjureStyle = k; style.setSelectedItemIndex (k, juce::dontSendNotification); });
+    m.addSubMenu ("Style", styles);
+    m.addItem ("Undo", proc.canUndoConjure(), false, [this] { proc.undoConjure(); refresh(); });
     m.addSeparator();
     m.addItem ("Unlock all slots", true, false, [this] { for (int s = 0; s < kNumSlots; ++s) proc.setSlotLocked (s, false); repaint(); for (auto* t : tiles) t->repaint(); });
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&conjure));
@@ -600,7 +650,11 @@ void ChainStrip::resized()
     head.removeFromRight (14);
     undo.setBounds (head.removeFromRight (50).withTrimmedBottom (2));
     head.removeFromRight (4);
+    mutate.setBounds (head.removeFromRight (70).withTrimmedBottom (2));
+    head.removeFromRight (4);
     conjure.setBounds (head.removeFromRight (84).withTrimmedBottom (2));
+    head.removeFromRight (4);
+    style.setBounds (head.removeFromRight (124).withTrimmedBottom (2));
     r.removeFromTop (4);
     const int gap = 12;
     const int w = (r.getWidth() - gap * (kNumSlots - 1)) / kNumSlots;
@@ -613,7 +667,7 @@ void ChainStrip::paint (juce::Graphics& g)
     auto r = getLocalBounds().reduced (10, 6);
     const bool parallel = proc.paramValue (GL_ROUTING) >= 0.5f;
     theme::drawLabel (g, parallel ? "Chain: parallel (every slot hears the input)" : "Chain: seance (in series, left to right)",
-                      r.removeFromTop (18).withTrimmedRight (316));
+                      r.removeFromTop (18).withTrimmedRight (522));
     // Connectors between tiles.
     g.setColour (theme::textDim.withAlpha (0.7f));
     for (int s = 0; s + 1 < kNumSlots; ++s)
@@ -637,6 +691,8 @@ void ChainStrip::paint (juce::Graphics& g)
 void ChainStrip::refresh()
 {
     for (auto* t : tiles) t->refresh();
+    if (style.getSelectedItemIndex() != proc.ui.conjureStyle.load())   // a project loaded
+        style.setSelectedItemIndex (juce::jlimit (0, (int) CS_Count - 1, proc.ui.conjureStyle.load()), juce::dontSendNotification);
     const int routing = (int) proc.paramValue (GL_ROUTING);
     if (routing != shownRouting)
     {
@@ -652,50 +708,100 @@ void ChainStrip::refresh()
         shownCanUndo = canUndo;
         conjure.setButtonText (busy ? "CONJURING" : "CONJURE");
         conjure.setEnabled (! busy);
+        mutate.setEnabled (! busy);
         undo.setEnabled (canUndo && ! busy);
     }
 }
 
 // =============================================================================
-// RitualPanel (1.3)
+// RitualPanel (1.3; 1.4: two lanes, step Chance)
 // =============================================================================
 RitualPanel::RitualPanel (GhostProcessor& p)
-    : proc (p), chip (p, MS_Ritual), rate (p, RT_RATE, "Rate"), steps (p, RT_STEPS, "Steps"), glide (p, RT_GLIDE, "Glide"),
-      swing (p, RT_SWING, "Swing")
+    : proc (p), chip (p, MS_Ritual), chip2 (p, MS_Ritual2),
+      rate (p, RT_RATE, "Rate"), rate2 (p, R2_RATE, "Rate"),
+      steps (p, RT_STEPS, "Steps"), glide (p, RT_GLIDE, "Glide"), swing (p, RT_SWING, "Swing"),
+      steps2 (p, R2_STEPS, "Steps"), glide2 (p, R2_GLIDE, "Glide"), swing2 (p, R2_SWING, "Swing")
 {
     chip.setTooltip ("Ritual: drag onto any knob to move it with the pattern, step by step, locked to the beat.");
-    for (auto* c : std::initializer_list<juce::Component*> { &chip, &rate, &steps, &glide, &swing, &random, &reset })
+    chip2.setTooltip ("Ritual 2: a second pattern with its own rate and length. Give it 12 steps against Ritual's 16 for a polyrhythm.");
+    for (auto* c : std::initializer_list<juce::Component*> { &chip, &chip2, &rate, &rate2, &steps, &glide, &swing, &steps2, &glide2, &swing2,
+                                                             &random, &reset, &laneA, &laneB, &levelView, &chanceViewButton })
         addAndMakeVisible (c);
-    random.setTooltip ("Draw a new pattern (every step).");
-    reset.setTooltip ("Back to the default pattern.");
+    laneA.setTooltip ("Show and draw Ritual.");
+    laneB.setTooltip ("Show and draw Ritual 2.");
+    levelView.setTooltip ("Draw each step's value.");
+    chanceViewButton.setTooltip ("Draw each step's chance: at 100% it always plays; lower, it is sometimes skipped and the last value holds. "
+                                 "The same steps are skipped on every pass (they follow the Seed), so a bounce matches playback.");
+    laneA.onClick = [this] { showLane (0); };
+    laneB.onClick = [this] { showLane (1); };
+    levelView.onClick = [this] { setChanceView (false); };
+    chanceViewButton.onClick = [this] { setChanceView (true); };
+    random.setTooltip ("Draw a new pattern for this lane (in the Chance view: new chances).");
+    reset.setTooltip ("Back to this lane's default pattern (in the Chance view: every step at 100%).");
     random.onClick = [this]
     {
         juce::Random r;
-        for (int s = 0; s < kRitualSteps; ++s) proc.setParamValue (ritualStepPid (s), r.nextFloat());
+        for (int s = 0; s < kRitualSteps; ++s)
+            proc.setParamValue (drawnPid (s), chanceView ? (r.nextFloat() < 0.5f ? 1.0f : 0.4f + 0.6f * r.nextFloat()) : r.nextFloat());
         repaint();
     };
     reset.onClick = [this]
     {
-        for (int s = 0; s < kRitualSteps; ++s) proc.setParamValue (ritualStepPid (s), spec (ritualStepPid (s)).def);
+        for (int s = 0; s < kRitualSteps; ++s) proc.setParamValue (drawnPid (s), spec (drawnPid (s)).def);
         repaint();
     };
-    setTooltip ("Draw the pattern: click or drag across the steps. Double-click a step to reset it.");
+    setTooltip ("Draw the pattern: click or drag across the steps, then drag the chip onto a knob. Double-click a step to reset it.");
+    showLane (lane());
+    updateModeButtons();
+}
+
+void RitualPanel::showLane (int l)
+{
+    proc.ui.ritualLane = juce::jlimit (0, 1, l);
+    const bool b = lane() == 1;
+    chip.setVisible (! b); rate.setVisible (! b); steps.setVisible (! b); glide.setVisible (! b); swing.setVisible (! b);
+    chip2.setVisible (b);  rate2.setVisible (b);  steps2.setVisible (b);  glide2.setVisible (b);  swing2.setVisible (b);
+    laneA.setToggleState (! b, juce::dontSendNotification);
+    laneB.setToggleState (b, juce::dontSendNotification);
+    repaint();
+}
+
+void RitualPanel::updateModeButtons()
+{
+    levelView.setToggleState (! chanceView, juce::dontSendNotification);
+    chanceViewButton.setToggleState (chanceView, juce::dontSendNotification);
 }
 
 void RitualPanel::resized()
 {
     auto r = getLocalBounds().reduced (10, 6);
     auto head = r.removeFromTop (28);
-    chip.setBounds (head.removeFromRight (96).reduced (3, 2));
+    const auto chipBox = head.removeFromRight (96).reduced (3, 2);
+    chip.setBounds (chipBox);
+    chip2.setBounds (chipBox);
+    laneA.setBounds (head.removeFromLeft (70).reduced (0, 3));
+    head.removeFromLeft (4);
+    laneB.setBounds (head.removeFromLeft (78).reduced (0, 3));
+    head.removeFromLeft (16);
+    levelView.setBounds (head.removeFromLeft (62).reduced (0, 3));
+    head.removeFromLeft (4);
+    chanceViewButton.setBounds (head.removeFromLeft (70).reduced (0, 3));
     r.removeFromTop (6);
     auto controls = r.removeFromBottom (92);
-    rate.setBounds (controls.removeFromLeft (96).withSizeKeepingCentre (96, 48));
+    const auto rateBox = controls.removeFromLeft (96).withSizeKeepingCentre (96, 48);
+    rate.setBounds (rateBox);
+    rate2.setBounds (rateBox);
     controls.removeFromLeft (4);
     auto buttons = controls.removeFromRight (78);
     random.setBounds (buttons.removeFromTop (buttons.getHeight() / 2).reduced (2, 8).translated (0, 4));
     reset.setBounds (buttons.reduced (2, 8).translated (0, -4));
     const int kw = controls.getWidth() / 3;
-    for (auto* k : { &steps, &glide, &swing }) k->setBounds (controls.removeFromLeft (kw));
+    for (int k = 0; k < 3; ++k)
+    {
+        const auto box = controls.removeFromLeft (kw);
+        (k == 0 ? steps : k == 1 ? glide : swing).setBounds (box);
+        (k == 0 ? steps2 : k == 1 ? glide2 : swing2).setBounds (box);
+    }
     r.removeFromBottom (8);
     grid = r;
 }
@@ -708,9 +814,10 @@ int RitualPanel::stepAt (float x) const
 
 void RitualPanel::setStep (int step, float value)
 {
-    if (auto* prm = proc.state.getParameter (spec (ritualStepPid (step)).id))
+    const int pid = drawnPid (step);
+    if (auto* prm = proc.state.getParameter (spec (pid).id))
     {
-        if (touched.insert (step).second) prm->beginChangeGesture();
+        if (touched.insert (pid).second) prm->beginChangeGesture();
         prm->setValueNotifyingHost (prm->convertTo0to1 (juce::jlimit (0.0f, 1.0f, value)));
     }
 }
@@ -718,7 +825,8 @@ void RitualPanel::setStep (int step, float value)
 void RitualPanel::drawAt (juce::Point<float> pos)
 {
     const int s = stepAt (pos.x);
-    const float v = 1.0f - (pos.y - (float) grid.getY()) / (float) std::max (1, grid.getHeight());
+    float v = 1.0f - (pos.y - (float) grid.getY()) / (float) std::max (1, grid.getHeight());
+    if (chanceView) v = std::round (v * 20.0f) / 20.0f;   // chances in 5% steps: 100% is easy to hit
     // Fill the steps crossed between two mouse events, so a fast drag leaves no gaps.
     if (lastDrawStep >= 0 && std::abs (s - lastDrawStep) > 1)
     {
@@ -747,8 +855,8 @@ void RitualPanel::mouseDrag (const juce::MouseEvent& e)
 
 void RitualPanel::mouseUp (const juce::MouseEvent&)
 {
-    for (int s : touched)
-        if (auto* prm = proc.state.getParameter (spec (ritualStepPid (s)).id)) prm->endChangeGesture();
+    for (int pid : touched)
+        if (auto* prm = proc.state.getParameter (spec (pid).id)) prm->endChangeGesture();
     touched.clear();
     lastDrawStep = -1;
 }
@@ -757,32 +865,59 @@ void RitualPanel::mouseDoubleClick (const juce::MouseEvent& e)
 {
     if (! grid.contains (e.getPosition())) return;
     const int s = stepAt (e.position.x);
-    if (auto* prm = proc.state.getParameter (spec (ritualStepPid (s)).id))
+    if (auto* prm = proc.state.getParameter (spec (drawnPid (s)).id))
     { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->getDefaultValue()); prm->endChangeGesture(); }
     repaint (grid);
 }
 
 void RitualPanel::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds().reduced (10, 6);
-    // The chip sits at the right of this row (see resized).
-    theme::drawLabel (g, "Draw the steps, then drag the chip onto a knob", r.removeFromTop (28).withTrimmedRight (104), juce::Justification::centredLeft);
-
-    // The grid: one bar per step; steps past the pattern length are dimmed; the playing step glows.
-    const int count = (int) proc.paramValue (RT_STEPS);
-    const auto colour = theme::sourceColour (MS_Ritual);
+    // The lane and view switches and the chip sit in the top row (see resized).
+    const int ln = lane();
+    // The grid: one bar per step; steps past the pattern length are dimmed; the playing step
+    // glows (outlined only while its Chance skipped it).
+    const int count = (int) proc.paramValue (ritualLaneStepsPid (ln));
+    const auto colour = theme::sourceColour (ritualLaneSource (ln));
+    const auto chanceColour = theme::text;
     g.setColour (theme::panelHi);
     g.fillRoundedRectangle (grid.toFloat(), 6.0f);
     const float w = (float) grid.getWidth() / (float) kRitualSteps;
     for (int s = 0; s < kRitualSteps; ++s)
     {
         auto bar = juce::Rectangle<float> ((float) grid.getX() + w * (float) s, (float) grid.getY(), w, (float) grid.getHeight()).reduced (2.0f, 4.0f);
-        const float v = proc.paramValue (ritualStepPid (s));
+        const float v = proc.paramValue (ritualLaneStepPid (ln, s)), ch = proc.paramValue (ritualLaneChancePid (ln, s));
         const bool active = s < count, playing = active && s == shownStep;
         g.setColour (theme::line.withAlpha (active ? 0.9f : 0.35f));
         g.drawRoundedRectangle (bar, 3.0f, 1.0f);
-        g.setColour (colour.withAlpha (! active ? 0.18f : (playing ? 1.0f : 0.6f)));
-        g.fillRoundedRectangle (bar.withTop (bar.getBottom() - bar.getHeight() * v), 3.0f);
+        if (chanceView)
+        {
+            // The level stays faintly behind; the chance is drawn over it.
+            g.setColour (colour.withAlpha (active ? 0.22f : 0.08f));
+            g.fillRoundedRectangle (bar.withTop (bar.getBottom() - bar.getHeight() * v), 3.0f);
+            g.setColour (chanceColour.withAlpha (! active ? 0.15f : (playing ? 0.95f : 0.55f)));
+            g.fillRoundedRectangle (bar.withTop (bar.getBottom() - bar.getHeight() * ch).reduced (bar.getWidth() * 0.22f, 0.0f), 2.0f);
+            if (active)
+            {
+                g.setFont (theme::font (9.0f));
+                g.setColour (theme::textDim);
+                g.drawText (juce::String ((int) std::lround (ch * 100.0f)), bar.removeFromBottom (14.0f).toNearestInt(), juce::Justification::centred);
+            }
+        }
+        else
+        {
+            const bool skipped = playing && ! shownPlays;
+            g.setColour (colour.withAlpha (! active ? 0.18f : (playing && ! skipped ? 1.0f : 0.6f)));
+            g.fillRoundedRectangle (bar.withTop (bar.getBottom() - bar.getHeight() * v), 3.0f);
+            if (skipped) { g.setColour (theme::text.withAlpha (0.8f)); g.drawRoundedRectangle (bar.reduced (1.0f), 3.0f, 1.5f); }
+            // A step that can be skipped: a small ring at the top, fuller the likelier it plays.
+            if (active && ch < 0.995f)
+            {
+                const auto dot = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ bar.getCentreX(), bar.getY() + 8.0f });
+                g.setColour (theme::text.withAlpha (0.7f));
+                g.drawEllipse (dot, 1.0f);
+                g.fillEllipse (dot.reduced (3.5f * (1.0f - ch)));
+            }
+        }
         if (s % 4 == 0)
         {
             g.setColour (theme::textDim);
@@ -791,26 +926,36 @@ void RitualPanel::paint (juce::Graphics& g)
         }
     }
     // The live source value (with Glide) as a line across the grid.
-    const float live = proc.engine.feed.ritual.load();
-    g.setColour (theme::text.withAlpha (0.55f));
-    const float y = (float) grid.getBottom() - 4.0f - live * ((float) grid.getHeight() - 8.0f);
-    g.drawHorizontalLine ((int) y, (float) grid.getX() + 2.0f, (float) grid.getRight() - 2.0f);
+    if (! chanceView)
+    {
+        const float live = ln == 0 ? proc.engine.feed.ritual.load() : proc.engine.feed.ritual2.load();
+        g.setColour (theme::text.withAlpha (0.55f));
+        const float y = (float) grid.getBottom() - 4.0f - live * ((float) grid.getHeight() - 8.0f);
+        g.drawHorizontalLine ((int) y, (float) grid.getX() + 2.0f, (float) grid.getRight() - 2.0f);
+    }
 }
 
 void RitualPanel::refresh()
 {
-    chip.refresh();
-    for (auto* k : { &steps, &glide, &swing }) k->refresh();
-    const int step = proc.engine.feed.ritualStep.load(), count = (int) proc.paramValue (RT_STEPS);
-    bool changed = step != shownStep || count != shownSteps;
+    const int ln = lane();
+    if (ln != shownLane) { showLane (ln); shownLane = ln; }
+    (ln == 0 ? chip : chip2).refresh();
+    ParamKnob* knobs[2][3] { { &steps, &glide, &swing }, { &steps2, &glide2, &swing2 } };
+    for (auto* k : knobs[ln]) k->refresh();
+    const int step = ln == 0 ? proc.engine.feed.ritualStep.load() : proc.engine.feed.ritual2Step.load();
+    const int count = (int) proc.paramValue (ritualLaneStepsPid (ln));
+    const bool plays = proc.engine.feed.ritualPlays[(size_t) ln].load();
+    bool changed = step != shownStep || count != shownSteps || plays != shownPlays;
     for (int s = 0; s < kRitualSteps; ++s)
     {
-        const float v = proc.paramValue (ritualStepPid (s));
-        changed |= std::abs (v - shownValue[(size_t) s]) > 1.0e-4f;
+        const float v = proc.paramValue (ritualLaneStepPid (ln, s)), c = proc.paramValue (ritualLaneChancePid (ln, s));
+        changed |= std::abs (v - shownValue[(size_t) s]) > 1.0e-4f || std::abs (c - shownChance[(size_t) s]) > 1.0e-4f;
         shownValue[(size_t) s] = v;
+        shownChance[(size_t) s] = c;
     }
-    shownStep = step; shownSteps = count;
-    if (changed || proc.engine.feed.ritual.load() > 0.0f) repaint (grid.expanded (0, 14));
+    shownStep = step; shownSteps = count; shownPlays = plays;
+    const float live = ln == 0 ? proc.engine.feed.ritual.load() : proc.engine.feed.ritual2.load();
+    if (changed || live > 0.0f) repaint (grid.expanded (0, 14));
 }
 
 // =============================================================================

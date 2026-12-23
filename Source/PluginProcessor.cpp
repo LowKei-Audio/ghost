@@ -188,8 +188,8 @@ void GhostProcessor::timerCallback()
     applyPendingConjure();
 }
 
-// --- Conjure (1.3) ------------------------------------------------------------------------
-ConjureRequest GhostProcessor::makeConjureRequest (bool newChain, uint32_t seed)
+// --- Conjure (1.3), Styles and Mutate (1.4) ---------------------------------------------
+ConjureRequest GhostProcessor::makeConjureRequest (bool newChain, uint32_t seed, bool mutate)
 {
     ConjureRequest req;
     req.current.resize ((size_t) NUM_PARAMS);
@@ -197,59 +197,91 @@ ConjureRequest GhostProcessor::makeConjureRequest (bool newChain, uint32_t seed)
     for (int s = 0; s < kNumSlots; ++s) req.locked[(size_t) s] = slotLocks[(size_t) s].load();
     req.newChain = newChain;
     req.seed = seed;
+    req.style = juce::jlimit (0, (int) CS_Count - 1, ui.conjureStyle.load());
+    req.mutate = mutate;
+    req.mutateAmount = juce::jlimit (0, 2, ui.mutateAmount.load());
     return req;
 }
 
-void GhostProcessor::applyConjured (const ConjureResult& r)
+void GhostProcessor::applyConjured (const ConjureResult& r, bool mutated)
 {
     if (! r.ok) return;
+    juce::String previousName;
     {
         const juce::ScopedLock sl (sessionLock);
+        previousName = presetName;
         conjureUndo.push_back ({ captureValues(), presetName });
         if (conjureUndo.size() > 16) conjureUndo.erase (conjureUndo.begin());
     }
-    // A whole new sound, like a preset: through the gate, the corners cleared.
+    // A whole new sound, like a preset: through the gate. A mutation keeps the corners
+    // (it is the same sound, moved a little); a new sound clears them.
     lowkei::SoundChangeGate::Scope change (engine.soundGate);
     for (int i = 0; i < NUM_PARAMS; ++i)
     {
         if (! isSoundParameter (i)) continue;
         if (std::abs (paramValue (i) - r.plain[(size_t) i]) > 1.0e-6f) setParamValue (i, r.plain[(size_t) i]);
     }
-    for (int c = 0; c < 4; ++c) clearCorner (c);
     conjureLevel.store (r.levelDb);
-    setPresetName ("Conjured " + juce::String (++conjureCount));
+    if (mutated)
+        setPresetName (previousName.endsWith (" (Mutated)") ? previousName : previousName + " (Mutated)");
+    else
+    {
+        for (int c = 0; c < 4; ++c) clearCorner (c);
+        setPresetName ("Conjured " + juce::String (++conjureCount));
+    }
     updateHostDisplay (ChangeDetails().withParameterInfoChanged (true));
 }
 
-void GhostProcessor::conjure (bool newChain)
+void GhostProcessor::startConjure (ConjureRequest req, bool mutated)
 {
     if (conjuring.exchange (true)) return;
     if (conjureThread.joinable()) conjureThread.join();
-    auto req = makeConjureRequest (newChain, static_cast<uint32_t> (juce::Random::getSystemRandom().nextInt()) | 1u);
-    conjureThread = std::thread ([this, req]
+    conjureThread = std::thread ([this, req = std::move (req), mutated]
     {
         auto result = std::make_unique<ConjureResult> (ghost::conjure (req));
         const juce::ScopedLock sl (sessionLock);
         conjureReady = std::move (result);
+        pendingIsMutate = mutated;
     });
+}
+
+void GhostProcessor::conjure (bool newChain)
+{
+    if (conjuring.load()) return;
+    startConjure (makeConjureRequest (newChain, static_cast<uint32_t> (juce::Random::getSystemRandom().nextInt()) | 1u), false);
+}
+
+void GhostProcessor::mutate()
+{
+    if (conjuring.load()) return;
+    startConjure (makeConjureRequest (false, static_cast<uint32_t> (juce::Random::getSystemRandom().nextInt()) | 1u, true), true);
 }
 
 void GhostProcessor::applyPendingConjure()
 {
     std::unique_ptr<ConjureResult> ready;
+    bool mutated = false;
     {
         const juce::ScopedLock sl (sessionLock);
         ready = std::move (conjureReady);
+        mutated = pendingIsMutate;
     }
     if (ready == nullptr) return;
-    applyConjured (*ready);
+    applyConjured (*ready, mutated);
     conjuring.store (false);
 }
 
 ConjureResult GhostProcessor::conjureNow (bool newChain, uint32_t seed)
 {
     const auto r = ghost::conjure (makeConjureRequest (newChain, seed));
-    applyConjured (r);
+    applyConjured (r, false);
+    return r;
+}
+
+ConjureResult GhostProcessor::mutateNow (uint32_t seed)
+{
+    const auto r = ghost::conjure (makeConjureRequest (false, seed, true));
+    applyConjured (r, true);
     return r;
 }
 
@@ -440,6 +472,9 @@ void GhostProcessor::getStateInformation (juce::MemoryBlock& destData)
     if (ui.scaleChosen.load()) uiTree.setProperty ("scale", ui.scale.load(), nullptr);
     uiTree.setProperty ("slot", ui.selectedSlot.load(), nullptr);
     uiTree.setProperty ("tab", ui.rightTab.load(), nullptr);
+    uiTree.setProperty ("conjureStyle", ui.conjureStyle.load(), nullptr);   // 1.4
+    uiTree.setProperty ("mutateAmount", ui.mutateAmount.load(), nullptr);
+    uiTree.setProperty ("ritualLane", ui.ritualLane.load(), nullptr);
     tree.appendChild (uiTree, nullptr);
     midiLearn.writeState (tree);
     writeCompare (tree);
@@ -466,7 +501,10 @@ void GhostProcessor::setStateInformation (const void* data, int sizeInBytes)
         ui.scaleChosen = uiTree.hasProperty ("scale");
         ui.scale = juce::jlimit (0.6f, 2.0f, (float) uiTree.getProperty ("scale", 1.0f));
         ui.selectedSlot = juce::jlimit (0, kNumSlots - 1, (int) uiTree.getProperty ("slot", 0));
-        ui.rightTab = juce::jlimit (0, 2, (int) uiTree.getProperty ("tab", 0));
+        ui.rightTab = juce::jlimit (0, 3, (int) uiTree.getProperty ("tab", 0));   // 1.4: 3 (Ritual) was clamped to 2 in 1.3
+        ui.conjureStyle = juce::jlimit (0, (int) CS_Count - 1, (int) uiTree.getProperty ("conjureStyle", 0));
+        ui.mutateAmount = juce::jlimit (0, 2, (int) uiTree.getProperty ("mutateAmount", 1));
+        ui.ritualLane = juce::jlimit (0, 1, (int) uiTree.getProperty ("ritualLane", 0));
     }
     // Every parameter may have changed: tell the host to re-read them all
     // (CLAP hosts rescan values on this; clap-validator checks it).

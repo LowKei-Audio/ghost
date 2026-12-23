@@ -28,7 +28,7 @@ private:
     int historyPos = 0;
 };
 
-// ---- Ritual (1.3): the 16-step Haunt source ------------------------------------------
+// ---- Ritual (1.3; two lanes and step Chance in 1.4): the 16-step Haunt sources -------------
 class RitualPanel final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -40,21 +40,30 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void refresh();
+    /** Tests and screenshots: show the Chance view. */
+    void setChanceView (bool c) { chanceView = c; updateModeButtons(); repaint(); }
 private:
     /** Draws the step under the mouse (and every step crossed since the last event). */
     void drawAt (juce::Point<float> pos);
     void setStep (int step, float value);
     int stepAt (float x) const;
+    int lane() const { return juce::jlimit (0, 1, proc.ui.ritualLane.load()); }
+    /** The parameter the grid draws: a step's level, or (Chance view) its chance. */
+    int drawnPid (int step) const { return chanceView ? ritualLaneChancePid (lane(), step) : ritualLaneStepPid (lane(), step); }
+    void showLane (int l);
+    void updateModeButtons();
     GhostProcessor& proc;
-    ModChip chip;
-    ParamCombo rate;
-    ParamKnob steps, glide, swing;
+    ModChip chip, chip2;
+    ParamCombo rate, rate2;
+    ParamKnob steps, glide, swing, steps2, glide2, swing2;
     juce::TextButton random { "RANDOM" }, reset { "RESET" };
+    juce::TextButton laneA { "RITUAL" }, laneB { "RITUAL 2" }, levelView { "LEVEL" }, chanceViewButton { "CHANCE" };
     juce::Rectangle<int> grid;
-    std::array<float, kRitualSteps> shownValue {};
-    int shownStep = -1, shownSteps = -1, lastDrawStep = -1;
+    std::array<float, kRitualSteps> shownValue {}, shownChance {};
+    int shownStep = -1, shownSteps = -1, lastDrawStep = -1, shownLane = -1;
+    bool shownPlays = true, chanceView = false;
     float lastDrawValue = 0.0f;
-    std::set<int> touched;   // steps in the current gesture
+    std::set<int> touched;   // parameters in the current gesture
 };
 
 // ---- Mod matrix -----------------------------------------------------------------
@@ -95,6 +104,8 @@ private:
     void rebuild();
     GhostProcessor& proc;
     int shownSlot = -1, shownType = -1;
+    int shownCasketGr = -1, shownCasketKey = -1;   // 1.4: Casket's live status line
+    juce::String statusLine() const;
     juce::OwnedArray<juce::Component> controls;
     juce::Array<ParamKnob*> knobs;
     std::unique_ptr<ParamToggle> bypass;
@@ -132,8 +143,11 @@ private:
         }
     };
     ConjureButton conjure { "CONJURE" };
+    ConjureButton mutate { "MUTATE" };          // 1.4: a click nudges the sound; a right-click picks how far
+    juce::ComboBox style;                       // 1.4: what Conjure leans towards
     juce::TextButton undo { "UNDO" };
     void showConjureMenu();
+    void showMutateMenu();
     int shownRouting = -1;
     bool shownConjuring = false, shownCanUndo = true;
     bool easy = false;

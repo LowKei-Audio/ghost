@@ -22,6 +22,9 @@ struct UiSettings
     std::atomic<bool> scaleChosen { false };   // false until the user (or a saved project) sets a size
     std::atomic<int> selectedSlot { 0 };
     std::atomic<int> rightTab { 0 };
+    std::atomic<int> conjureStyle { 0 };       // 1.4: ConjureStyle
+    std::atomic<int> mutateAmount { 1 };       // 1.4: 0 Subtle, 1 Medium, 2 Wild
+    std::atomic<int> ritualLane { 0 };         // 1.4: the lane the Ritual tab shows
 };
 
 class GhostProcessor final : public juce::AudioProcessor,
@@ -115,8 +118,11 @@ public:
         sound-change gate) when ready. `newChain` redraws the modules too. Ignored while
         a Conjure is already running. */
     void conjure (bool newChain);
+    /** 1.4: nudges the current sound (by ui.mutateAmount) on a worker thread, level kept. */
+    void mutate();
     /** Draws and applies at once on this thread (tests). Returns the result. */
     ConjureResult conjureNow (bool newChain, uint32_t seed);
+    ConjureResult mutateNow (uint32_t seed);
     bool isConjuring() const noexcept { return conjuring.load(); }
     /** Steps back to the sound before the last Conjure (up to 16 deep). */
     bool undoConjure();
@@ -182,8 +188,10 @@ private:
     std::atomic<float> morphAmount { 0.0f };
 
     // Conjure (1.3).
-    ConjureRequest makeConjureRequest (bool newChain, uint32_t seed);
-    void applyConjured (const ConjureResult& r);
+    ConjureRequest makeConjureRequest (bool newChain, uint32_t seed, bool mutate = false);
+    void applyConjured (const ConjureResult& r, bool mutated);
+    void startConjure (ConjureRequest req, bool mutated);
+    bool pendingIsMutate = false;                           // (sessionLock) what conjureReady is
     std::array<std::atomic<bool>, kNumSlots> slotLocks {};
     struct UndoEntry { std::vector<float> values; juce::String name; };   // normalised values and the preset name
     std::vector<UndoEntry> conjureUndo;                     // (sessionLock) newest last

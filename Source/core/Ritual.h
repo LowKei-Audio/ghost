@@ -1,5 +1,7 @@
 #pragma once
-// Ritual (1.3) — a 16-step sequencer as a Haunt mod source.
+// Ritual — a 16-step sequencer lane as a Haunt mod source. 1.3 had one lane
+// (Ritual); 1.4 adds a second (Ritual 2) with its own rate, length, glide and
+// swing, so the two can run against each other (12 steps over 16: a polyrhythm).
 //
 // The step is read from the beat position, so it is locked to the timeline: a
 // bounce matches playback, from any start point and at any block size (it is
@@ -9,8 +11,13 @@
 //   Swing  delays every second step by up to half a step (0 to 100%);
 //   Glide  slides between steps: 3 ms (hard steps that still never click) up to
 //          the whole step.
+//   Chance (1.4) each step plays with its chance; a skipped step holds the value
+//          of the last step that played. Whether a step plays is a hash of the
+//          Seed, the lane and the absolute step number on the timeline, so the
+//          skips are the same on every pass of a bounce, from any start point.
 
 #include "ParamBank.h"
+#include "../dsp/Rng.h"
 #include <cmath>
 
 namespace ghost
@@ -18,16 +25,27 @@ namespace ghost
 class Ritual
 {
 public:
+    explicit Ritual (int laneIndex = 0) noexcept : lane (laneIndex) {}
+
     void prepare (double sampleRate) noexcept { sr = sampleRate; reset(); }
-    void reset() noexcept { primed = false; value = 0.0f; lastStep = -1; }
+    void reset() noexcept { primed = false; value = 0.0f; cachedAbs = -1; }
+
+    /** Whether absolute step `absStep` plays (pure: the same answer on every pass). */
+    static bool plays (const ParamBank& p, int lane, int steps, int64_t absStep, uint32_t seed) noexcept
+    {
+        const float chance = std::clamp (p.get (ritualLaneChancePid (lane, (int) (absStep % steps))), 0.0f, 1.0f);
+        if (chance >= 0.999f) return true;
+        if (chance <= 0.001f) return false;
+        return rng::unit (rng::hash64 (seed ^ (0x5172A1u + (uint32_t) lane * 0x9E37u), absStep)) < chance;
+    }
 
     /** The source value (0..1) for the chunk starting at `beat`. */
-    float next (const ParamBank& p, double beat, double bpm, int chunkSamples, bool discontinuity) noexcept
+    float next (const ParamBank& p, double beat, double bpm, int chunkSamples, bool discontinuity, uint32_t seed) noexcept
     {
         static const double kStepBeats[] = { 0.125, 1.0 / 6.0, 0.25, 1.0 / 3.0, 0.5, 1.0, 2.0, 4.0 };
-        const double stepBeats = kStepBeats[std::clamp (p.getInt (RT_RATE), 0, 7)];
-        const int steps = std::clamp (p.getInt (RT_STEPS), 1, kRitualSteps);
-        const double swing = std::clamp ((double) p.get (RT_SWING), 0.0, 1.0);
+        const double stepBeats = kStepBeats[std::clamp (p.getInt (ritualLaneRatePid (lane)), 0, 7)];
+        const int steps = std::clamp (p.getInt (ritualLaneStepsPid (lane)), 1, kRitualSteps);
+        const double swing = std::clamp ((double) p.get (ritualLaneSwingPid (lane)), 0.0, 1.0);
 
         const double pos = std::max (0.0, beat) / stepBeats;
         const double pair = std::floor (pos * 0.5);
@@ -35,25 +53,41 @@ public:
         const int second = inPair >= 1.0 + swing * 0.5 ? 1 : 0;  // the swung step starts late
         const int64_t absStep = (int64_t) pair * 2 + second;
         step = (int) (absStep % steps);
-        const float target = std::clamp (p.get (ritualStepPid (step)), 0.0f, 1.0f);
+
+        // Chance: walk back to the last step that played (a few steps at most, unless the
+        // chances are very low; capped, and the walk is only redone when the step moves).
+        if (absStep != cachedAbs || steps != cachedSteps || seed != cachedSeed)
+        {
+            int64_t a = absStep;
+            for (int k = 0; k < kLookBack && a > 0 && ! plays (p, lane, steps, a, seed); ++k) --a;
+            sourceStep = (int) (a % steps);
+            playing = a == absStep;
+            cachedAbs = absStep; cachedSteps = steps; cachedSeed = seed;
+        }
+        const float target = std::clamp (p.get (ritualLaneStepPid (lane, sourceStep)), 0.0f, 1.0f);
 
         // Glide: 3 ms minimum (a hard step on a filter or a mix is a click), up to a whole step.
         const double stepSeconds = stepBeats * 60.0 / std::max (1.0, bpm);
-        const double tau = 0.003 + (double) std::clamp (p.get (RT_GLIDE), 0.0f, 1.0f) * stepSeconds;
+        const double tau = 0.003 + (double) std::clamp (p.get (ritualLaneGlidePid (lane)), 0.0f, 1.0f) * stepSeconds;
         const float a = (float) (1.0 - std::exp (-(double) chunkSamples / (sr * tau)));
         if (! primed || discontinuity) { value = target; primed = true; }
         else value += (target - value) * a;
-        lastStep = step;
         return value;
     }
 
     /** The step playing now (for the GUI). */
     int currentStep() const noexcept { return step; }
+    /** False while the current step was skipped by its Chance (for the GUI). */
+    bool currentPlays() const noexcept { return playing; }
 
 private:
+    static constexpr int kLookBack = 64;
+    int lane = 0;
     double sr = 44100.0;
     float value = 0.0f;
-    int step = 0, lastStep = -1;
-    bool primed = false;
+    int step = 0, sourceStep = 0, cachedSteps = 0;
+    int64_t cachedAbs = -1;
+    uint32_t cachedSeed = 0;
+    bool primed = false, playing = true;
 };
 } // namespace ghost

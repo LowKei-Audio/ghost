@@ -23,19 +23,20 @@ The installer puts `Ghost.vst3` in `C:\Program Files\Common Files\VST3`, `Ghost.
 
 ## At a glance
 
-- **16 modules in an 8-slot chain.** Seven haunted "Spirit" modules plus nine everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
-- **Conjure (new in 1.3).** One click, a new sound: a fresh chain and settings, level-matched to your input. Lock the slots you like; Undo steps back.
+- **18 modules in an 8-slot chain.** Seven haunted "Spirit" modules plus eleven everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
+- **Casket and Grave (new in 1.4).** A compressor that can duck to the Key input (a real sidechain, in FL Studio too), and a musical 3-band EQ.
+- **Conjure (new in 1.3, Styles and Mutate new in 1.4).** One click, a new sound: a fresh chain and settings, level-matched to your input. Pick a Style to steer it, or Mutate the sound you have. Lock the slots you like; Undo steps back.
 - **Banshee and Rigor (new in 1.3).** Make the sound talk, whisper or shriek, and punch or soften the hits.
 - **Revenant (new in 1.2).** Stop playing and your last phrase comes back, ghosted.
 - **Two routings.** Seance runs the slots in series; Parallel lets every slot hear the input.
 - **The Room.** Drag or fling the wisp to place the sound in space. Hold the mist to freeze the moment.
 - **Spirit Board.** Morph between four captured sounds with a planchette, or let the spirits move it.
 - **Haunt modulation.** Four Wanderers, an EVP follower, a spectral trigger, silence and hit detection, eight mod routes. Drag a source onto any knob.
-- **Ritual (new in 1.3).** A 16-step pattern locked to the beat, as a mod source: draw it, then drag it onto any knob.
+- **Ritual (new in 1.3; a second lane and step Chance new in 1.4).** Two 16-step patterns locked to the beat, as mod sources: draw them, then drag them onto any knob. Steps can skip by chance, the same way on every bounce.
 - **Key input (new in 1.2).** Let another track decide when Ghost haunts: its silences, its level and its hits.
 - **Manifest.** One knob that possesses everything, or only what you route it to.
 - **Five performance effects.** Banish, Possess, Grave Grab, Spirit Box and Rewind. Hold to engage, right-click to latch.
-- **63 factory presets.** All level-matched to within about 2 dB of the input.
+- **75 factory presets.** All level-matched to within about 2 dB of the input.
 - **Repeatable renders.** Every random choice is seeded from the timeline, so an exported bounce matches what you heard.
 - **Easy and Pro views.** Easy shows the essentials around a big Room. Pro shows every control.
 - **A/B compare with morph**, **MIDI learn**, MIDI-played pads, and a **light or dark theme** that follows Windows.
@@ -69,6 +70,8 @@ The installer puts `Ghost.vst3` in `C:\Program Files\Common Files\VST3`, `Ghost.
 | **Breath** | Sidechain-style pump. **Beat** locks it to the tempo, with no routing needed. **Key** (new in 1.2) ducks it from the Key input, like a real sidechain. |
 | **Tether** | Stereo width (0-200%), mid/side balance and mono low end. |
 | **Rigor** | New in 1.3. Transient shaper: punch up or soften the hits, lengthen or tighten the tails. No latency. |
+| **Casket** | New in 1.4. Compressor: glue a bus, punch a drum, or duck to the Key input (sidechain). No latency. |
+| **Grave** | New in 1.4. 3-band EQ: a low shelf, a sweepable mid with a width, and a high shelf. No latency. |
 
 Every module has a **Feed** switch:
 - **Full** processes the whole signal.
@@ -102,6 +105,34 @@ Banshee keeps its own level close to the input's, whatever the vowel. Presets: *
 
 At Attack 0 and Sustain 0, Rigor leaves the sound untouched. Presets: *Punch Drums*, *Tight Room*, *Long Tails*, *Rigor Mortis*.
 
+### Casket in detail (new in 1.4)
+
+| Control | What it does |
+|---|---|
+| Threshold | Where compression starts (-48 to 0 dB) |
+| Ratio | How hard it compresses above the threshold (1:1 to 20:1) |
+| Attack | How fast it clamps down (0.1 to 100 ms). Slower lets the hit's snap through |
+| Release | How fast it lets go (10 ms to 1 s) |
+| Knee | Softens the corner at the threshold (0 to 18 dB) |
+| Makeup | Extra gain after compression (-12 to +24 dB) |
+| Auto Makeup | On by default: gives back the level the compression takes, measured on your sound over about two seconds |
+| Detect | **Self** listens to Casket's own input. **Key** listens to the Key (sidechain) input, so a kick on the Key ducks the sound |
+| Feed, Mix | As every module. Mix below 100% is parallel ("New York") compression |
+
+Casket's panel shows its gain reduction as it works, and what it is listening to. With Detect on **Key** and nothing routed, it listens to its own input and the panel says so. At 1:1 it leaves the sound untouched. Presets: *Glue Bus*, *Kick Duck*, *Coffin Crush*, *Vocal Polish*, *Choir in a Box*, *Dusty Breaks*, *Grave Robber*.
+
+### Grave in detail (new in 1.4)
+
+| Control | What it does |
+|---|---|
+| Low, Low Freq | A low shelf: -15 to +15 dB, from 20 Hz to 1 kHz |
+| Mid, Mid Freq, Mid Width | A bell: -15 to +15 dB, from 100 Hz to 10 kHz; Mid Width from wide (0.3) to narrow (8) |
+| High, High Freq | A high shelf: -15 to +15 dB, from 1 kHz to 20 kHz |
+| Output | -12 to +12 dB after the EQ |
+| Feed, Mix | As every module |
+
+Every band can be modulated without zipper noise: route Ritual or a Wanderer onto Mid Freq for a wah. With every band at 0 dB, Grave leaves the sound untouched. Presets: *Vocal Polish*, *Telephone From Beyond*, *Ritual Wah*, *Dusty Breaks*, *Grave Robber*.
+
 ### Revenant in detail
 
 | Control | What it does |
@@ -120,31 +151,36 @@ At Attack 0 and Sustain 0, Rigor leaves the sound untouched. Presets: *Punch Dru
 
 ---
 
-## Ritual (new in 1.3)
+## Ritual (new in 1.3; Ritual 2 and Chance new in 1.4)
 
-Ritual is a 16-step pattern that moves any knob in time with the beat. It is a mod source like the Wanderers, but rhythmic instead of drifting. Open the **RITUAL** tab (Pro, next to Haunt):
+Ritual is a 16-step pattern that moves any knob in time with the beat. It is a mod source like the Wanderers, but rhythmic instead of drifting. 1.4 adds a second lane, **Ritual 2**, with its own pattern, rate and length. Open the **RITUAL** tab (Pro, next to Haunt):
 
+- **RITUAL / RITUAL 2** at the top choose the lane you see and draw. Each lane has its own chip, Rate, Steps, Glide and Swing.
 - **Draw the pattern.** Click or drag across the steps. Double-click a step to reset it. **RANDOM** draws a new pattern; **RESET** goes back to the default.
-- **Drag the RITUAL chip** onto any knob (a filter cutoff, a mix, Banshee's vowel, the Room position). It also appears in the Matrix and in every knob's *Modulate with* menu.
+- **Drag the chip** (RITUAL or RITUAL 2) onto any knob (a filter cutoff, a mix, Banshee's vowel, Grave's Mid Freq, the Room position). Both also appear in the Matrix and in every knob's *Modulate with* menu.
 - **Rate** sets the step length (1/32 to 1 Bar). **Steps** sets the pattern length (1 to 16). **Swing** delays every second step. **Glide** slides from step to step instead of jumping.
-- The playing step lights up, and a line shows where the source is right now.
+- **Polyrhythms:** give Ritual 2 a different length (it starts at 12 steps) and the two lanes drift against each other, meeting again every few bars.
+- **CHANCE** switches the grid to each step's chance. At 100% (the default) a step always plays. Lower, it is sometimes skipped and the last value holds, so a pattern varies without you drawing it again. **LEVEL** switches back. A step that can skip shows a small ring in the Level view.
+- The playing step lights up (outlined while it is skipped), and a line shows where the source is right now.
 
-Ritual counts its steps from the start of your project's timeline, so a bounce matches playback, and with 16 steps of 1/16 (or any pattern that fills whole bars) every bar starts on step 1. Presets: the **Rituals** category, and *Rigor Mortis*.
+Ritual counts its steps from the start of your project's timeline, so a bounce matches playback, and with 16 steps of 1/16 (or any pattern that fills whole bars) every bar starts on step 1. Which steps skip is worked out from the step's place on the timeline and the **Seed**, so the same steps skip on every pass and in every bounce, from any start point. **RESEED** gives new skips. Presets: the **Rituals** category, and *Rigor Mortis*.
 
 ---
 
-## Conjure (new in 1.3)
+## Conjure (new in 1.3; Styles and Mutate new in 1.4)
 
 **CONJURE** (top right of the chain strip, in Easy and Pro) makes a new sound in one click:
 
 - A click draws a **new chain**: one or two Spirit modules and one to three Body modules, in a natural order (Revenant first, reverb and width last), with fresh settings and a gentle modulation route or two.
 - **Right-click CONJURE** for **Conjure new settings (keep the chain)**: the same modules, new settings.
 - **Lock a slot** to keep it exactly as it is: right-click a slot (or click it, in Easy) and choose **Lock for Conjure**. A padlock appears on the slot. The lock moves with the module when you reorder the chain.
-- **UNDO** steps back through the last 16 sounds.
+- **Style** (the menu to the left of CONJURE, new in 1.4) steers the draw: **Any**, **Haunted** (spectral, granular and reverb), **Lo-Fi** (saturation, old radios, tape), **Ambient** (long washes, wetter), **Rhythmic** (gates, pumps and transients, moved by Ritual) or **Vocal** (Banshee, formant-true pitch, plates). A Style leans the odds; any module can still turn up.
+- **MUTATE** (new in 1.4) nudges the sound you have instead of replacing it: every unlocked control moves a little, and so do the modulation depths and the Ritual steps that drive them. The chain, the locked slots and the Spirit Board corners stay. Its level is matched to the sound before. Click again to keep wandering. **Right-click MUTATE** to choose how far: **Subtle**, **Medium** (the default) or **Wild**.
+- **UNDO** steps back through the last 16 sounds, conjured or mutated.
 
 Every conjured sound is level-safe. Ghost test-plays it in the background, sets its Output so it sits within about 2 dB of your input, and checks that it stays under 0 dBFS and falls quiet after you stop. Feedback stays well clear of runaway, Freeze is never switched on, and Quality and Oversampling are left as you set them. The change fades like a preset change, so it never clicks.
 
-A conjured sound is ordinary settings: save it as a preset if you like it. Locks and the undo history last until you close the project.
+A conjured sound is ordinary settings: save it as a preset if you like it. The Style and the Mutate amount are saved with your project. Locks and the undo history last until you close the project.
 
 ---
 
@@ -154,12 +190,14 @@ Ghost has an optional second input, **Key (Sidechain)**. It is off until your DA
 
 - **Detect** (Haunt panel, next to the Wanderer tabs): **Input** or **Key**. With **Key**, the Silence, EVP, Spectral trigger and Hit sources listen to the Key, and so do **Afterlife**, Ectoplasm's **Haunt Silence** and **Revenant**. The Wanderers and the modules' Feed splits stay on Ghost's own input.
 - **Breath, Source Key:** a real sidechain pump from the Key (*Duck Speed* is the attack, *Recovery* the release).
+- **Casket, Detect Key (new in 1.4):** a real sidechain compressor, with Threshold, Ratio, Attack and Release. Preset: *Everyday > Kick Duck*.
 - The line under the Haunt knobs says what Ghost is listening to: *Detecting from the input*, *Detecting from the Key* (with its level), or *No Key routed: detecting from the input*. With nothing routed, Key simply follows the input, so nothing breaks.
 
 **Ideas**
 - Ghost on the beat, Detect **Key**, Afterlife on, the vocal on the Key: the beat is haunted only in the vocal's gaps. Preset: *Keyed > Haunt the Vocal Gaps*.
 - Revenant on a guitar, Detect **Key**, the vocal on the Key: when the singer stops, the guitar answers with its last phrase. Preset: *Keyed > Answer the Vocal*.
 - Breath **Key** on a pad with the kick on the Key. Preset: *Keyed > Sidechain Breath*.
+- Casket **Key** on a bass or a pad with the kick on the Key: classic sidechain ducking, as hard or as gentle as you set it. Preset: *Everyday > Kick Duck*.
 
 **Routing a track into Ghost's Key input**
 
@@ -211,7 +249,7 @@ Switch views with **EASY / PRO** at the top right. A new instance opens in Easy.
 - In Pro, click a slot to edit it. Click its name again (or right-click) to change the module. In Easy, a click opens the module menu.
 - Drag a slot onto another to reorder. The dot bypasses the slot.
 - **Seance / Parallel** (top right of the strip) chooses the routing.
-- **CONJURE** and **UNDO** (new in 1.3) sit next to them. See *Conjure* above.
+- **Style**, **CONJURE**, **MUTATE** and **UNDO** sit next to them, in Easy and Pro. See *Conjure* above.
 
 **Manifest and special FX**
 - **Manifest:** feedback climbs, the shadow drops an octave, the stereo field opens to 200% and the spectral tail hangs forever. Drag a Wanderer onto it for build-ups.
@@ -261,6 +299,8 @@ Presets are organised into these categories:
 - **Keyed** (new in 1.2: these expect a track routed into the Key input; without one they follow Ghost's own input)
 - **Rituals** (new in 1.3)
 
+New in 1.4: *Glue Bus*, *Kick Duck*, *Vocal Polish*, *Dusty Breaks* (Everyday); *Coffin Crush*, *Grave Robber* (Combos); *Telephone From Beyond*, *Choir in a Box* (Electronic Voice Phenomena); *Ritual Wah*, *Polyrhythm Seance*, *Broken Ritual*, *Random Throws* (Rituals). *Kick Duck* expects a kick on the Key input; without one it compresses Ghost's own input.
+
 New in 1.3: *Ritual Filter Gate*, *Ritual Vowels*, *Possessed Panning*, *Gliding Seance* (Rituals); *Banshee Choir*, *Whispering Walls* (Electronic Voice Phenomena); *Banshee Wail*, *Demon Throat* (Demonic Possession); *Punch Drums*, *Tight Room*, *Long Tails* (Everyday); *Rigor Mortis* (Combos).
 
 Use the arrows or the preset menu to browse them. A preset holds the sound only: every parameter and the Spirit Board corners. The view, the MIDI map and the A/B slots stay with your project. **Save** stores your own presets as `.ghostpreset` files in:
@@ -286,6 +326,7 @@ FL Studio and other hosts also see the factory presets as the plugin's program l
   Your projects and presets are unchanged.
 - **New in 1.2.** Revenant, the Key input (Detect, Breath Key) and Manifest Mode, plus eight presets. Projects and presets from 1.1 sound exactly as before: every 1.1 preset and saved session was rendered by 1.1.3 and by 1.2 and compared, sample for sample. A 1.1 project loads with the new controls at their defaults (Detect Input, Manifest Classic, Breath Beat).
 - **New in 1.3.** Banshee, Rigor, Ritual and Conjure, plus twelve presets. Projects and presets from 1.2 sound exactly as before: every 1.2 preset and saved session was rendered by 1.2.0 and by 1.3 and compared, sample for sample. A 1.2 project loads with the new controls at their defaults. One thing to know: Ghost's Slot, Route Source and Route Target lists grew (new modules and the Ritual source were added at the end), so a host automation lane you drew *on one of those choice parameters* may point at a neighbouring choice. Sessions and presets store the choice itself, so they are unaffected.
+- **New in 1.4.** Casket, Grave, Ritual 2, step Chance, Conjure Styles and Mutate, plus twelve presets. Projects and presets from 1.3 sound exactly as before: every 1.3 preset and saved session was rendered by 1.3.0 and by 1.4 and compared, sample for sample. A 1.3 project loads with the new controls at their defaults (every Chance at 100%). As in 1.3, the Slot, Route Source and Route Target lists grew at the end, so a host automation lane drawn on one of those choice parameters may point at a neighbouring choice; sessions and presets are unaffected. Also fixed: a project saved with the Ritual tab open reopens on the Ritual tab (1.3 reopened on the Matrix).
 - **Tempo.** Synced effects follow the host tempo. Without a host tempo (the standalone, or a host that does not send one), they use the Internal BPM, which you can tap.
 - **Serato Studio, FL Studio, Ableton Live, Bitwig Studio, Reaper.** Ghost is a standard stereo effect (mono input is accepted) with a MIDI input, in VST3 and CLAP. Every control is automatable. Use one format per project: VST3 and CLAP are separate plugins to a DAW, and their projects do not swap.
 
@@ -335,9 +376,10 @@ Two test tools are built alongside the plugin.
 - Runaway safety: every module, at random extreme settings, fades after the input stops (Ectoplasm's deliberate Freeze and Decay 100% hold are the only exceptions).
 - Static: a held tone through the real plug-in while the host loop wraps, playback restarts and the host resets it, for every factory preset; then every preset, host programs, A/B and host state loads switched while playing. None may be sharper than either sound on its own. Run it alone with `GhostTests static [v]`.
 - Functional checks that measure the effect itself: pitch shift, formant fundamental, delay time, filter slope, reverb T60, gate pattern, mono-bass and freeze pitch.
+- 1.4 (`GhostTests 1.4` runs only these): Casket's gain curve (4:1 at -18 dB takes 9 dB from -6 dBFS peaks; 20:1, the soft knee, untouched under the threshold and at 1:1), Attack timing, Auto Makeup within 1.5 dB at four settings, Key ducking under a kick and recovering (and falling back to Self with no Key), bit-identical at any block size; Grave's shelves and bell measured within 0.5 dB, untouched at 0 dB, a Ritual-swept bell bit-identical at any block size; Ritual 2 on the beat grid, Chance holding the last value, about half the steps at 50%, the same skips every pass and from any start point, a new Seed for new skips; a 1.3 session loading with the 1.4 controls at their defaults; the twelve new presets level-matched; Conjure Styles (38 draws, all level-matched and safe, each Style leaning its way); Mutate (ten nudges from five presets, the chain kept, no control past the amount, the level within 2 dB, locked slots untouched, Undo exact); the Style, Mutate amount, Ritual lane and tab saved with the project.
 - 1.3 (`GhostTests 1.3` runs only these): Banshee's formants (A at 650 Hz; I at 290 Hz and 1.87 kHz; Voice +12 an octave up), its level within 3 dB of the input, Shriek under 0 dBFS, and Whisper bit-identical at any block size; Rigor's Attack and Sustain (about +10 dB and -10 dB on the onsets and tails), untouched at 0 / 0, Clip under 0 dBFS; Ritual's steps on the beat grid with their values, Swing, and a Ritual route bit-identical at any block size; a 1.2 session loading with the 1.3 controls at their defaults; the twelve new presets level-matched; Conjure (24 draws, all found, all within 2 dB and quiet after the silence; New chain redraws around a locked slot; Keep chain keeps the modules; Undo exact; the background Conjure applies through the timer).
 - 1.2: Revenant (the phrase returns in the silence at the right pitch, repeats and decays, stops within 50 ms of playing again, renders identically at any block size); the Key input (bus layouts, Detect Key fed the input = Detect Input sample for sample, no Key routed = Input, Afterlife opening in the Key's gaps); Breath Key ducking (and falling back to the beat with no Key); Manifest Mode; and a 1.1 session loading with the new controls at their defaults.
-- **Release compatibility** (run by hand, not in CI): `GhostTests compat tests/data/compat_1_2_0.txt` renders every 1.2 preset and three saved 1.2 sessions and compares them with renders made by 1.2.0 (`compatwrite`). For 1.3: all 54 identical. (`compat_1_1_3.txt` holds the 1.1.3 references used for 1.2.) It runs on one machine only, because Ghost's feedback and pitch detection can grow a last-bit rounding difference between compilers.
+- **Release compatibility** (run by hand, not in CI): `GhostTests compat tests/data/compat_1_3_0.txt` renders every 1.3 preset and three saved 1.3 sessions and compares them with renders made by 1.3.0 (`compatwrite`). For 1.4: all 66 identical. (`compat_1_2_0.txt` and `compat_1_1_3.txt` hold the references used for 1.3 and 1.2.) It runs on one machine only, because Ghost's feedback and pitch detection can grow a last-bit rounding difference between compilers.
 
 **`GhostHostCheck`** loads the built `Ghost.vst3` through a VST3 host:
 - Scan and instantiation.
@@ -360,7 +402,7 @@ Run `GhostTests shot <preset> <file.png> [tab] [manifest] [slot] [standalone] [p
 ```
 Source/
   core/        parameters, parameter bank (modulation + morph), engine, presets, mod sources
-  dsp/         shared DSP, special FX, and dsp/modules/ (the 14 modules)
+  dsp/         shared DSP, special FX, and dsp/modules/ (the 18 modules)
   gui/         theme, widgets, the Room, Spirit Board, panels
   state/       MIDI learn
   standalone/  file player for the standalone app

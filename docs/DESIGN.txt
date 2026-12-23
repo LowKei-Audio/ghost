@@ -1,4 +1,4 @@
-Ghost: Design Specification (v1.3)
+Ghost: Design Specification (v1.4)
 
 LowKei Audio. VST3 and CLAP plugin plus a Windows standalone. Phase 1 (design) approved 2026-10-26.
 Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline:
@@ -6,7 +6,9 @@ Easy/Pro views, CLAP, MIDI learn, A/B morph, an OS-following theme, the shared v
 validators in CI. v1.2.0 adds Revenant (the backlog's "Echo of the Dead"), a Key (sidechain) input
 for the detectors and Breath, and Manifest Mode (the backlog's editable Manifest). v1.3.0 adds
 Banshee (vowel formants), Rigor (transient shaper), Ritual (a 16-step Haunt source) and Conjure
-(one-click, level-matched new sounds).
+(one-click, level-matched new sounds). v1.4.0 adds Casket (compressor, Self or Key detection), Grave
+(3-band EQ), a second Ritual lane with per-step Chance, and Conjure Styles and Mutate (the 1.3
+backlog).
 
 ----------------------------------------------------------------------------------------------------
 
@@ -59,17 +61,19 @@ Spirit (haunted)
 
 Body (everyday)
 
-  Module        Core                                                                                                                                                                                                                                                                                                                                                                      Key controls
-  ------------- ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- --------------------------------------------------------------------------------
-  Shroud        TPT state-variable filter, 12/24 dB, drive, DJ mode (low-pass left of centre, high-pass right)                                                                                                                                                                                                                                                                            Type, Slope, Cutoff, Resonance, DJ Filter, Drive
-  Echo          Cubic-interpolated delay up to 6.5 s; Digital, Tape (glide, wow, flutter, saturation), Ping-Pong                                                                                                                                                                                                                                                                          Mode, Sync (13 note values), Time, Feedback, Low/High Cut, Wow, Ducking, Width
-  Crypt         8-line FDN with Hadamard mixing, 4-stage input diffusion, damping, modulation                                                                                                                                                                                                                                                                                             Type, Size, Decay (T60), Pre-Delay, Damping, Low Cut, Movement, Width
-  Haze          Chorus (quadrature), Ensemble (3 voices + shimmer), Vibrato                                                                                                                                                                                                                                                                                                               Mode, Rate, Depth, Delay, Feedback, Width
-  Wither        Tape, Tube (asymmetric, DC-blocked), Fold, Crush; 2x/4x polyphase oversampling                                                                                                                                                                                                                                                                                            Mode, Drive, Tone, Bits, Downsample, Oversampling, Trim
-  Pulse         Tremolo, Auto-Pan, 16-step Gate with 8 patterns                                                                                                                                                                                                                                                                                                                           Mode, Sync, Rate, Depth, Shape, Gate Pattern, Smooth, Stereo Phase
-  Breath        Beat-locked pump curve, or (1.2, Source Key) ducking from the Key's level: attack 1-30 ms (Duck Speed), release 60 ms-1.2 s (Recovery), -40 dBFS to -6 dBFS on the Key maps to no duck to full Depth. With no Key routed, Key falls back to the beat.                                                                                                                     Rate, Depth, Duck Speed, Recovery, Offset, Source
-  Tether        Mid/side width, mid and side gain, Linkwitz-Riley mono-below, balance                                                                                                                                                                                                                                                                                                     Width, Mid, Side, Mono Below, Balance
-  Rigor (1.3)   Transient shaper on the linked (stereo max) level. Onset = (fast-attack env - Speed-attack env) / fast; tail = (slow-release env (20 x Speed) - fast-release env (2 x Speed)) / slow. Gain (dB) = Attack x 15 x onset + Sustain x 15 x tail, clamped to -30..+18, smoothed over 0.5 ms. Clip: transparent below 0.5, tanh-rounded into +-1. No latency; exact at 0 / 0.   Attack, Sustain, Speed, Clip
+  Module         Core                                                                                                                                                                                                                                                                                                                                                                      Key controls
+  -------------- ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- --------------------------------------------------------------------------------
+  Shroud         TPT state-variable filter, 12/24 dB, drive, DJ mode (low-pass left of centre, high-pass right)                                                                                                                                                                                                                                                                            Type, Slope, Cutoff, Resonance, DJ Filter, Drive
+  Echo           Cubic-interpolated delay up to 6.5 s; Digital, Tape (glide, wow, flutter, saturation), Ping-Pong                                                                                                                                                                                                                                                                          Mode, Sync (13 note values), Time, Feedback, Low/High Cut, Wow, Ducking, Width
+  Crypt          8-line FDN with Hadamard mixing, 4-stage input diffusion, damping, modulation                                                                                                                                                                                                                                                                                             Type, Size, Decay (T60), Pre-Delay, Damping, Low Cut, Movement, Width
+  Haze           Chorus (quadrature), Ensemble (3 voices + shimmer), Vibrato                                                                                                                                                                                                                                                                                                               Mode, Rate, Depth, Delay, Feedback, Width
+  Wither         Tape, Tube (asymmetric, DC-blocked), Fold, Crush; 2x/4x polyphase oversampling                                                                                                                                                                                                                                                                                            Mode, Drive, Tone, Bits, Downsample, Oversampling, Trim
+  Pulse          Tremolo, Auto-Pan, 16-step Gate with 8 patterns                                                                                                                                                                                                                                                                                                                           Mode, Sync, Rate, Depth, Shape, Gate Pattern, Smooth, Stereo Phase
+  Breath         Beat-locked pump curve, or (1.2, Source Key) ducking from the Key's level: attack 1-30 ms (Duck Speed), release 60 ms-1.2 s (Recovery), -40 dBFS to -6 dBFS on the Key maps to no duck to full Depth. With no Key routed, Key falls back to the beat.                                                                                                                     Rate, Depth, Duck Speed, Recovery, Offset, Source
+  Tether         Mid/side width, mid and side gain, Linkwitz-Riley mono-below, balance                                                                                                                                                                                                                                                                                                     Width, Mid, Side, Mono Below, Balance
+  Casket (1.4)   Feed-forward compressor on the linked peak (Self: max of                                                                                                                                                                                                                                                                                                                  L
+  Grave (1.4)    Three Simper (trapezoidal) SVFs per channel with mixed outputs: low shelf and high shelf (Q 0.707, g scaled by sqrt A), bell (k = 1 / (Q A)). Frequencies (in log2) and gains smoothed per 32-sample chunk over 15 ms, coefficients recomputed when they move: modulation is zipper-free and stable. Exact pass-through at 0 dB.                                          Low, Low Freq, Mid, Mid Freq, Mid Width, High, High Freq, Output
+  Rigor (1.3)    Transient shaper on the linked (stereo max) level. Onset = (fast-attack env - Speed-attack env) / fast; tail = (slow-release env (20 x Speed) - fast-release env (2 x Speed)) / slow. Gain (dB) = Attack x 15 x onset + Sustain x 15 x tail, clamped to -30..+18, smoothed over 0.5 ms. Clip: transparent below 0.5, tanh-rounded into +-1. No latency; exact at 0 / 0.   Attack, Sustain, Speed, Clip
 
 Common to every module:
 
@@ -86,7 +90,7 @@ A module can sit in only one slot. Choosing it for another slot moves it.
 4. Modulation (Haunt)
 
   Source                     Behaviour
-  -------------------------- -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  -------------------------- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
   Wanderer 1-4               Smooth value noise (Catmull-Rom). Speed, Min, Max, Nerve (adds a faster layer). Phase integrates speed and is re-anchored to the timeline after a seek.
   EVP / EVP Inverted         Envelope follower with attack and release.
   Spectral Trigger           Band-passed envelope (low and high edges).
@@ -96,8 +100,10 @@ A module can sit in only one slot. Choosing it for another slot moves it.
   Detect From (1.2)          Input or Key. With Key, EVP, EVP Inverted, Spectral, Silence and Transient come from a second, identical detector on the Key (run whenever a Key is routed, so it is settled when you switch), and so do Afterlife, Haunt Silence and Revenant. Wanderers and the Feed splits stay on the input. No Key routed: Input.
   Manifest, Planchette X/Y   The macro and the board position.
   Ritual (1.3)               A 16-step sequencer read from the beat position: step = floor(beat / step length), with every second step delayed by Swing x half a step, modulo Steps, so it is locked to the timeline (bounces match, any block size). Glide: a one-pole at the chunk rate with a time constant of 3 ms (a hard step on a mix or a filter would click) up to the whole step. Rate 1/32 to 1 Bar. Appended as source 21.
+  Ritual 2 (1.4)             A second lane of the same sequencer (Ritual takes a lane index), with its own Rate, Steps (default 12, for a polyrhythm against 16), Glide, Swing and steps. Appended as source 22.
+  Step Chance (1.4)          Per step, per lane (32 parameters, default 100%). Absolute step a plays when unit(hash64(Seed ^ lane salt, a)) < its chance; a skipped step holds the value of the last step that played (a walk back, capped at 64 steps, redone only when the step changes). A pure function of seed, lane and timeline step: the same skips every pass, from any start point, at any block size. At 100% the lane is exactly the 1.3 Ritual.
 
--   Routes. 8 routes, each with a source, a target (118 destinations in 1.3; 108 in 1.2), a depth of
+-   Routes. 8 routes, each with a source, a target (139 destinations in 1.4; 123 in 1.3), a depth of
     -100% to +100%, and a bipolar switch.
 -   Drag and drop. Dragging a source chip onto a knob creates or reuses a route.
 -   Knob display. Each knob shows one coloured band per route and a live position dot.
@@ -167,6 +173,26 @@ through the sound-change gate, clears the Spirit Board corners, and pushes the p
 preset name onto a 16-deep undo stack. Locks and undo are session-only (not saved). About 0.7 s of
 CPU on the build machine.
 
+Styles (1.4). A Style weights the draw without replacement (styleWeight): Haunted favours Ectoplasm,
+Apparition, Revenant, Veil and Crypt and draws two Spirit modules 75% of the time; Lo-Fi favours
+Wither (x8), Veil, Poltergeist, Shroud and Haze, with Tape or Crush, a tape Echo and Old Radio;
+Ambient favours Crypt, Echo, Ectoplasm and Haze, wetter mixes, decays up to 85% and feedback up to
+65% (the tail check still applies), slow Wanderers on the routes; Rhythmic favours Pulse (mostly the
+gate), Rigor, Poltergeist and Breath, always two routes from Ritual or Ritual 2 with fresh patterns
+and some Chance; Vocal favours Banshee (x10), formant-true Apparition, Haze, plates, Casket and
+Grave. Lo-Fi and Rhythmic draw at least two Body modules. Any is the 1.3 draw (plus the new modules
+and Ritual 2 as a route source).
+
+Mutate (1.4). Every unlocked module's continuous controls move by up to the amount (Subtle 8%,
+Medium 18%, Wild 35% of their range; Grave's gains 60% of that), never past a tame cap they were not
+already past; choices change with probability 0.6 x amount; route depths move by half the amount,
+and so do the steps of a Ritual lane that drives a route. Feed, Quality, Oversampling, Freeze,
+Casket Detect, Breath Source and the DJ filter stay. The level target is the sound's own level
+before (measured with its Output and Mix), not the input's: the Output is moved by the difference,
+re-measured and corrected once, accepted within 2 dB, under 0 dBFS, and with a tail no longer than
+before (or -45 dBFS). Up to 8 attempts, each 20% gentler. The corners are kept (it is the same
+sound, moved), and the preset name gains "(Mutated)". Undo is shared with Conjure.
+
 ----------------------------------------------------------------------------------------------------
 
 6. Special FX (momentary, automatable)
@@ -213,14 +239,18 @@ Right-click a pad to latch it.
         base-position marker when modulated.
     -   Grain particles, hit cracks and jolt, a Grave Grab frost overlay, a Manifest slice glitch,
         and a face at full Manifest.
--   Right panel tabs: Spirit Board, Haunt and Matrix.
+-   Right panel tabs: Spirit Board, Haunt, Ritual (1.3; two lanes with Level and Chance views in
+    1.4) and Matrix.
 -   Lower panels: the module editor (generated from the parameter table; empty slots show a
     one-click module picker), Manifest and the FX pads, the chain strip (select, change, drag to
     reorder, bypass, live level), and the output section (tilt, mix, output, meters, limiter and
     latency readout).
 -   Top bar: presets (factory categories, user presets, save), A/B with copy and Morph, Afterlife,
     seed and reseed, EASY/PRO, settings (theme, size, reduced motion, GPU, MIDI).
--   Chain header: Seance and Parallel (moved from the top bar in v1.1).
+-   Chain header: Style, Conjure, Mutate (1.4) and Undo, then Seance and Parallel (moved from the
+    top bar in v1.1). In both views.
+-   Module header: the tagline, or a live status where a module has one (1.4: Casket's gain
+    reduction and what it detects from).
 -   MIDI.
     -   MIDI learn on every knob and switch (right-click). The audio thread writes atomics; a 30 Hz
         message-thread timer applies the values with change gestures, so hosts record them as
@@ -304,16 +334,42 @@ Right-click a pad to latch it.
     uses it: its 300 ms auto-gain was set for the old sound, so after a preset change it overshot
     for a moment (Banshee Wail to Demon Throat: 1.81x in the static check). It now re-measures with
     15 ms followers for 0.1 s, hidden by the 30 ms fade-in.
+24. Casket's Auto Makeup measures the programme (v1.4). The first version gave back half the
+    reduction a 0 dBFS signal would get (a common rule); on the test material it was 1.5 to 4.3 dB
+    loud depending on the settings. Two identical 2 s energy followers (into Casket, and after the
+    compression) give the level the compression really costs: within 0.4 dB at all four test
+    settings. Both followers start together, so their ratio is valid from the first samples.
+25. Grave is built on SVFs, not biquads (v1.4). Ghost's EQ bands are meant to be modulated (Ritual
+    on Mid Freq), and an RBJ biquad whose coefficients jump every 32 samples zippers and can blow up
+    at high Q. The trapezoidal SVF's mixed outputs give the same shelf and bell shapes with stable,
+    smooth modulation, and an exact pass-through at 0 dB (so a Grave at rest nulls against an empty
+    chain).
+26. A skipped Ritual step holds (v1.4). The alternative (drop to 0) is a jump on every skip and
+    depends on what 0 means for the target. Holding the last played value keeps a filter or a mix
+    where it was. The walk back to that step is pure, so the value at any time does not depend on
+    where playback started.
+27. Two Ritual lanes share one tab (v1.4). RITUAL / RITUAL 2 and LEVEL / CHANCE switch what the grid
+    shows, so the 16 steps keep their full width. The hint text moved to the panel's tooltip.
+28. Style and Mutate are in the chain strip, in both views (v1.4). Next to CONJURE: still one click,
+    and Easy users get them without a new panel. The chain label gave up the room (about 290 px left
+    for it).
+29. The Ritual tab is restored on load (v1.4). 1.3 saved tab 3 but clamped the loaded value to 0..2,
+    so a project saved on the Ritual tab reopened on the Matrix.
+30. Release compatibility check (v1.4). Every 1.3 preset and three saved 1.3 sessions were rendered
+    by 1.3.0 and by 1.4 on one machine: all 66 identical (tests/data/compat_1_3_0.txt).
 
 ----------------------------------------------------------------------------------------------------
 
 9. Parameter rules
 
--   255 parameters, all automatable. v1.1 added none: views, theme, MIDI map and A/B are session or
-    user state, not parameters. v1.2 added 11: Detect From, Manifest Mode, Breath Source and
-    Revenant's eight. v1.3 added 33: Banshee's 7, Rigor's 6 and Ritual's 20 (Rate, Steps, Glide,
-    Swing and 16 steps). The Ritual parameters are not mod targets (a route onto a step of its own
-    source would be a loop).
+-   327 parameters, all automatable. v1.4 added 72: Casket's 10, Grave's 10, Ritual 2's 20 and 32
+    step Chances (16 per lane). The Conjure Style, the Mutate amount and the Ritual lane shown are
+    session state (saved with the project, never in a preset), not parameters.
+-   Earlier: 255 in 1.3. v1.1 added none: views, theme, MIDI map and A/B are session or user state,
+    not parameters. v1.2 added 11: Detect From, Manifest Mode, Breath Source and Revenant's eight.
+    v1.3 added 33: Banshee's 7, Rigor's 6 and Ritual's 20 (Rate, Steps, Glide, Swing and 16 steps).
+    The Ritual parameters are not mod targets (a route onto a step of its own source would be a
+    loop).
 -   Parameter ids carry version hint 1 and are locked.
 -   New parameters go only at the end of GHOST_PARAMS, because the mod-target list is derived from
     table order.
@@ -326,17 +382,19 @@ Right-click a pad to latch it.
 
 ----------------------------------------------------------------------------------------------------
 
-9b. Verification (1.3.0)
+9b. Verification (1.4.0)
 
   Check                                                                     Result
-  ------------------------------------------------------------------------- ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-  GhostTests, full suite                                                    233 checks, all pass (it includes the 1.3 checks)
-  GhostTests 1.3                                                            40 checks, all pass: Banshee's formants and level, Rigor's gains, Ritual's grid and swing, bit-identical renders, a 1.2 session at the 1.3 defaults, the 12 new presets within 0.6 dB, Conjure (24 draws within 1.22 dB, locks, Keep chain, Undo, the background path, save and load)
-  Static (every preset, loop wraps, restarts, host resets, sound changes)   0 clicks over every preset (63) and every change; worst ratios wrap 1.00, restart 1.21, host reset 0.99, sound change 0.98. Found and fixed on the way: Banshee overshooting after a sound change (now re-measured quickly on the swap, the new Module::soundChanged(); Banshee Wail to Demon Throat 1.81 to 0.32), and Ritual Filter Gate's hard 4-octave filter steps (Glide 0.12; its sharpest step 5x lower)
-  Compatibility with 1.2.0                                                  54 of 54 renders identical (worst difference 1.7e-18)
-  GhostHostCheck (VST3 host)                                                45 checks, all pass (scan, 4 rates x 4 block sizes with automation, latency, bypass, state, MIDI, 63 programs, the Key bus, the editor, 8 instances)
+  ------------------------------------------------------------------------- --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  GhostTests, full suite                                                    301 checks, all pass (it includes the 1.3 and 1.4 checks)
+  GhostTests 1.4                                                            52 checks, all pass: Casket's gain curve (9.0 dB at 4:1, 11.4 dB at 20:1, the knee, 1:1 exact), Attack, Auto Makeup within 0.4 dB at four settings, Key ducking 23 dB under a kick and back to -0.2 dB between, the no-Key fallback; Grave's bands within 0.11 dB of target, exact at 0 dB; Ritual 2 on the grid, Chance (hold, 128 of 256 at 50%, the same skips every pass and from any start point, a new Seed for new skips); a 1.3 session at the 1.4 defaults; the 12 new presets within 0.6 dB; Conjure Styles (38 draws, all level-matched and safe; Rhythmic, Vocal and Lo-Fi each lean their way); Mutate (10 of 10, chain kept, no control past its amount, level within 0.72 dB, locks kept, Undo exact); the Style, Mutate amount, lane and tab saved
+  Static (every preset, loop wraps, restarts, host resets, sound changes)   0 clicks over every preset (75) and every change; worst ratios wrap 1.00, restart 1.21, host reset 1.00, sound change 0.98
+  Compatibility with 1.3.0                                                  66 of 66 renders identical (worst difference 1.7e-18)
+  GhostHostCheck (VST3 host)                                                45 checks, all pass (75 programs)
   pluginval, strictness 10 (Linux VST3)                                     All 25 test groups pass
-  CPU (one core, build machine)                                             Banshee 2.7%, Rigor 1.9%, eight heavy modules 16.9%. Conjure about 0.6-0.7 s per draw, on its own thread
+  CPU (one core, build machine)                                             Casket 1.8%, Grave 1.9%, eight heavy modules 13.5%. Conjure about 0.6 s per draw; Mutate about 1.2 s (it also measures the sound before), on its own thread
+
+1.3.0 for reference: 233 checks, 54 of 54 identical with 1.2.0, 63 presets.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -344,6 +402,7 @@ Right-click a pad to latch it.
 
 -   Done in 1.2: Echo of the Dead (Revenant), editable Manifest (Manifest Mode + the matrix).
 -   Done in 1.3: Banshee, Rigor, Ritual, Conjure.
--   Conjure styles (genre-flavoured draws) and a "mutate" amount, held back from 1.3 to keep its
-    scope.
+-   Done in 1.4: Conjure Styles and Mutate, Casket, Grave, Ritual 2, step Chance.
 -   Spectral paint on a spectrogram.
+-   A gain-reduction meter on Casket's tile in the chain strip (1.4 shows it in the module panel's
+    header).

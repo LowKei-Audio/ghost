@@ -14,6 +14,10 @@
 //      with a fixed programme, its Output set so it plays within ~2 dB of the
 //      input, and the result checked: finite, under 0 dBFS, and quiet again after
 //      six seconds of silence. A candidate that fails is redrawn (up to 8 tries).
+// 1.4: Styles steer the draw (which modules, which settings); Mutate nudges the
+// current sound instead of replacing it: every unlocked control moves a little
+// (Subtle, Medium or Wild), the routes' depths too, and the result is matched to
+// the level the sound had before. Both go through the same checks.
 // Pure: it reads only the request and allocates its own engine, so it runs on
 // any thread. The processor runs it on a worker and applies the result through
 // the sound-change gate.
@@ -30,12 +34,20 @@ struct ConjureRequest
     std::array<bool, kNumSlots> locked {};      // slots Conjure must leave alone
     bool newChain = false;                      // redraw the modules too
     uint32_t seed = 1;
+    int style = 0;                              // 1.4: ConjureStyle
+    bool mutate = false;                        // 1.4: nudge the current sound instead of drawing a new one
+    int mutateAmount = 1;                       // 1.4: 0 Subtle, 1 Medium, 2 Wild
 };
+
+/** 1.4: what Conjure leans towards. Saved with the session (not a parameter). */
+enum ConjureStyle : int { CS_Any = 0, CS_Haunted, CS_LoFi, CS_Ambient, CS_Rhythmic, CS_Vocal, CS_Count };
+juce::StringArray conjureStyleNames();
+juce::StringArray mutateAmountNames();
 
 struct ConjureResult
 {
     std::vector<float> plain;                   // the new sound (NUM_PARAMS plain values)
-    float levelDb = 0.0f;                       // output RMS minus input RMS, after matching
+    float levelDb = 0.0f;                       // output RMS minus input RMS, after matching (Mutate: minus the level before)
     int attempts = 0;
     bool ok = false;                            // false: nothing passed; `plain` is the request unchanged
 };

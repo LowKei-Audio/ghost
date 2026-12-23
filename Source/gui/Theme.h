@@ -128,6 +128,7 @@ inline juce::Colour sourceColour (int src)
         case MS_Manifest: return manifest;
         case MS_OuijaX: case MS_OuijaY: return onPanel (juce::Colour (0xffe0c48a));
         case MS_Ritual: return onPanel (juce::Colour (0xffff5fd2));   // 1.3: Ritual
+        case MS_Ritual2: return onPanel (juce::Colour (0xffb98cff));  // 1.4: Ritual 2
         default: return onPanel (juce::Colour (0xff9aa7b8)); // slot levels
     }
 }
