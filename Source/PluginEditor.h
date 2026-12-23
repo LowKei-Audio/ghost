@@ -7,7 +7,7 @@
 //   Easy - the Room (larger), Manifest and the special FX, one Mix knob per
 //          slot, the chain and the output. The default for a new instance.
 //   Pro  - every control: the selected module's panel, the Spirit Board,
-//          Haunt and the mod matrix around a smaller Room.
+//          Haunt, Ritual (1.3) and the mod matrix around a smaller Room.
 // Both use the same components; switching only re-lays them out.
 
 #include "PluginProcessor.h"
@@ -44,9 +44,10 @@ private:
     GhostProcessor& proc;
     TopBar topBar;
     RoomView room;
-    juce::TextButton tabBoard { "SPIRIT BOARD" }, tabHaunt { "HAUNT" }, tabMatrix { "MATRIX" };
+    juce::TextButton tabBoard { "SPIRIT BOARD" }, tabHaunt { "HAUNT" }, tabMatrix { "MATRIX" }, tabRitual { "RITUAL" };
     SpiritBoard board;
     HauntPanel haunt;
+    RitualPanel ritual;            // 1.3
     MatrixPanel matrix;
     ModulePanel modulePanel;
     FxPanel fx;

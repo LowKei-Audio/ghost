@@ -78,6 +78,11 @@ public:
 
     virtual int latencySamples() const noexcept { return 0; }
 
+    /** 1.3: a sound change (preset, A/B, Conjure, state load) has just been taken, while the
+        slots hear silence and the output is faded to dry. Modules with adaptive state that
+        the old settings left far from right for the new ones can re-settle here. */
+    virtual void soundChanged() noexcept {}
+
 protected:
     /** Mixes dry and wet with a click-free ramp. */
     static void mixInto (float* L, float* R, const float* wl, const float* wr, int n, dsp::Ramp& mix) noexcept

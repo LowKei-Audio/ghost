@@ -15,6 +15,17 @@ void ParamBank::attach (juce::AudioProcessorValueTreeState& state)
     snapToBase();
 }
 
+void ParamBank::attach (std::atomic<float>* values)
+{
+    for (int i = 0; i < NUM_PARAMS; ++i)
+    {
+        raw[(size_t) i] = &values[i];
+        ranges[(size_t) i] = rangeFor (i);
+    }
+    setupManifestTargets();
+    snapToBase();
+}
+
 void ParamBank::setupManifestTargets()
 {
     manifestTarget.fill (-1.0f);

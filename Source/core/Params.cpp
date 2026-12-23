@@ -28,6 +28,8 @@ const ModuleInfo kModules[MT_Count] = {
     { "Breath",      false, "Pump locked to the beat (no sidechain needed), or ducked by the Key input." },
     { "Tether",      false, "Stereo width, mid/side balance and mono low end." },
     { "Revenant",    true,  "Echo of the Dead: when the input goes quiet, the last phrase comes back, ghosted." },
+    { "Banshee",     true,  "A singing, vowel-shaped resonance: make the sound talk, whisper or shriek." },
+    { "Rigor",       false, "Transient shaper: punch or soften the hits, lengthen or tighten the tails." },
 };
 
 juce::String trimFloat (float v, int decimals)
@@ -47,13 +49,13 @@ juce::StringArray modSourceNames()
              "EVP", "EVP Inverted", "Spectral Trigger", "Silence", "Transient",
              "Slot 1 Level", "Slot 2 Level", "Slot 3 Level", "Slot 4 Level",
              "Slot 5 Level", "Slot 6 Level", "Slot 7 Level", "Slot 8 Level",
-             "Manifest", "Planchette X", "Planchette Y" };
+             "Manifest", "Planchette X", "Planchette Y", "Ritual" };
 }
 
 juce::String modSourceShortName (int src)
 {
     static const char* names[] = { "-", "W1", "W2", "W3", "W4", "EVP", "EVP-", "SPEC", "SILENCE", "HIT",
-                                   "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "MANIFEST", "PX", "PY" };
+                                   "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "MANIFEST", "PX", "PY", "RITUAL" };
     return juce::isPositiveAndBelow (src, (int) MS_Count) ? names[src] : "-";
 }
 
@@ -192,6 +194,16 @@ juce::String formatValue (int pid, float v, int)
     if (unit == "s")   return trimFloat (v, 2) + " s";
     if (unit == "st")  return (v > 0.05f ? "+" : "") + trimFloat (v, 1) + " st";
     if (unit == "x")   return trimFloat (v, 1) + "x";
+    if (unit == "vowel")
+    {
+        // "1.40 E-I": the number first, so typed text parses back exactly.
+        static const char* names[] = { "A", "E", "I", "O", "U" };
+        const int a = juce::jlimit (0, 4, (int) std::floor (v + 0.005f));
+        const bool exact = std::abs (v - std::round (v)) < 0.005f;
+        const auto label = exact ? juce::String (names[juce::jlimit (0, 4, (int) std::lround (v))])
+                                 : juce::String (names[a]) + "-" + names[juce::jlimit (0, 4, a + 1)];
+        return trimFloat (v, 2) + " " + label;
+    }
     if (unit == "bit") return trimFloat (v, 1) + " bit";
     if (unit == "bpm") return trimFloat (v, 1) + " BPM";
     if (unit == "/s")  return trimFloat (v, 1) + " /s";

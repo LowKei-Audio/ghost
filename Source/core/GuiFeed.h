@@ -23,6 +23,8 @@ struct GuiFeed
     std::atomic<int> keyState { 0 };            // 1.2: 0 detect from the input, 1 from the Key, 2 Key chosen but none routed
     std::atomic<float> keyLevel { 0 };          // Key peak (linear), last block
     std::atomic<bool> revenantSpeaking { false };
+    std::atomic<float> ritual { 0 };            // 1.3: Ritual's value
+    std::atomic<int> ritualStep { 0 };          // 1.3: the step playing now
     std::array<std::atomic<float>, kNumSlots> slotLevel {};
     std::array<std::atomic<float>, kNumWanderers> wander {};
     std::array<std::atomic<float>, NUM_PARAMS> effNorm {};
