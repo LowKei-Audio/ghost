@@ -42,14 +42,20 @@ Name: "vst3"; Description: "VST3 plug-in (Serato Studio, FL Studio, Ableton Live
 Name: "clap"; Description: "CLAP plug-in (Bitwig Studio, Reaper, FL Studio)"; Types: full plugins custom
 Name: "standalone"; Description: "Standalone app with the audition player (no DAW needed)"; Types: full
 
+; Remove the README that earlier versions installed; the User Guide replaces it
+[InstallDelete]
+Type: files; Name: "{app}\README.pdf"
+Type: files; Name: "{app}\README.txt"
+Type: files; Name: "{group}\Ghost README.lnk"
+
 [Files]
 Source: "{#Artefacts}\VST3\Ghost.vst3\*"; DestDir: "{commoncf64}\VST3\Ghost.vst3"; Components: vst3; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Artefacts}\CLAP\Ghost.clap"; DestDir: "{commoncf64}\CLAP"; Components: clap; Flags: ignoreversion
 Source: "{#Artefacts}\Standalone\Ghost.exe"; DestDir: "{app}"; Components: standalone; Flags: ignoreversion
-Source: "..\README.pdf"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\README.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
+Source: "..\docs\Ghost_User_Guide.pdf"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\docs\Ghost_User_Guide.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
 
 [Icons]
 Name: "{group}\Ghost"; Filename: "{app}\Ghost.exe"; Components: standalone
-Name: "{group}\Ghost README"; Filename: "{app}\README.pdf"
+Name: "{group}\Ghost User Guide"; Filename: "{app}\Ghost_User_Guide.pdf"
 Name: "{group}\Uninstall Ghost"; Filename: "{uninstallexe}"
