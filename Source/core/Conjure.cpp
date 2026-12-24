@@ -53,6 +53,7 @@ int chainRank (int type)
         case MT_Hollow:      return 6;    // 1.6: rings in tune, before the movement and the space
         case MT_Apparition:  return 7;
         case MT_Poltergeist: return 8;
+        case MT_Knocker:     return 8;    // 1.7: knocks on the coloured sound
         case MT_Phantasm:    return 9;
         case MT_Haze:        return 10;
         case MT_Doppelganger:return 11;   // 1.5: the double of the coloured sound
@@ -61,6 +62,7 @@ int chainRank (int type)
         case MT_Echo:        return 14;
         case MT_Veil:        return 15;
         case MT_Wraith:      return 16;   // 1.5: the swell before the space
+        case MT_Limbo:       return 16;   // 1.7: the cloud before the space
         case MT_Ectoplasm:   return 17;
         case MT_Crypt:       return 18;
         case MT_Tether:      return 19;   // last: width of everything
@@ -88,14 +90,14 @@ float styleWeight (int style, int type)
     static const std::vector<W> haunted { { MT_Ectoplasm, 4 }, { MT_Apparition, 3 }, { MT_Revenant, 3 }, { MT_Veil, 3 }, { MT_Banshee, 2 },
                                           { MT_Phantasm, 2 }, { MT_Crypt, 4 }, { MT_Echo, 2 }, { MT_Pulse, 0.3f }, { MT_Breath, 0.3f },
                                           { MT_Rigor, 0.3f }, { MT_Casket, 0.3f }, { MT_Grave, 0.5f }, { MT_Tether, 0.5f }, { MT_Wither, 0.6f },
-                                          { MT_Wraith, 3 }, { MT_Doppelganger, 2 }, { MT_Hollow, 2 } };
+                                          { MT_Wraith, 3 }, { MT_Doppelganger, 2 }, { MT_Hollow, 2 }, { MT_Limbo, 3 } };
     static const std::vector<W> lofi { { MT_Wither, 8 }, { MT_Veil, 4 }, { MT_Poltergeist, 3 }, { MT_Shroud, 3 }, { MT_Haze, 3 }, { MT_Echo, 2 },
-                                       { MT_Grave, 2 }, { MT_Casket, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.8f }, { MT_Banshee, 0.5f } };
+                                       { MT_Grave, 2 }, { MT_Casket, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.8f }, { MT_Banshee, 0.5f }, { MT_Knocker, 2 } };
     static const std::vector<W> ambient { { MT_Ectoplasm, 4 }, { MT_Apparition, 3 }, { MT_Crypt, 6 }, { MT_Echo, 4 }, { MT_Haze, 3 }, { MT_Phantasm, 2 },
                                           { MT_Poltergeist, 0.2f }, { MT_Pulse, 0.3f }, { MT_Rigor, 0.2f }, { MT_Casket, 0.3f }, { MT_Wither, 0.4f },
-                                          { MT_Breath, 0.3f }, { MT_Wraith, 2 }, { MT_Hollow, 3 } };
+                                          { MT_Breath, 0.3f }, { MT_Wraith, 2 }, { MT_Hollow, 3 }, { MT_Limbo, 4 }, { MT_Knocker, 0.2f } };
     static const std::vector<W> rhythmic { { MT_Pulse, 6 }, { MT_Breath, 4 }, { MT_Poltergeist, 4 }, { MT_Rigor, 5 }, { MT_Echo, 3 }, { MT_Revenant, 2 },
-                                           { MT_Casket, 2 }, { MT_Shroud, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.6f }, { MT_Wraith, 2 } };
+                                           { MT_Casket, 2 }, { MT_Shroud, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.6f }, { MT_Wraith, 2 }, { MT_Knocker, 5 } };
     static const std::vector<W> vocal { { MT_Banshee, 14 }, { MT_Apparition, 3 }, { MT_Haze, 3 }, { MT_Echo, 3 }, { MT_Crypt, 3 }, { MT_Casket, 3 },
                                         { MT_Grave, 3 }, { MT_Veil, 1.5f }, { MT_Poltergeist, 0.3f }, { MT_Pulse, 0.3f }, { MT_Breath, 0.3f },
                                         { MT_Doppelganger, 3 } };
@@ -151,10 +153,10 @@ float drawParam (int pid, float current, rng::Rand& r, int style = CS_Any)
     // may not be routed).
     // 1.4: Casket's Detect stays as it is (the Key may not be routed), its gain at 0 dB
     // (Auto Makeup gives back the level), Grave's Output at 0 dB (the Output matches).
-    if (idEnds (pid, "_quality") || idIs (pid, "wi_os") || idIs (pid, "ecto_freeze") || idIs (pid, "br_source")
+    if (idEnds (pid, "_quality") || idIs (pid, "wi_os") || idIs (pid, "ecto_freeze") || idIs (pid, "lb_freeze") || idIs (pid, "br_source")
         || idIs (pid, "wi_trim") || idIs (pid, "sh_dj") || idIs (pid, "ck_key") || idIs (pid, "ck_makeup") || idIs (pid, "gv_out")
         || idIs (pid, "hl_mode"))
-        return idIs (pid, "ecto_freeze") || idIs (pid, "sh_dj") || idIs (pid, "ck_makeup") || idIs (pid, "gv_out") ? s.def : current;
+        return idIs (pid, "ecto_freeze") || idIs (pid, "lb_freeze") || idIs (pid, "sh_dj") || idIs (pid, "ck_makeup") || idIs (pid, "gv_out") ? s.def : current;
     if (const float c = styleChoice (style, pid, r); c >= 0.0f) return c;
 
     if (s.kind == Kind::Choice)
@@ -236,7 +238,7 @@ ConjureMeasure measureSound (const std::vector<float>& plain, bool withSilence)
     return m;
 }
 
-juce::StringArray conjureStyleNames() { return { "Any", "Haunted", "Lo-Fi", "Ambient", "Rhythmic", "Vocal" }; }
+juce::StringArray conjureStyleNames() { return { "Any", "Haunted", "Lo-Fi", "Ambient", "Rhythmic", "Vocal", "Favourites" }; }
 juce::StringArray mutateAmountNames() { return { "Subtle", "Medium", "Wild" }; }
 
 namespace
@@ -353,7 +355,20 @@ ConjureResult diceSound (const ConjureRequest& req)
     {
         rng::Rand r (rng::hash (req.seed, 0xD1CEu + (uint32_t) attempt));
         auto v = req.current;
-        for (int pid : paramsForModule (type)) v[(size_t) pid] = drawParam (pid, req.current[(size_t) pid], r, req.style);
+        // 1.7: Favourites: the module's settings from a starred preset that uses it.
+        std::vector<int> withType;
+        if (req.style == CS_Favourites)
+            for (int f = 0; f < (int) req.favourites.size(); ++f)
+                for (int s = 0; s < kNumSlots; ++s)
+                    if ((int) req.favourites[(size_t) f].size() == NUM_PARAMS
+                        && (int) std::lround (req.favourites[(size_t) f][(size_t) slotTypePid (s)]) == type) { withType.push_back (f); break; }
+        if (! withType.empty())
+        {
+            const auto& fav = req.favourites[(size_t) withType[(size_t) std::min ((int) withType.size() - 1, (int) (r.next01() * (float) withType.size()))]];
+            for (int pid : paramsForModule (type)) v[(size_t) pid] = fav[(size_t) pid];
+        }
+        else
+            for (int pid : paramsForModule (type)) v[(size_t) pid] = drawParam (pid, req.current[(size_t) pid], r, req.style == CS_Favourites ? CS_Any : req.style);
         ++result.attempts;
         const auto first = measureSound (v, true);
         if (! first.finite || first.tailDb > tailLimit || first.levelDb < -40.0f) continue;
@@ -373,6 +388,35 @@ ConjureResult diceSound (const ConjureRequest& req)
     }
     return result;
 }
+/** 1.7: Favourites. One starred preset (picked by the seed), its locked slots kept from the
+    sound now, then a Medium Mutate around it, matched to the preset's own level. */
+ConjureResult fromFavourite (const ConjureRequest& req, const std::vector<const std::vector<float>*>& favs)
+{
+    rng::Rand pick (rng::hash (req.seed, 0xFA70u));
+    auto base = *favs[(size_t) std::min ((int) favs.size() - 1, (int) (pick.next01() * (float) favs.size()))];
+    // Locked slots keep their module, its settings and its bypass; a favourite's other slot
+    // with the same module is emptied (a module runs once).
+    for (int s = 0; s < kNumSlots; ++s)
+    {
+        if (! req.locked[(size_t) s]) continue;
+        const int type = (int) std::lround (req.current[(size_t) slotTypePid (s)]);
+        for (int o = 0; o < kNumSlots; ++o)
+            if (o != s && ! req.locked[(size_t) o] && (int) std::lround (base[(size_t) slotTypePid (o)]) == type) base[(size_t) slotTypePid (o)] = (float) MT_None;
+        base[(size_t) slotTypePid (s)] = req.current[(size_t) slotTypePid (s)];
+        base[(size_t) slotBypassPid (s)] = req.current[(size_t) slotBypassPid (s)];
+        if (type > MT_None && type < MT_Count)
+            for (int pid : paramsForModule (type)) base[(size_t) pid] = req.current[(size_t) pid];
+    }
+    auto m = req;
+    m.current = std::move (base);
+    m.current[GL_BPM] = req.current[GL_BPM];
+    m.mutate = true;
+    m.mutateAmount = 1;
+    m.style = CS_Any;
+    auto result = mutateSound (m);
+    if (! result.ok) { result.plain = m.current; result.ok = true; result.levelDb = 0.0f; }   // the favourite as it is
+    return result;
+}
 } // namespace
 
 ConjureResult conjure (const ConjureRequest& req)
@@ -382,7 +426,14 @@ ConjureResult conjure (const ConjureRequest& req)
     if ((int) req.current.size() != NUM_PARAMS) return result;
     if (req.mutate) return mutateSound (req);
     if (req.diceSlot >= 0 && req.diceSlot < kNumSlots) return diceSound (req);
-    const int style = std::clamp (req.style, 0, (int) CS_Count - 1);
+    int style = std::clamp (req.style, 0, (int) CS_Count - 1);
+    if (style == CS_Favourites)
+    {
+        std::vector<const std::vector<float>*> favs;
+        for (const auto& f : req.favourites) if ((int) f.size() == NUM_PARAMS) favs.push_back (&f);
+        if (favs.empty()) style = CS_Any;   // nothing starred: draw as Any
+        else return fromFavourite (req, favs);
+    }
 
     for (int attempt = 0; attempt < 8; ++attempt)
     {

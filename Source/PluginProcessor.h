@@ -27,6 +27,7 @@ struct UiSettings
     std::atomic<int> ritualLane { 0 };         // 1.4: the lane the Ritual tab shows
     std::atomic<int> sceneQuant { 2 };         // 1.6: Scenes switch 0 now, 1 on the beat, 2 on the bar
     std::atomic<int> sceneMorph { 0 };         // 1.6: 0 Off, 1 1/4, 2 1/2, 3 1 Bar, 4 2 Bars
+    std::atomic<int> scenesView { 0 };         // 1.7: the Scenes tab shows 0 the pads, 1 the XY morph
 };
 
 class GhostProcessor final : public juce::AudioProcessor,
@@ -136,12 +137,29 @@ public:
     // modulation are never recorded (they make no gestures). 64 steps.
     bool undo();
     bool redo();
+    // ---- 1.7: Euclidean Ritual and lane copy / paste (message thread) ----------------------
+    /** Fills lane's active steps with `hits` spread evenly, rotated by `rotate`, in a view's
+        terms (0 Level: 100% / 0%, 1 Chance: 100% / 0%, 2 Ratchet: 2 / 1). `newStep` opens
+        the undo step (the first change of a Euclid session); later calls join it. */
+    void applyEuclid (int lane, int view, int hits, int rotate, bool newStep);
+    void copyLane (int lane);
+    void pasteLane (int lane);
+    bool canPasteLane() const;
+    /** 1.7: what each step in the history did, newest first (Undo's list, or Redo's). */
+    juce::StringArray historyLabels (bool redoSide) const;
+    /** 1.7: several steps at once (from the history list); returns how many were taken. */
+    int undoSteps (int count);
+    int redoSteps (int count);
     bool canUndo() const;
     bool canRedo() const;
 
     // ---- Dice (1.6) -------------------------------------------------------------------
     /** Re-rolls the settings of one slot's module, level-kept (worker thread, like Conjure). */
     void dice (int slot);
+    /** 1.7: the starred presets (names) the Favourites Style draws from (the GUI keeps it current). */
+    void setFavourites (const juce::StringArray& names);
+    /** 1.7: a factory or user preset's plain values by name (empty if there is none). */
+    std::vector<float> presetPlain (const juce::String& name) const;
     ConjureResult diceNow (int slot, uint32_t seed);
 
     // ---- Scenes (1.6; message thread; saved with the project) ---------------------------
@@ -150,6 +168,11 @@ public:
     /** Stores the live sound in Scene k. */
     void storeScene (int k);
     void clearScene (int k);
+    /** 1.7: Scene Morph. Hands the engine the four corners' Scenes (when they changed), and
+        writes the morphed sound to the parameters when Morph is switched off. The timer
+        calls both; the tests too. */
+    void syncMorphCorners();
+    void commitMorph();
     /** Recalls Scene k, on the beat or bar (ui.sceneQuant), morphing (ui.sceneMorph). */
     bool recallScene (int k);
     int activeScene() const noexcept { return activeSceneIdx.load(); }       // -1 = none
@@ -162,6 +185,10 @@ public:
     float lastConjureLevelDb() const noexcept { return conjureLevel.load(); }
     /** Applies a finished background Conjure (called by the timer; tests may call it). */
     void applyPendingConjure();
+    /** Tests: close the open undo transaction now (the timer does it each tick). */
+    void commitTransactionForTest() { commitTransaction(); }
+    /** Everything except the pads, the Scene number and (1.7) Scene Morph's controls. */
+    bool isSoundParameter (int index) const;
 
 private:
     void timerCallback() override; // applies MIDI-learned CC values on the message thread
@@ -170,7 +197,6 @@ private:
     /** `releasePads`: presets never press a pad; a project restores exactly what was saved. */
     void applySoundTree (const juce::ValueTree& tree, bool releasePads);
     void handleMidi (const juce::MidiBuffer& midi, bool playPads);
-    bool isSoundParameter (int index) const;
     std::vector<float> captureValues() const;
     void applyValues (const std::vector<float>& values);
     void writeCompare (juce::ValueTree& root) const;
@@ -222,7 +248,7 @@ private:
     void startConjure (ConjureRequest req, int kind);
     int pendingKind = 0;                                    // (sessionLock) what conjureReady is: 0 Conjure, 1 Mutate, 2 Dice
     std::array<std::atomic<bool>, kNumSlots> slotLocks {};
-    struct UndoEntry { std::vector<float> values; juce::String name; };   // normalised values and the preset name
+    struct UndoEntry { std::vector<float> values; juce::String name; juce::String label; };   // normalised values, the preset name, what the step did (1.7)
     std::vector<UndoEntry> undoStack, redoStack;            // (sessionLock) newest last
 
     // Undo (1.6): a transaction opens on the first gesture and closes at the next timer tick.
@@ -236,7 +262,10 @@ private:
     GestureWatcher gestureWatcher { *this };
     void onGesture (bool starting);
     void commitTransaction();
-    void pushUndo (const std::vector<float>& before, const juce::String& name);
+    void pushUndo (const std::vector<float>& before, const juce::String& name, const juce::String& label = "Edit");
+    juce::String describeEdit (const std::vector<float>& before, const std::vector<float>& after) const;
+    void commitTransactionConst() const { const_cast<GhostProcessor*> (this)->commitTransaction(); }
+    int pendingDiceSlot = -1;
     void applySnapshot (const UndoEntry& e);
     int openGestures = 0;                                   // (sessionLock)
     bool txOpen = false;                                    // (sessionLock)
@@ -256,7 +285,13 @@ private:
     std::thread conjureThread;
     std::unique_ptr<ConjureResult> conjureReady;            // (sessionLock) waiting for the timer
     int conjureCount = 0;
+    juce::StringArray favouriteNames;                       // 1.7 (sessionLock)
+    int scenesVersion = 0, stagedScenesVersion = -1;        // 1.7 (sessionLock)
+    std::vector<float> laneClipboard;                       // 1.7: a copied Ritual lane (sessionLock)
+    std::array<int, 4> stagedCorners { -1, -1, -1, -1 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GhostProcessor)
 };
+/** 1.7: an Euclidean rhythm: `hits` spread evenly over `steps`, rotated later by `rotate`. */
+std::vector<bool> euclideanPattern (int hits, int steps, int rotate);
 } // namespace ghost

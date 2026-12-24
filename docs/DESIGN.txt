@@ -1,4 +1,4 @@
-Ghost: Design Specification (v1.6)
+Ghost: Design Specification (v1.7)
 
 LowKei Audio. VST3 and CLAP plugin plus a Windows standalone. Phase 1 (design) approved 2026-10-26.
 Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline:
@@ -12,7 +12,10 @@ backlog). v1.5.0 adds Wraith (reverse swell), Doppelganger (a drifting double), 
 Mids, Highs), Spectral Paint for Ectoplasm (the backlog's spectral paint), Ritual ratchets, a
 gain-reduction bar on Casket's tile and preset search. v1.6.0 adds Hollow (a tuned resonator),
 Scenes (eight sounds switched on the beat or bar), Paint Sweep, the Lows, Mids and Highs mod
-sources, Undo and Redo for every edit, Dice per module and preset favourites.
+sources, Undo and Redo for every edit, Dice per module and preset favourites. v1.7.0 adds Knocker
+(tempo-synced slice glitch), Limbo (granular drone with Freeze), Scene Morph (an XY pad across four
+Scenes), Mid/Side Feed, the MIDI mod sources, Euclidean Ritual with lane copy and paste, a named
+undo history and the Favourites Style for Conjure and Dice.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -53,17 +56,19 @@ This positions Ghost apart from its siblings: Hall of Illusions (ghost voices, e
 
 Spirit (haunted)
 
-  Module               Core                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             Key controls
-  -------------------- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- ---------------------------------------------------------------------------------------------------------
-  Ectoplasm            STFT spectral body with a phase-vocoder frequency per bin. Max-hold swell, frequency-dependent decay, non-accumulating phase shimmer, sustain auto-gain.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         Freeze, Smear, Decay (to infinite), Decay Shape, Tilt, Haunt Silence, Quality (Eco / HQ / Low Latency)
-  Apparition           Granular pitch from a 4.5 s buffer, up to 64 grains, scale quantisation. Formant mode: YIN pitch detection with sub-sample interpolation plus pitch-synchronous grains centred on pitch marks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   Pitch, Grain Size, Density, Pitch Spread, Reverse, Scale, Key, Delay, Feedback, Width, Formant, Quality
-  Phantasm             Through-zero flanger and 6-stage asymmetric phaser; Pass-Through (pan + Doppler + air loss sweep).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               Mode, Sync, Rate, Depth, Feedback, Asymmetry, Stereo, Pass-Through, Pass Speed
-  Poltergeist          Transient detector (fast vs slow envelope) triggers bursts of crushed, pitched, panned, sometimes reversed echoes that stop dead.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                Sensitivity, Bits, Downsample, Burst Length, Repeats, Spacing, Chaos, Decay
-  Veil                 Distance and occlusion: Next Room, Behind Wall, Underwater, Old Radio.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           Mode, Distance, Occlusion, Wobble
-  Banshee (1.3)        Three TPT band-pass formants per channel (F1-F3 of a tenor's A-E-I-O-U, interpolated; k x bp for unity gain at the centre), scaled by Voice (frequencies x 2^(st/12), bandwidths x its square root) and narrowed by Resonance (0.6x to 3x Q). Shriek: a high-Q band-pass at 1.35 x F3 through tanh drive. Whisper: xorshift noise, seeded from the timeline per chunk, shaped by a 4 ms / 80 ms envelope of the input, replaces part of the input. A 300 ms mean-square auto-gain (0 to +24 dB) holds the wet level near the input's. Coefficients per 32-sample chunk.                                                                                                                                                                                                                                          Vowel, Voice, Resonance, Shriek, Whisper
-  Wraith (1.5)         A rising, gated reverb (the real-time "reverse reverb"). 4 all-pass diffusers per channel (142/107/379/277 samples at 48 kHz, the right channel 7% longer) into a 4-line Householder FDN (1557/1617/1491/1422 samples, fixed, so Size can be modulated without moving a read head), damped by a one-pole at 1.5 x Tone, output low-passed at Tone. T60 0.4 x 10^Size s. Gain = phase^e x sqrt(2e+1) x 0.65 (e = 0.6 + 3.4 x Rise; the factor undoes the curve's RMS), with a 4 ms raised-cosine cut at the segment's end. Beat: phase = frac(beat / Length) from the timeline. Hits: a segment starts when Ghost's transient detector exceeds 0.9 - 0.75 x Sensitivity (re-armed below half of it, 60 ms apart) and closes Length later. The reverb always runs, so a swell is never a cold start. No latency.   Trigger, Length, Size, Rise, Tone, Sensitivity
-  Doppelganger (1.5)   A mono double (L+R)/2 read from a 1.4 s line by a two-head rotating pitch shifter (50 ms window, Hann-crossfaded heads half a window apart, centred on Delay, so at 0 ct the double is exactly Delay late). Detune and Delay drift by value noise of the timeline (0.17 Hz, 0.13 Hz; Drift scales them up to 80% and 15%); Wander pans it by value noise at 0.09 Hz (equal power). The delay, detune and pan targets glide (30 ms one-pole per chunk), so a loop wrap or seek, which moves the noise to another time, slides the double instead of jolting it. Late Answer: per beat, unit(hash64(seed, beat)) < Late x 0.5 adds 250-600 ms, taken by the other of two voices with a 40 ms crossfade. Tone: one-pole high cut.                                                                                   Delay, Detune, Drift, Wander, Late Answer, Tone
-  Revenant (1.2)       "Echo of the Dead". A 12 s stereo memory of what the slot hears. When Silence rises (input or Key), the phrase ending 100 ms after the last sample above the Silence threshold, Length beats long, is frozen and replayed: linear-interpolated varispeed, 10 ms edge fades, a 90 Hz high-pass and the Tone low-pass, each repeat quieter by Decay. Recording pauses while it speaks; sound returning stops it within 30 ms. A phrase is replayed once.                                                                                                                                                                                                                                                                                                                                                           Length (1 beat to 4 bars), Direction, Pitch, Tone, Repeats, Decay
+  Module               Core                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      Key controls
+  -------------------- --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- ---------------------------------------------------------------------------------------------------------
+  Ectoplasm            STFT spectral body with a phase-vocoder frequency per bin. Max-hold swell, frequency-dependent decay, non-accumulating phase shimmer, sustain auto-gain.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  Freeze, Smear, Decay (to infinite), Decay Shape, Tilt, Haunt Silence, Quality (Eco / HQ / Low Latency)
+  Apparition           Granular pitch from a 4.5 s buffer, up to 64 grains, scale quantisation. Formant mode: YIN pitch detection with sub-sample interpolation plus pitch-synchronous grains centred on pitch marks.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            Pitch, Grain Size, Density, Pitch Spread, Reverse, Scale, Key, Delay, Feedback, Width, Formant, Quality
+  Phantasm             Through-zero flanger and 6-stage asymmetric phaser; Pass-Through (pan + Doppler + air loss sweep).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        Mode, Sync, Rate, Depth, Feedback, Asymmetry, Stereo, Pass-Through, Pass Speed
+  Poltergeist          Transient detector (fast vs slow envelope) triggers bursts of crushed, pitched, panned, sometimes reversed echoes that stop dead.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         Sensitivity, Bits, Downsample, Burst Length, Repeats, Spacing, Chaos, Decay
+  Veil                 Distance and occlusion: Next Room, Behind Wall, Underwater, Old Radio.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    Mode, Distance, Occlusion, Wobble
+  Banshee (1.3)        Three TPT band-pass formants per channel (F1-F3 of a tenor's A-E-I-O-U, interpolated; k x bp for unity gain at the centre), scaled by Voice (frequencies x 2^(st/12), bandwidths x its square root) and narrowed by Resonance (0.6x to 3x Q). Shriek: a high-Q band-pass at 1.35 x F3 through tanh drive. Whisper: xorshift noise, seeded from the timeline per chunk, shaped by a 4 ms / 80 ms envelope of the input, replaces part of the input. A 300 ms mean-square auto-gain (0 to +24 dB) holds the wet level near the input's. Coefficients per 32-sample chunk.                                                                                                                                                                                                                                                                                                                                   Vowel, Voice, Resonance, Shriek, Whisper
+  Wraith (1.5)         A rising, gated reverb (the real-time "reverse reverb"). 4 all-pass diffusers per channel (142/107/379/277 samples at 48 kHz, the right channel 7% longer) into a 4-line Householder FDN (1557/1617/1491/1422 samples, fixed, so Size can be modulated without moving a read head), damped by a one-pole at 1.5 x Tone, output low-passed at Tone. T60 0.4 x 10^Size s. Gain = phase^e x sqrt(2e+1) x 0.65 (e = 0.6 + 3.4 x Rise; the factor undoes the curve's RMS), with a 4 ms raised-cosine cut at the segment's end. Beat: phase = frac(beat / Length) from the timeline. Hits: a segment starts when Ghost's transient detector exceeds 0.9 - 0.75 x Sensitivity (re-armed below half of it, 60 ms apart) and closes Length later. The reverb always runs, so a swell is never a cold start. No latency.                                                                                            Trigger, Length, Size, Rise, Tone, Sensitivity
+  Doppelganger (1.5)   A mono double (L+R)/2 read from a 1.4 s line by a two-head rotating pitch shifter (50 ms window, Hann-crossfaded heads half a window apart, centred on Delay, so at 0 ct the double is exactly Delay late). Detune and Delay drift by value noise of the timeline (0.17 Hz, 0.13 Hz; Drift scales them up to 80% and 15%); Wander pans it by value noise at 0.09 Hz (equal power). The delay, detune and pan targets glide (30 ms one-pole per chunk), so a loop wrap or seek, which moves the noise to another time, slides the double instead of jolting it. Late Answer: per beat, unit(hash64(seed, beat)) < Late x 0.5 adds 250-600 ms, taken by the other of two voices with a 40 ms crossfade. Tone: one-pole high cut.                                                                                                                                                                            Delay, Detune, Drift, Wander, Late Answer, Tone
+  Knocker (1.7)        Slices of Grid (1/32 to 1/4 note) on the timeline; per slice, hash64(Seed ^ salt, slice) decides: knock (< Density), then reverse (< Reverse, the slice before backwards), bend (Pitch > 0 and < 0.25 + 0.5 Chaos: the slice before at 2^(st/12), st up to +-Pitch, Chaos > 0.6 may drop an octave) or stutter (the slice's first 1/R repeated, R from 2, 3, 4, 6, 8 up to Repeats, the largest at Chaos 0; each repeat down 18% x Chaos). Reads a 2-slice (3 s at 40 bpm) stereo record, positions counted in whole samples from the slice's first sample (the boundary is found from the beat, which can wobble back by a hair between chunks: ignored unless the host jumped). 2.5 ms raised-cosine edges on every repeat and on the dry/knock change; a jump keeps the old head 10 ms and crossfades. Linear Mix (a dry slice is the input exactly).                                                  Grid, Density, Chaos, Repeats, Reverse, Pitch
+  Limbo (1.7)          A 3 s stereo record; grains (Hann, 24 at most, mono source) scheduled on the sample timeline at k x sr / Density, jittered +-17% by hash64(Seed, k); each reads Drift-scattered positions behind the input (live: 10 ms + the distance a faster grain closes, plus up to 50 ms + 0.7 s x Drift; frozen: anywhere in the held 0.9 s, clear of the last 30 ms). Pitch: +-Drift/4 semitone, and Voice Blend of the grains at the Voice (+12, -12, +7 or either octave). A grain's distance back moves by its rate each sample and by one with each recorded sample, applied with that sample's push (stopping the recording never skips a sample: that was a 1-sample hiccup, heard as a click). Freeze: the recording fades out over 20 ms (raised cosine) and stops; grains close behind the input fade out before they reach its end. Output 1 / sqrt(overlap x 0.375), a 1-pole Tone, equal-power Mix.   Freeze (a mod target), Grain Size, Density, Drift, Voices, Voice Blend, Spread, Tone
+  Revenant (1.2)       "Echo of the Dead". A 12 s stereo memory of what the slot hears. When Silence rises (input or Key), the phrase ending 100 ms after the last sample above the Silence threshold, Length beats long, is frozen and replayed: linear-interpolated varispeed, 10 ms edge fades, a 90 Hz high-pass and the Tone low-pass, each repeat quieter by Decay. Recording pauses while it speaks; sound returning stops it within 30 ms. A phrase is replayed once.                                                                                                                                                                                                                                                                                                                                                                                                                                                    Length (1 beat to 4 bars), Direction, Pitch, Tone, Repeats, Decay
 
 Body (everyday)
 
@@ -86,12 +91,14 @@ Common to every module:
 
 -   Mix. Equal-power for decorrelated effects (Ectoplasm, Apparition, Phantasm, Echo, Crypt, Haze);
     linear where the wet signal is correlated with the dry.
--   Feed. Full, Transients or Sustain, and (1.5) Lows, Mids or Highs. A split processes only that
-    part of the signal, and the rest bypasses the module, latency-compensated. The bands are a
-    Linkwitz-Riley LR4 split per slot (two global crossovers, 40 Hz-1 kHz and 1-12 kHz, the high one
-    kept at least 1.5x the low): low = AP(f2)(LR4 low at f1), mid and high = LR4 at f2 of the LR4
-    high at f1, so the three sum to an all-pass (flat in level). Full, Transients and Sustain are
-    unchanged.
+-   Feed. Full, Transients or Sustain, (1.5) Lows, Mids or Highs, and (1.7) M/S Mid or M/S Side: Mid
+    feeds (L+R)/2 to both inputs and adds the module's output to the side (L-R)/2, untouched; Side
+    feeds (s, -s) and keeps only the side part of the output, (oL - oR)/2, so the centre is exactly
+    the input's. A split processes only that part of the signal, and the rest bypasses the module,
+    latency-compensated. The bands are a Linkwitz-Riley LR4 split per slot (two global crossovers,
+    40 Hz-1 kHz and 1-12 kHz, the high one kept at least 1.5x the low): low = AP(f2)(LR4 low at f1),
+    mid and high = LR4 at f2 of the LR4 high at f1, so the three sum to an all-pass (flat in level).
+    Full, Transients and Sustain are unchanged.
 -   Bypass. Per slot.
 
 A module can sit in only one slot. Choosing it for another slot moves it.
@@ -100,24 +107,25 @@ A module can sit in only one slot. Choosing it for another slot moves it.
 
 4. Modulation (Haunt)
 
-  Source                     Behaviour
-  -------------------------- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-  Wanderer 1-4               Smooth value noise (Catmull-Rom). Speed, Min, Max, Nerve (adds a faster layer). Phase integrates speed and is re-anchored to the timeline after a seek.
-  EVP / EVP Inverted         Envelope follower with attack and release.
-  Spectral Trigger           Band-passed envelope (low and high edges).
-  Silence                    1 when the input stays under the threshold for the hold time.
-  Transient                  Pulse on each detected hit.
-  Slot 1-8 Level             What each slot adds to the signal (Cross-Haunt).
-  Detect From (1.2)          Input or Key. With Key, EVP, EVP Inverted, Spectral, Silence and Transient come from a second, identical detector on the Key (run whenever a Key is routed, so it is settled when you switch), and so do Afterlife, Haunt Silence and Revenant. Wanderers and the Feed splits stay on the input. No Key routed: Input.
-  Manifest, Planchette X/Y   The macro and the board position.
-  Ritual (1.3)               A 16-step sequencer read from the beat position: step = floor(beat / step length), with every second step delayed by Swing x half a step, modulo Steps, so it is locked to the timeline (bounces match, any block size). Glide: a one-pole at the chunk rate with a time constant of 3 ms (a hard step on a mix or a filter would click) up to the whole step. Rate 1/32 to 1 Bar. Appended as source 21.
-  Lows, Mids, Highs (1.6)    The input (mono) split by its own LR4 at the Band Feed crossovers; peak followers, 5 ms attack, 120 ms release, as 0..1 over -60..0 dB. Sources 23-25. They follow the input even with Detect on Key.
-  Ritual ratchets (1.5)      Per step, per lane, 1 to 4 (32 parameters, default 1). A step with n > 1 is split into n pulses; the step's value for the first half of each, 0 for the second, evaluated per chunk from the position in the (swung) step. Skipped steps (Chance) hold without pulses.
-  Ritual 2 (1.4)             A second lane of the same sequencer (Ritual takes a lane index), with its own Rate, Steps (default 12, for a polyrhythm against 16), Glide, Swing and steps. Appended as source 22.
-  Step Chance (1.4)          Per step, per lane (32 parameters, default 100%). Absolute step a plays when unit(hash64(Seed ^ lane salt, a)) < its chance; a skipped step holds the value of the last step that played (a walk back, capped at 64 steps, redone only when the step changes). A pure function of seed, lane and timeline step: the same skips every pass, from any start point, at any block size. At 100% the lane is exactly the 1.3 Ritual.
+  Source                                             Behaviour
+  -------------------------------------------------- ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  Wanderer 1-4                                       Smooth value noise (Catmull-Rom). Speed, Min, Max, Nerve (adds a faster layer). Phase integrates speed and is re-anchored to the timeline after a seek.
+  EVP / EVP Inverted                                 Envelope follower with attack and release.
+  Spectral Trigger                                   Band-passed envelope (low and high edges).
+  Silence                                            1 when the input stays under the threshold for the hold time.
+  Transient                                          Pulse on each detected hit.
+  Slot 1-8 Level                                     What each slot adds to the signal (Cross-Haunt).
+  Detect From (1.2)                                  Input or Key. With Key, EVP, EVP Inverted, Spectral, Silence and Transient come from a second, identical detector on the Key (run whenever a Key is routed, so it is settled when you switch), and so do Afterlife, Haunt Silence and Revenant. Wanderers and the Feed splits stay on the input. No Key routed: Input.
+  Manifest, Planchette X/Y                           The macro and the board position.
+  Ritual (1.3)                                       A 16-step sequencer read from the beat position: step = floor(beat / step length), with every second step delayed by Swing x half a step, modulo Steps, so it is locked to the timeline (bounces match, any block size). Glide: a one-pole at the chunk rate with a time constant of 3 ms (a hard step on a mix or a filter would click) up to the whole step. Rate 1/32 to 1 Bar. Appended as source 21.
+  Lows, Mids, Highs (1.6)                            The input (mono) split by its own LR4 at the Band Feed crossovers; peak followers, 5 ms attack, 120 ms release, as 0..1 over -60..0 dB. Sources 23-25. They follow the input even with Detect on Key.
+  MIDI Note, Velocity, Mod Wheel, Pitch Bend (1.7)   From the MIDI input (any channel): the last note-on (note / 127; pads 36-40 excluded) and its velocity, held; CC 1 / 127; pitch wheel / 16383. One-pole smoothed (5 ms) per chunk. Sources 26-29. Read at block start, like the pads and Hollow's notes.
+  Ritual ratchets (1.5)                              Per step, per lane, 1 to 4 (32 parameters, default 1). A step with n > 1 is split into n pulses; the step's value for the first half of each, 0 for the second, evaluated per chunk from the position in the (swung) step. Skipped steps (Chance) hold without pulses.
+  Ritual 2 (1.4)                                     A second lane of the same sequencer (Ritual takes a lane index), with its own Rate, Steps (default 12, for a polyrhythm against 16), Glide, Swing and steps. Appended as source 22.
+  Step Chance (1.4)                                  Per step, per lane (32 parameters, default 100%). Absolute step a plays when unit(hash64(Seed ^ lane salt, a)) < its chance; a skipped step holds the value of the last step that played (a walk back, capped at 64 steps, redone only when the step changes). A pure function of seed, lane and timeline step: the same skips every pass, from any start point, at any block size. At 100% the lane is exactly the 1.3 Ritual.
 
--   Routes. 8 routes, each with a source, a target (157 destinations in 1.6; 151 in 1.5; 139 in 1.4;
-    123 in 1.3), a depth of -100% to +100%, and a bipolar switch.
+-   Routes. 8 routes, each with a source, a target (171 destinations in 1.7; 156 in 1.6; 151 in 1.5;
+    139 in 1.4; 123 in 1.3), a depth of -100% to +100%, and a bipolar switch.
 -   Drag and drop. Dragging a source chip onto a knob creates or reuses a route.
 -   Knob display. Each knob shows one coloured band per route and a live position dot.
 
@@ -183,6 +191,31 @@ so the engine takes it itself:
 The Scene parameter (Int 0-8, not a sound parameter) is the host's way in: a change from the host
 (not from Ghost's own commit) is a recall request, taken on the message thread.
 
+5e. Scene Morph (1.7)
+
+Four corners (A top-left, B top-right, C bottom-left, D bottom-right), each a Scene by number (Morph
+Corner A-D, default 1-4). The processor hands the engine the corners' plain values when the corner
+choices or the Scenes change (a version count; the timer checks). Per chunk, while Morph is on and
+no Scene recall is running, the engine writes the overlay (the same one Scenes use): every Float
+sound parameter is the bilinear blend of the corners in normalised units, w = ((1-x)(1-y), x(1-y),
+(1-x)y, xy), x and y the effective Scene Morph X and Y (so they can be modulated); every other sound
+parameter is the nearest corner's. A change of nearest corner (with 0.08 of weight hysteresis) that
+changes a stepped parameter goes through the sound-change gate; the swap applies the new corner's
+stepped values. An empty corner plays the host's own values. Off: the engine keeps the morphed
+overlay and publishes it; the processor writes it to the host parameters (one undo step) and
+releases. A Scene recall switches Morph off; its machinery takes over the overlay from wherever the
+morph left it. Scene Morph's seven controls are not sound parameters (no undo, not in Scenes).
+
+5f. Euclid, lane copy, history (1.7)
+
+Euclid fills a lane's active steps with Bjorklund's pattern (hits spread over steps, the usual
+written form: E(3,8) = x..x..x., E(5,8) = x.xx.xx.), rotated later; in the view shown (Level 1/0,
+Chance 1/0, Ratchet 2/1). One undo step per Euclid box. Copy and paste carry a lane's 52 parameters.
+Each undo entry carries a label: a gesture-moment's single control by name (with its module), or
+what it changed (Ritual pattern, Spectral Paint, Slot n module, n controls); presets, Scenes,
+Conjure, Mutate, Dice, Euclid, paste and Morph label their own. Undo carries the label to Redo and
+back. undoSteps(n) / redoSteps(n) take several at once.
+
 5d. Undo (1.6)
 
 One history of whole-sound snapshots (normalised values and the preset name), 64 deep, for the
@@ -230,6 +263,14 @@ gate), Rigor, Poltergeist and Breath, always two routes from Ritual or Ritual 2 
 and some Chance; Vocal favours Banshee (x10), formant-true Apparition, Haze, plates, Casket and
 Grave. Lo-Fi and Rhythmic draw at least two Body modules. Any is the 1.3 draw (plus the new modules
 and Ritual 2 as a route source).
+
+Favourites (1.7). A Style, appended (CS_Favourites). The GUI hands the processor the starred names
+(a user setting, not the session) before Conjure or Dice; the request carries each one's plain
+values (a factory preset over the defaults, or a user preset file). Conjure picks one by the seed,
+keeps the locked slots (and empties a favourite's other slot with a locked module), and runs Mutate
+(Medium) around it with the favourite's own level as the target; if no mutation passes, the
+favourite as it is. Dice copies the module's settings from a starred preset that uses that module,
+or draws as Any. None starred: Any.
 
 Dice (1.6). One slot's module is drawn as Conjure draws a module (in the Style), the rest untouched;
 the level target is the sound's own level before, as Mutate's; up to 8 attempts.
@@ -470,14 +511,35 @@ Right-click a pad to latch it.
     Measured after: 440.1 Hz.
 44. Release compatibility check (v1.6). Every 1.5 preset and three saved 1.5 sessions were rendered
     by 1.5.0 and by 1.6 on one machine: all 90 identical (tests/data/compat_1_5_0.txt).
+45. Knocker reads whole samples from the slice's start (v1.7). The slice boundary is found from the
+    beat, in floating point, and a chunk's beat can land a hair before the last one ended: the
+    boundary is taken once (a step back without a jump is ignored), and every read is counted in
+    samples from the slice's first sample, so a stutter repeats exactly and a bounce matches at any
+    block size.
+46. Limbo is not a second Ectoplasm (v1.7). Ectoplasm freezes a spectrum: still, glassy. Limbo
+    freezes grains: the held second keeps its texture and wanders. Both stay.
+47. A grain's distance back follows the push of the sample it reads (v1.7). Advanced after the read
+    assuming the next sample would be recorded, a grain skipped one sample when Freeze stopped the
+    recording: a click (5.3 in the static check's restart of Ritual Freeze, where Ritual freezes
+    during the stopped transport). Each sample now adds the push it actually made before the read.
+48. Scene Morph blends in normalised units (v1.7). Half way between two corners is half way along
+    each knob, as the Spirit Board and A/B morph do (for Output, -24..+12 dB on a skewed knob, half
+    way between 0 and -12 dB is -5.3 dB, not -6).
+49. Euclid writes the view shown (v1.7). The same box fills levels, chances or ratchets, so a
+    Euclidean rhythm can gate a pattern (Chance) without redrawing its values.
+50. Favourites live in the user's settings, not the project (v1.7). They are the user's taste across
+    projects; the request copies the starred sounds so the Conjure thread reads nothing shared.
+51. Release compatibility check (v1.7). Every 1.6 preset and three saved 1.6 sessions were rendered
+    by 1.6.0 and by 1.7 on one machine: all 102 identical (tests/data/compat_1_6_0.txt).
 
 ----------------------------------------------------------------------------------------------------
 
 9. Parameter rules
 
--   420 parameters, all automatable. v1.6 added 11: Hollow's 9, Paint Sweep and the Scene number.
-    Scenes, the undo history and favourites are not parameters (session state, the session again,
-    and the user's settings file).
+-   445 parameters, all automatable. v1.7 added 25: Knocker's 8, Limbo's 10 and Scene Morph's 7 (On,
+    X, Y, Corners A-D). The Scenes view, the copied lane and the history are not parameters.
+-   v1.6 added 11: Hollow's 9, Paint Sweep and the Scene number. Scenes, the undo history and
+    favourites are not parameters (session state, the session again, and the user's settings file).
 -   v1.5 added 82: Wraith's 8, Doppelganger's 8, the two Band split crossovers, 32 paint bands and
     32 ratchets (16 per lane). The paint, the splits and the ratchets are not mod targets. The Feed
     choice lists gained Lows, Mids and Highs at the end.
@@ -501,20 +563,20 @@ Right-click a pad to latch it.
 
 ----------------------------------------------------------------------------------------------------
 
-9b. Verification (1.6.0)
+9b. Verification (1.7.0)
 
   Check                                                                     Result
-  ------------------------------------------------------------------------- --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-  GhostTests, full suite                                                    416 checks, all pass (it includes the 1.3 to 1.6 checks)
-  GhostTests 1.6                                                            All pass: Hollow (combs at the chord's notes, ringing in tune, A4 at 440.1 Hz, Decay -32.6 dB 0.6 s on at 1.2 s, MIDI tuning with note 38 still a pad, the Key before any note, wet +0.9 dB, bit-identical); Paint Sweep (the painted region moves by the octaves asked, a mod target); Lows, Mids, Highs (0.82, 0.81, 0.81 on their bands); Scenes (on the next beat to within a few milliseconds; a module change on the bar through the fade with click ratio 1.00; morph -5.3 dB half way; at once when stopped; the Scene parameter; saved with the project; a recall is one undo step); Undo and Redo; Dice (one module, level -0.00 dB, Undo exact); favourites; the 12 new presets within 2 dB
-  Static (every preset, loop wraps, restarts, host resets, sound changes)   0 clicks over every preset (99) and every change; worst ratios wrap 1.40, restart 1.39, host reset 1.00, sound change 0.98. It caught Hollow gliding from the last sound's notes in 32-sample steps (3.30 into Tuned Drums): a new sound now starts in tune and the glide is read per sample
-  Compatibility with 1.5.0                                                  90 of 90 renders identical (worst difference 1.7e-18)
-  GhostHostCheck (VST3 host)                                                45 checks, all pass (99 programs)
+  ------------------------------------------------------------------------- ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  GhostTests, full suite                                                    483 checks, all pass (it includes the 1.3 to 1.7 checks)
+  GhostTests 1.7                                                            50 checks, all pass: Knocker (Density 0 is the input within float rounding; a stutter repeats the slice start to 1e-7; a reverse is the slice before, backwards, to 1e-7; 52% of 528 slices knock at Density 0.5, all three kinds; level +0.1 dB; bit-identical at block sizes 512 and 37); Limbo (live -0.6 dB; frozen -0.1 dB 2 to 4 s after the input stopped, the cloud gone without it; still 438.8 Hz from 440; a 1 kHz input 53.6 dB under the held tone; Octave Up at 881.6 Hz; Freeze on and off 0.07 and 0.12 against the 2.5 click limit; bit-identical); Mid/Side Feed (the centre down 23.7 dB with the sides exact to 1e-6; the sides down 90 dB with the centre exact); the MIDI sources; Scene Morph (0, -5.3 and -12.0 dB at X 0, 0.5, 1; Off writes -5.30 dB; the nearest corner's module through the fade); Euclid E(3,8) and E(5,8), one undo step, lane paste and its undo; the named history; Favourites (Conjure level 0.0 dB, Dice from a starred Crypt); 445 parameters and 171 mod targets; the 12 new presets within 2 dB
+  Static (every preset, loop wraps, restarts, host resets, sound changes)   0 clicks over every preset (111) and every change; worst ratios wrap 1.40, restart 1.39, host reset 1.00, sound change 0.98. It caught Limbo skipping a sample when Freeze stopped the recording (5.30 on Ritual Freeze's restart; decision 47)
+  Compatibility with 1.6.0                                                  102 of 102 renders identical (worst difference 1.7e-18)
+  GhostHostCheck (VST3 host)                                                45 checks, all pass (111 programs)
   pluginval, strictness 10 (Linux VST3)                                     All 25 test groups pass
-  clap-validator 0.4.1 (Linux CLAP, then CI)                                34 passed, 0 failed. The first CI run failed state-reproducibility-binary: a reloaded session saved its Scenes twice (the loaded SCENES block stayed in the parameter state). Scenes are now kept out of the sound state, and a test checks save, load, save byte for byte
-  CPU (one core, build machine)                                             Hollow 2.1%
+  clap-validator 0.4.1 (Linux CLAP)                                         34 passed, 0 failed (state reproducibility included)
+  CPU (one core, build machine)                                             Knocker 2.1%, Limbo 2.4%, eight heavy modules 13.9%
 
-1.5.0 for reference: 356 checks, 78 of 78 identical with 1.4.0, 87 presets.
+1.6.0 for reference: 416 checks, 90 of 90 identical with 1.5.0, 99 presets.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -527,5 +589,9 @@ Right-click a pad to latch it.
     meter, preset search.
 -   Done in 1.6: Paint Sweep (the painted region as a modulation target), Hollow, Scenes, Band
     sources, Undo/Redo, Dice, favourites.
+-   Done in 1.7: Knocker, Limbo, Scene Morph, Mid/Side Feed, MIDI sources, Euclid, lane copy, the
+    history list, Conjure from favourites.
+-   MIDI sources read at sample accuracy (today at block start, as the pads and Hollow).
+-   Knocker: a Hold switch (keep knocking the same slice), and a Tape Stop knock.
 -   Scene morph for stepped parameters (today they change at the start, through the fade).
 -   A true reversed reverb as an option for offline work (it needs latency equal to its length).

@@ -456,6 +456,7 @@ float ModChip::liveValue() const
         case MS_Ritual: return f.ritual.load();
         case MS_Ritual2: return f.ritual2.load();
         case MS_Lows: case MS_Mids: case MS_Highs: return f.bandSources[(size_t) (source - MS_Lows)].load();
+        case MS_Note: case MS_Velocity: case MS_ModWheel: case MS_PitchBend: return f.midiSources[(size_t) (source - MS_Note)].load();
         default:
             if (source >= MS_Slot1 && source <= MS_Slot8) return f.slotLevel[(size_t) (source - MS_Slot1)].load();
             return 0.0f;

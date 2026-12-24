@@ -65,8 +65,25 @@ public:
     /** True from the request until the switch starts (the GUI blinks the pad). */
     bool scenePending() const noexcept { return scenePendingFlag.load (std::memory_order_relaxed); }
 
+    // ---- 1.7: Scene Morph ------------------------------------------------------------
+    /** Message thread: a corner's Scene (plain values of every parameter), or nullptr when that
+        corner's Scene is empty (the corner then plays the sound as the parameters have it). */
+    void setMorphCorner (int corner, const std::vector<float>* plainValues) noexcept;
+    /** True when Morph was switched off and the engine holds the last morphed sound, waiting
+        for the processor to write it to the host parameters (then releaseMorph). */
+    bool morphReleasing() const noexcept { return morphReleasingFlag.load (std::memory_order_acquire); }
+    /** The last morphed values (plain; every parameter). Valid while morphReleasing(). */
+    float morphValue (int pid) const noexcept { return morphOut[(size_t) pid].load (std::memory_order_relaxed); }
+    void releaseMorph() noexcept { morphReleaseReq.store (true, std::memory_order_release); }
+    /** The corner whose modules and switches play now (-1: Morph is not running), for the GUI. */
+    int morphNearest() const noexcept { return morphNearestShown.load (std::memory_order_relaxed); }
+
     /** 1.6: MIDI notes for Hollow (audio thread). Notes 36-40 are the pads and never reach here. */
     void hollowNote (int note, bool on) noexcept;
+
+    /** 1.7: the MIDI mod sources, 0..1 (bend: 0.5 is centre). Written by the processor from
+        the MIDI input; the pads (notes 36-40) are not notes here either. */
+    std::atomic<float> midiNote01 { 0.5f }, midiVelocity01 { 0.0f }, midiModWheel01 { 0.0f }, midiBend01 { 0.5f };
 
     /** Latency the host should compensate: the 32-sample chunk FIFO plus
         Ectoplasm's frame when it is slotted. */
@@ -95,6 +112,8 @@ private:
     void beginBlockSoundChange() noexcept;
     void runScene (double beat, int n) noexcept;    // 1.6
     void takeSceneSwap() noexcept;                  // 1.6: at the gated swap
+    void runMorph (int n) noexcept;                 // 1.7
+    void takeMorphSwap() noexcept;                  // 1.7: at the gated swap
     void flushTails() noexcept;
     void runSlot (int slot, int type, float* l, float* r, int n, const ProcessContext& ctx, const float* transient) noexcept;
     int computeLatency() const noexcept;
@@ -190,6 +209,16 @@ private:
     std::array<float, NUM_PARAMS> sceneFrom {}, sceneTo {};
     bool sceneStepped = false, sceneSwapOurs = false, hostPlayingNow = false;
     double sceneSwitchBeat = 0.0, sceneLeadBeats = 0.0, sceneMorphLen = 0.0, sceneMorphPos = 0.0;
+    // 1.7: Scene Morph. Corner values (message thread writes them, then bumps the version).
+    std::array<std::array<std::atomic<float>, NUM_PARAMS>, 4> morphCorner {};
+    std::array<std::atomic<bool>, 4> morphCornerValid {};
+    std::array<std::atomic<float>, NUM_PARAMS> morphOut {};
+    std::atomic<bool> morphReleasingFlag { false }, morphReleaseReq { false };
+    std::atomic<int> morphNearestShown { -1 };
+    enum class MorphState { Off, Active, Gating, Releasing };
+    MorphState morphState = MorphState::Off;
+    int morphApplied = -1, morphPending = -1;
+    bool morphSwapOurs = false;
     BandSplit sourceSplit;          // 1.6: the input's bands, for the Lows, Mids and Highs sources
     float bandEnv[3] {};
     float bandAtt = 0.0f, bandRel = 0.0f;

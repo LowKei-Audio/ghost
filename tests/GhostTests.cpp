@@ -10,6 +10,9 @@
 #include "Compat.h"
 #include "dsp/modules/Grave.h"
 #include "dsp/modules/Hollow.h"
+#include "dsp/modules/Knocker.h"
+#include "dsp/modules/Limbo.h"
+#include "core/Conjure.h"
 #include <map>
 #include <juce_events/juce_events.h>
 #include <chrono>
@@ -415,6 +418,14 @@ int screenshot (int preset, const juce::String& file, int tab, float manifestAmt
     p->setParamValue (GL_ROOM_X, -0.35f);
     p->setParamValue (GL_ROOM_DEPTH, 0.3f);
     p->ui.proMode = pro;
+    if (shotFlags.contains ("xymorph"))   // 1.7: the Scene Morph view, on, between four Scenes
+    {
+        p->ui.scenesView = 1;
+        p->setParamValue (SM_A, 1.0f); p->setParamValue (SM_B, 2.0f); p->setParamValue (SM_C, 3.0f); p->setParamValue (SM_D, 6.0f);
+        p->setParamValue (SM_X, 0.35f); p->setParamValue (SM_Y, 0.6f);
+        p->setParamValue (SM_ON, 1.0f);
+        p->syncMorphCorners();
+    }
     std::unique_ptr<GhostEditor> ed (dynamic_cast<GhostEditor*> (p->createEditor()));
     theme::apply (! light); // fixed theme for the docs, whatever the machine's setting
     ed->frameForTest();
@@ -777,6 +788,30 @@ int changeProbe (int a, int b)
         if (std::getenv ("GHOST_PROBE_DUMP"))
             for (int i = at + where - 400; i <= at + where + 40; i += (i < at + where - 20 ? 20 : 1))
                 std::printf ("    %+d: %.6f  d %.6f\n", i - at, run.l[(size_t) i], run.d (i));
+    }
+    return 0;
+}
+
+/** Diagnostic (1.7): Limbo's Freeze switched on, then off, under a held tone (GhostTests limboprobe). */
+int limboProbe()
+{
+    auto p = makeProcessor (StaticRun::fs, StaticRun::block);
+    p->loadFactoryPreset (104);
+    if (std::getenv ("LP_ONLY")) { setOnly (*p, { MT_Limbo }); p->setParamValue (LB_VOICE, 0.0f); p->setParamValue (LB_DRIFT, 0.0f); p->setParamValue (LB_MIX, 1.0f); }
+    StaticRun run (*p);
+    run.play (100);
+    const int on = (int) run.l.size();
+    p->setParamValue (LB_FREEZE, 1.0f);
+    run.play (100);
+    const int off = (int) run.l.size();
+    p->setParamValue (LB_FREEZE, 0.0f);
+    run.play (100);
+    for (auto [name, at] : { std::pair<const char*, int> { "steady", on - 30000 }, { "on", on }, { "off", off } })
+    {
+        float m = 0; int where = 0;
+        for (int i = at; i < at + 20000; ++i) if (run.d (i) > m) { m = run.d (i); where = i - at; }
+        std::printf ("  %s: sharpest %.6f at %+d\n", name, m, where);
+        if (std::getenv ("LP_DUMP") && std::string (name) == "on") for (int i = at + where - 8; i <= at + where + 4; ++i) std::printf ("    %+d: %.6f d %.6f\n", i - at, run.l[(size_t) i], run.d (i));
     }
     return 0;
 }
@@ -2188,8 +2223,8 @@ void tests16()
     std::printf ("\n== 1.6: the new presets (level-matched like the factory set) ==\n");
     {
         const auto& list = factoryPresets();
-        check (list.size() == 99, juce::String ((int) list.size()) + " factory presets (87 + 12 new)");
-        for (int k = 87; k < (int) list.size(); ++k)
+        check (list.size() >= 99, juce::String ((int) list.size()) + " factory presets (87 + 12 new in 1.6)");
+        for (int k = 87; k < 99; ++k)
         {
             auto p = makeProcessor();
             p->loadFactoryPreset (k);
@@ -2201,6 +2236,422 @@ void tests16()
             check (r.finite && r.peak <= 1.0f && std::abs (gainDb) <= 2.0f && tail < -45.0f,
                    (list[(size_t) k].category + " / " + list[(size_t) k].name).paddedRight (' ', 46) + " level " + juce::String (gainDb, 1)
                        + " dB  peak " + juce::String (r.peak, 2) + "  tail " + juce::String (tail, 1) + " dB");
+        }
+    }
+}
+
+/** 1.7: Knocker, Limbo, Mid/Side Feed, MIDI sources, Scene Morph, Euclid, history, Favourites (`GhostTests 1.7`). */
+void tests17()
+{
+    const double sr = 48000.0;
+    const auto noise = [] (int64_t i, int c) -> float { return (rng::unit (rng::hash64 (17u + (uint32_t) c, i)) * 2.0f - 1.0f) * 0.3f; };
+    const auto monoNoise = [] (int64_t i, int) -> float { return (rng::unit (rng::hash64 (17u, i)) * 2.0f - 1.0f) * 0.3f; };
+    const auto dryOf = [sr] (std::function<float (int64_t, int)> in, double seconds)
+    {
+        Render d;
+        for (int64_t i = 0; i < (int64_t) (seconds * sr); ++i) { d.l.push_back (in (i, 0)); d.r.push_back (in (i, 1)); }
+        return d;
+    };
+
+    std::printf ("\n== 1.7: Knocker (tempo-synced slice glitch) ==\n");
+    {
+        auto knock = [&] (std::function<void (GhostProcessor&)> setup, double seconds, std::function<float (int64_t, int)> in, int block = 512)
+        {
+            auto p = makeProcessor (sr, block);
+            setOnly (*p, { MT_Knocker });
+            setup (*p);
+            auto r = render (*p, seconds, block, {}, in);
+            return std::make_pair (std::move (r), std::move (p));
+        };
+        // The engine's 32-sample FIFO delays everything by its latency: compare against that.
+        const auto lat = [] (GhostProcessor& p) { return (int64_t) p.engine.latency(); };
+        {
+            auto [r, p] = knock ([] (GhostProcessor& q) { q.setParamValue (KN_DENSITY, 0.0f); }, 2.0, noise);
+            const auto d = dryOf (noise, 2.0);
+            float worst = 0;
+            const auto L = lat (*p);
+            for (size_t i = (size_t) L; i < r.l.size(); ++i) worst = std::max (worst, std::abs (r.l[i] - d.l[i - (size_t) L]));
+            check (worst < 1.0e-6f, "Knocker at Density 0: the input (within float rounding)");
+        }
+        // Grid 1/16 at 120 bpm: 6000-sample slices. Every slice a stutter of 4 (Chaos 0): the
+        // second quarter of each slice is its first quarter again.
+        {
+            auto [r, p] = knock ([] (GhostProcessor& q) { q.setParamValue (KN_DENSITY, 1.0f); q.setParamValue (KN_REVERSE, 0.0f);
+                                                         q.setParamValue (KN_PITCH, 0.0f); q.setParamValue (KN_CHAOS, 0.0f); q.setParamValue (KN_REPEATS, 4.0f); }, 2.0, noise);
+            const auto d = dryOf (noise, 2.0);
+            const auto L = (size_t) lat (*p);
+            // (A slice may start a sample early or late: its edge is read off the beat, in floating point.)
+            float worst = 0;
+            for (int s = 2; s < 14; ++s)
+            {
+                float best = 1.0e9f;
+                for (int o = -2; o <= 2; ++o)
+                {
+                    float w = 0;
+                    for (int k = 200; k < 1300; ++k)
+                    {
+                        const size_t start = (size_t) (s * 6000 + o);
+                        w = std::max (w, std::abs (r.l[start + 1500 + (size_t) k + L] - d.l[start + (size_t) k]));
+                    }
+                    best = std::min (best, w);
+                }
+                worst = std::max (worst, best);
+            }
+            check (worst < 1.0e-5f, "Knocker stutter: the slice's start repeats exactly (Repeats 4: every 1500 samples; worst " + juce::String (worst, 7) + ")");
+        }
+        {
+            auto [r, p] = knock ([] (GhostProcessor& q) { q.setParamValue (KN_DENSITY, 1.0f); q.setParamValue (KN_REVERSE, 1.0f); }, 2.0, noise);
+            const auto d = dryOf (noise, 2.0);
+            const auto L = (size_t) lat (*p);
+            float worst = 0;
+            for (int s = 2; s < 14; ++s)
+            {
+                float best = 1.0e9f;
+                for (int o = -2; o <= 2; ++o)
+                {
+                    float w = 0;
+                    for (int k = 300; k < 5700; ++k)
+                    {
+                        const size_t start = (size_t) (s * 6000 + o);
+                        w = std::max (w, std::abs (r.l[start + (size_t) k + L] - d.l[start - 1 - (size_t) k]));
+                    }
+                    best = std::min (best, w);
+                }
+                worst = std::max (worst, best);
+            }
+            check (worst < 1.0e-5f, "Knocker reverse: the slice before, backwards (worst " + juce::String (worst, 7) + ")");
+        }
+        {
+            // Over 256 slices at Density 0.5: about half knock, and with Chaos all three kinds appear.
+            auto p = makeProcessor (sr, 32);
+            setOnly (*p, { MT_Knocker });
+            p->setParamValue (KN_GRID, 0.0f); p->setParamValue (KN_DENSITY, 0.5f); p->setParamValue (KN_CHAOS, 0.8f); p->setParamValue (KN_REVERSE, 0.3f);
+            auto* k = dynamic_cast<Knocker*> (p->engine.moduleForTest (MT_Knocker));
+            std::array<int, 4> counts {};
+            int lastSlice = -1;
+            render (*p, 256 * 0.0625 + 0.5, 32, [&] (GhostProcessor&, int64_t pos)
+            {
+                const int slice = (int) (pos / 1500);
+                if (slice != lastSlice && pos % 1500 > 500) { lastSlice = slice; ++counts[(size_t) k->currentAction()]; }
+            }, noise);
+            const int total = counts[0] + counts[1] + counts[2] + counts[3];
+            const float knocked = (float) (total - counts[0]) / (float) std::max (1, total);
+            check (std::abs (knocked - 0.5f) < 0.12f && counts[1] > 0 && counts[2] > 0 && counts[3] > 0,
+                   "Knocker Density 0.5: " + juce::String (knocked * 100.0f, 0) + "% of " + juce::String (total) + " slices knock (stutter "
+                   + juce::String (counts[1]) + ", reverse " + juce::String (counts[2]) + ", bend " + juce::String (counts[3]) + ")");
+        }
+        {
+            const auto in = [] (int64_t i, int c) { return signal (i, c, 48000.0); };
+            auto [r, p] = knock ([] (GhostProcessor&) {}, 6.0, in);
+            const auto d = dryOf (in, 6.0);
+            const float lvl = dbOf (r.rms (24000, r.l.size()) / d.rms (24000, d.l.size()));
+            check (std::abs (lvl) < 2.0f && r.finite && r.peak <= 1.0f, "Knocker (defaults): level within 2 dB of the input (" + juce::String (lvl, 1) + " dB)");
+            auto set = [] (GhostProcessor& q) { q.setParamValue (KN_DENSITY, 0.7f); q.setParamValue (KN_CHAOS, 0.9f); q.addModRoute (MS_W1, KN_PITCH, 0.4f); };
+            auto [a, pa] = knock (set, 3.0, in, 512);
+            auto [b, pb] = knock (set, 3.0, in, 37);
+            check (maxDiff (a, b) == 0.0f, "Knocker: bit-identical at block sizes 512 and 37");
+        }
+    }
+
+    std::printf ("\n== 1.7: Limbo (granular drone) ==\n");
+    {
+        auto limbo = [&] (std::function<void (GhostProcessor&)> setup, double seconds, std::function<float (int64_t, int)> in, Hook hook = {}, int block = 512)
+        {
+            auto p = makeProcessor (sr, block);
+            setOnly (*p, { MT_Limbo });
+            p->setParamValue (LB_MIX, 1.0f);
+            setup (*p);
+            auto r = render (*p, seconds, block, hook, in);
+            return std::make_pair (std::move (r), std::move (p));
+        };
+        {
+            const auto in = [] (int64_t i, int c) { return signal (i, c, 48000.0); };
+            auto [r, p] = limbo ([] (GhostProcessor&) {}, 6.0, in);
+            const auto d = dryOf (in, 6.0);
+            const float lvl = dbOf (r.rms (48000, r.l.size()) / d.rms (48000, d.l.size()));
+            check (std::abs (lvl) < 4.0f && r.finite && r.peak <= 1.0f, "Limbo (live): wet level within 4 dB of the input (" + juce::String (lvl, 1) + " dB), under 0 dBFS");
+        }
+        const auto tone = [] (float hz, double until) { return [hz, until] (int64_t i, int) -> float { return (double) i / 48000.0 < until ? 0.3f * (float) std::sin (2.0 * 3.14159265358979 * hz * (double) i / 48000.0) : 0.0f; }; };
+        {
+            // Frozen at 1.5 s, the input stopping at 2 s: it holds; without Freeze it fades out.
+            auto [fr, fp] = limbo ([] (GhostProcessor& q) { q.setParamValue (LB_VOICE, 0.0f); }, 6.0, tone (440.0f, 2.0), [] (GhostProcessor& q, int64_t pos) { if (pos >= 72000 && pos < 72512) q.setParamValue (LB_FREEZE, 1.0f); });
+            auto [lr, lp] = limbo ([] (GhostProcessor& q) { q.setParamValue (LB_VOICE, 0.0f); }, 6.0, tone (440.0f, 2.0));
+            const float held = dbOf (fr.rms (48000 * 4, 48000 * 6) / fr.rms (48000, 48000 * 3 / 2));
+            const float gone = dbOf (lr.rms (48000 * 4, 48000 * 6) + 1.0e-9f);
+            check (std::abs (held) < 6.0f && gone < -80.0f, "Limbo Freeze holds the sound (" + juce::String (held, 1) + " dB, 2 to 4 s after the input stopped); "
+                                                             "without it the cloud is gone (" + juce::String (gone, 0) + " dBFS)");
+            const float hz = dominantHz (fr.l, 48000 * 4, sr, 200.0f, 2000.0f);
+            check (std::abs (hz / 440.0f - 1.0f) < 0.02f, "Limbo frozen: it is still the held 440 Hz (" + juce::String (hz, 1) + " Hz)");
+            juce::ignoreUnused (fp, lp);
+        }
+        {
+            // A new input while frozen is not heard in the cloud.
+            const auto change = [] (int64_t i, int) -> float
+            { const double t = (double) i / 48000.0; return 0.3f * (float) std::sin (2.0 * 3.14159265358979 * (t < 2.0 ? 440.0 : 1000.0) * t); };
+            auto [r, p] = limbo ([] (GhostProcessor& q) { q.setParamValue (LB_DRIFT, 0.0f); q.setParamValue (LB_VOICE, 0.0f); }, 5.0, change,
+                                 [] (GhostProcessor& q, int64_t pos) { if (pos >= 72000 && pos < 72512) q.setParamValue (LB_FREEZE, 1.0f); });
+            const float a = toneLevel (r.l, 48000 * 3, 48000, sr, 440.0f), b = toneLevel (r.l, 48000 * 3, 48000, sr, 1000.0f);
+            check (dbOf (a / b) > 20.0f, "Limbo frozen: a new input (1 kHz) stays out of the cloud (440 Hz " + juce::String (dbOf (a / b), 1) + " dB above it)");
+            juce::ignoreUnused (p);
+        }
+        {
+            auto [r, p] = limbo ([] (GhostProcessor& q) { q.setParamValue (LB_VOICE, 1.0f); q.setParamValue (LB_BLEND, 1.0f); q.setParamValue (LB_DRIFT, 0.0f); },
+                                 3.0, tone (440.0f, 3.0));
+            const float hz = dominantHz (r.l, 48000, sr, 200.0f, 2000.0f);
+            check (std::abs (hz / 880.0f - 1.0f) < 0.02f, "Limbo Voices Octave Up (Blend 100%): the cloud is at " + juce::String (hz, 1) + " Hz (880)");
+            juce::ignoreUnused (p);
+        }
+        {
+            // Freeze on and off under a held tone: no click (the recording fades, and the grains
+            // reading close behind the input fade out before they reach its end).
+            auto p = makeProcessor (StaticRun::fs, StaticRun::block);
+            setOnly (*p, { MT_Limbo });
+            p->setParamValue (LB_MIX, 1.0f);
+            StaticRun run (*p);
+            run.play (100);
+            const int on = (int) run.l.size();
+            p->setParamValue (LB_FREEZE, 1.0f);
+            run.play (100);
+            const int off = (int) run.l.size();
+            p->setParamValue (LB_FREEZE, 0.0f);
+            run.play (100);
+            const float a = run.spike (on, 4 * StaticRun::block, 20000, 20000), b = run.spike (off, 4 * StaticRun::block, 20000, 20000);
+            check (a < 2.5f && b < 2.5f, "Limbo Freeze on and off: no click (" + juce::String (a, 2) + ", " + juce::String (b, 2) + "; the limit is 2.5)");
+        }
+        {
+            check (isModDestination (LB_FREEZE), "Limbo Freeze is a mod target (Ritual or a Wanderer can hold it)");
+            const auto in = [] (int64_t i, int c) { return signal (i, c, 48000.0); };
+            auto set = [] (GhostProcessor& q) { q.setParamValue (LB_DRIFT, 0.8f); q.setParamValue (LB_VOICE, 4.0f); q.addModRoute (MS_W2, LB_SIZE, 0.3f); };
+            auto [a, pa] = limbo (set, 3.0, in, {}, 512);
+            auto [b, pb] = limbo (set, 3.0, in, {}, 37);
+            check (maxDiff (a, b) == 0.0f, "Limbo: bit-identical at block sizes 512 and 37");
+        }
+    }
+
+    std::printf ("\n== 1.7: Mid/Side Feed ==\n");
+    {
+        // Mid = A (300 Hz), Side = B (2 kHz): L = A + B, R = A - B.
+        const auto ms = [] (int64_t i, int c) -> float
+        {
+            const double t = (double) i / 48000.0;
+            const float a = 0.25f * (float) std::sin (2.0 * 3.14159265358979 * 300.0 * t), b = 0.2f * (float) std::sin (2.0 * 3.14159265358979 * 2000.0 * t);
+            return c == 0 ? a + b : a - b;
+        };
+        auto run = [&] (int feed)
+        {
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Shroud });
+            p->setParamValue (SH_FEED, (float) feed);
+            p->setParamValue (SH_MIX, 1.0f);
+            p->setParamValue (SH_CUTOFF, 150.0f);   // a low-pass far below both tones
+            return render (*p, 1.0, 512, {}, ms);
+        };
+        const auto d = dryOf (ms, 1.0);
+        const auto midOf = [] (const Render& r, size_t from, size_t to) { Render m; for (size_t i = from; i < to; ++i) { m.l.push_back (0.5f * (r.l[i] + r.r[i])); m.r.push_back (m.l.back()); } return m; };
+        const auto sideOf = [] (const Render& r, size_t from, size_t to) { Render m; for (size_t i = from; i < to; ++i) { m.l.push_back (0.5f * (r.l[i] - r.r[i])); m.r.push_back (m.l.back()); } return m; };
+        const auto L = (size_t) 32;
+        {
+            const auto r = run (FM_Mid);
+            const float midDrop = dbOf (midOf (r, 24000, 48000).rms (0, 24000) / midOf (d, 24000 - L, 48000 - L).rms (0, 24000));
+            float sideErr = 0;
+            for (size_t i = 24000; i < 48000; ++i) sideErr = std::max (sideErr, std::abs (0.5f * (r.l[i] - r.r[i]) - 0.5f * (d.l[i - L] - d.r[i - L])));
+            check (midDrop < -12.0f && sideErr < 1.0e-6f, "M/S Mid Feed: the filter takes the centre down " + juce::String (midDrop, 1) + " dB; the sides exactly as they were");
+        }
+        {
+            const auto r = run (FM_Side);
+            const float sideDrop = dbOf (sideOf (r, 24000, 48000).rms (0, 24000) / sideOf (d, 24000 - L, 48000 - L).rms (0, 24000));
+            float midErr = 0;
+            for (size_t i = 24000; i < 48000; ++i) midErr = std::max (midErr, std::abs (0.5f * (r.l[i] + r.r[i]) - 0.5f * (d.l[i - L] + d.r[i - L])));
+            check (sideDrop < -12.0f && midErr < 1.0e-6f, "M/S Side Feed: the filter takes the sides down " + juce::String (sideDrop, 1) + " dB; the centre exactly as it was");
+        }
+    }
+
+    std::printf ("\n== 1.7: MIDI sources ==\n");
+    {
+        auto p = makeProcessor();
+        setOnly (*p, {});
+        auto midi = [] (juce::MidiBuffer& m, int64_t pos)
+        {
+            if (pos == 0) { m.addEvent (juce::MidiMessage::noteOn (1, 38, 0.9f), 0); m.addEvent (juce::MidiMessage::controllerEvent (1, 1, 127), 0); }
+            if (pos == 512 * 10) { m.addEvent (juce::MidiMessage::noteOn (1, 72, (juce::uint8) 64), 0); m.addEvent (juce::MidiMessage::pitchWheel (1, 16383), 0); }
+        };
+        std::array<float, 4> afterPad {};
+        renderMidi (*p, 0.2, [] (int64_t, int) { return 0.0f; }, [&] (juce::MidiBuffer& m, int64_t pos)
+        {
+            midi (m, pos);
+            if (pos == 512 * 9) for (int k = 0; k < 4; ++k) afterPad[(size_t) k] = p->engine.feed.midiSources[(size_t) k].load();
+        });
+        std::array<float, 4> now {};
+        for (int k = 0; k < 4; ++k) now[(size_t) k] = p->engine.feed.midiSources[(size_t) k].load();
+        check (std::abs (afterPad[0] - 0.5f) < 1.0e-4f && std::abs (afterPad[2] - 1.0f) < 0.01f,
+               "MIDI sources: note 38 (a pad) is not a note (Note stays " + juce::String (afterPad[0], 2) + "); the mod wheel reads " + juce::String (afterPad[2], 2));
+        check (std::abs (now[0] - 72.0f / 127.0f) < 0.01f && std::abs (now[1] - 64.0f / 127.0f) < 0.02f && std::abs (now[3] - 1.0f) < 0.01f,
+               "MIDI sources: Note " + juce::String (now[0], 3) + " (72 / 127), Velocity " + juce::String (now[1], 2) + ", Pitch Bend " + juce::String (now[3], 2));
+        check (modSourceShortName (MS_PitchBend) == "BEND" && modSourceNames().size() == MS_Count, "MIDI sources: named in every list (Haunt chips, the Matrix)");
+    }
+
+    std::printf ("\n== 1.7: Scene Morph ==\n");
+    {
+        const auto tone = [] (int64_t i, int) -> float { return 0.25f * (float) std::sin (2.0 * 3.14159265358979 * 1500.0 * (double) i / 48000.0); };
+        auto p = makeProcessor (sr, 32);
+        setOnly (*p, { MT_Shroud });
+        p->setParamValue (SH_MIX, 0.0f);
+        p->setParamValue (GL_OUTPUT, 0.0f);
+        p->storeScene (0);
+        p->setParamValue (GL_OUTPUT, -12.0f);
+        p->storeScene (1);
+        p->setParamValue (slotTypePid (0), (float) MT_Crypt);
+        p->storeScene (2);   // a different module
+        p->setParamValue (slotTypePid (0), (float) MT_Shroud);
+        p->setParamValue (GL_OUTPUT, 0.0f);
+        // Corners: A = Scene 1 (0 dB), B = Scene 2 (-12 dB), C = Scene 1, D = Scene 2.
+        p->setParamValue (SM_A, 1.0f); p->setParamValue (SM_B, 2.0f); p->setParamValue (SM_C, 1.0f); p->setParamValue (SM_D, 2.0f);
+        p->syncMorphCorners();
+        const auto levelAt = [&] (float x, float y)
+        {
+            p->setParamValue (SM_X, x); p->setParamValue (SM_Y, y);
+            const auto r = render (*p, 0.25, 32, {}, tone);
+            return dbOf (r.rms (r.l.size() - 4800, r.l.size()) / (0.25f / std::sqrt (2.0f)));
+        };
+        p->setParamValue (SM_ON, 1.0f);
+        const float a = levelAt (0.0f, 0.0f), half = levelAt (0.5f, 0.3f);
+        const float b = levelAt (1.0f, 0.0f);
+        // Half way is half way along the control (its knob's travel), as a morph between presets is.
+        const auto outR = rangeFor (GL_OUTPUT);
+        const float mid = outR.convertFrom0to1 (0.5f * (outR.convertTo0to1 (0.0f) + outR.convertTo0to1 (-12.0f)));
+        check (std::abs (a) < 0.3f && std::abs (half - mid) < 0.3f && std::abs (b + 12.0f) < 0.3f,
+               "Scene Morph: X blends the corners' knobs (" + juce::String (a, 1) + ", " + juce::String (half, 1) + ", " + juce::String (b, 1)
+               + " dB at X 0, 0.5, 1; half way along Output's knob is " + juce::String (mid, 1) + ")");
+        check (p->paramValue (GL_OUTPUT) == 0.0f, "Scene Morph: the host's parameters are not moved while it plays");
+        // Off: the morphed sound is written to the parameters, and nothing changes.
+        p->setParamValue (SM_X, 0.5f);
+        levelAt (0.5f, 0.3f);
+        p->setParamValue (SM_ON, 0.0f);
+        render (*p, 0.05, 32, {}, tone);
+        p->commitMorph();
+        const float afterOff = levelAt (0.5f, 0.3f);
+        check (std::abs (p->paramValue (GL_OUTPUT) - mid) < 0.05f && std::abs (afterOff - mid) < 0.3f && p->canUndo(),
+               "Scene Morph off: the parameters take the morphed sound (Output " + juce::String (p->paramValue (GL_OUTPUT), 2) + " dB), heard the same, one undo step");
+        // Nearest corner: Scene 3 (Crypt in slot 1) at corner D; across the middle the module
+        // changes through the fade.
+        p->setParamValue (GL_OUTPUT, 0.0f);
+        p->setParamValue (SM_D, 3.0f);
+        p->syncMorphCorners();
+        p->setParamValue (SM_ON, 1.0f);
+        levelAt (0.1f, 0.1f);
+        bool faded = false;
+        p->setParamValue (SM_X, 0.9f); p->setParamValue (SM_Y, 0.9f);
+        render (*p, 0.3, 32, [&] (GhostProcessor& q, int64_t) { faded |= q.engine.soundTransition() > 0.5f; }, tone);
+        check (p->engine.bank.getInt (slotTypePid (0)) == MT_Crypt && p->paramValue (slotTypePid (0)) == (float) MT_Shroud && faded && p->engine.morphNearest() == 3,
+               "Scene Morph: modules follow the nearest corner (Crypt from Scene 3), through the click-free fade");
+        // A recalled Scene ends the morph.
+        p->recallScene (0);
+        check (p->paramValue (SM_ON) < 0.5f, "Scene Morph: recalling a Scene switches it off");
+        check (isModDestination (SM_X) && isModDestination (SM_Y) && ! p->isSoundParameter (SM_X), "Scene Morph X and Y are mod targets, and not part of a sound (no undo steps, not in Scenes)");
+    }
+
+    std::printf ("\n== 1.7: Euclidean Ritual, lane copy and paste ==\n");
+    {
+        const auto str = [] (const std::vector<bool>& v) { juce::String s; for (bool b : v) s << (b ? "x" : "."); return s; };
+        check (str (euclideanPattern (3, 8, 0)) == "x..x..x." && str (euclideanPattern (5, 8, 0)) == "x.xx.xx." && str (euclideanPattern (3, 8, 1)) == ".x..x..x",
+               "Euclid: 3 in 8 is " + str (euclideanPattern (3, 8, 0)) + ", 5 in 8 " + str (euclideanPattern (5, 8, 0)) + ", rotated by 1 " + str (euclideanPattern (3, 8, 1)));
+        auto p = makeProcessor();
+        p->setParamValue (RT_STEPS, 8.0f);
+        p->commitTransactionForTest();
+        const int before = p->historyLabels (false).size();
+        p->applyEuclid (0, 0, 3, 0, true);
+        p->applyEuclid (0, 0, 3, 2, false);   // the same session: dragging Rotate
+        bool ok = true;
+        const auto want = euclideanPattern (3, 8, 2);
+        for (int st = 0; st < 8; ++st) ok &= p->paramValue (ritualLaneStepPid (0, st)) == (want[(size_t) st] ? 1.0f : 0.0f);
+        check (ok && p->paramValue (ritualLaneStepPid (0, 8)) == spec (ritualLaneStepPid (0, 8)).def && p->historyLabels (false).size() == before + 1,
+               "Euclid fills the lane's active steps (the rest untouched), one undo step for the session (" + p->historyLabels (false)[0] + ")");
+        p->applyEuclid (0, 2, 4, 0, true);
+        check (p->paramValue (ritualLaneRatchetPid (0, 0)) == 2.0f && p->paramValue (ritualLaneRatchetPid (0, 1)) == 1.0f, "Euclid in the Ratchet view: hits roll (2), rests stay 1");
+        p->copyLane (0);
+        p->pasteLane (1);
+        bool same = p->canPasteLane();
+        for (int st = 0; st < kRitualSteps; ++st)
+            same &= p->paramValue (ritualLaneStepPid (1, st)) == p->paramValue (ritualLaneStepPid (0, st))
+                 && p->paramValue (ritualLaneRatchetPid (1, st)) == p->paramValue (ritualLaneRatchetPid (0, st));
+        same &= p->paramValue (R2_STEPS) == 8.0f;
+        check (same && p->undo() && p->paramValue (R2_STEPS) == spec (R2_STEPS).def, "Lane copy and paste: lane 2 becomes lane 1 (steps, chances, ratchets, rate, length); Undo takes it back");
+    }
+
+    std::printf ("\n== 1.7: the undo history ==\n");
+    {
+        auto p = makeProcessor();
+        p->loadFactoryPreset (3);
+        p->setParamValue (slotTypePid (0), (float) MT_Hollow);
+        p->commitTransactionForTest();
+        if (auto* prm = p->state.getParameter (spec (HL_DECAY).id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (0.9f); prm->endChangeGesture(); }
+        p->commitTransactionForTest();
+        const auto labels = p->historyLabels (false);
+        check (labels.size() >= 2 && labels[0] == "Hollow Decay" && labels[labels.size() - 1].startsWith ("Preset: "),
+               "History: named steps, newest first (" + labels.joinIntoString (", ") + ")");
+        const float before = p->paramValue (HL_DECAY);
+        const int taken = p->undoSteps (labels.size());
+        check (taken == labels.size() && p->historyLabels (true).size() == labels.size() && p->historyLabels (true)[0] == labels[labels.size() - 1],
+               "History: jump back " + juce::String (taken) + " steps at once; Redo's list has them, oldest step first in line");
+        p->redoSteps (labels.size());
+        check (std::abs (p->paramValue (HL_DECAY) - before) < 1.0e-4f, "History: Redo all the way returns to where it was");
+    }
+
+    std::printf ("\n== 1.7: Conjure from favourites ==\n");
+    {
+        auto p = makeProcessor();
+        const auto& list = factoryPresets();
+        const juce::String favName = list[10].name;
+        ConjureRequest req;
+        req.current.resize ((size_t) NUM_PARAMS);
+        for (int i = 0; i < NUM_PARAMS; ++i) req.current[(size_t) i] = p->paramValue (i);
+        req.style = CS_Favourites;
+        req.seed = 99;
+        req.favourites.push_back (p->presetPlain (favName));
+        const auto fav = req.favourites.front();
+        const auto r = ghost::conjure (req);
+        bool sameChain = r.ok;
+        for (int s = 0; s < kNumSlots; ++s) sameChain &= std::lround (r.plain[(size_t) slotTypePid (s)]) == std::lround (fav[(size_t) slotTypePid (s)]);
+        float moved = 0;
+        for (int i = 0; i < NUM_PARAMS; ++i) if (spec (i).kind == Kind::Float) moved = std::max (moved, std::abs (rangeFor (i).convertTo0to1 (r.plain[(size_t) i]) - rangeFor (i).convertTo0to1 (fav[(size_t) i])));
+        check (sameChain && moved > 0.01f && std::abs (r.levelDb) < 2.0f,
+               "Favourites: Conjure starts from the starred preset (" + favName + ": its chain), mutated, level within 2 dB (" + juce::String (r.levelDb, 1) + ")");
+        // Dice in Favourites: the module's settings come from a favourite that uses it.
+        int crypt = -1;
+        for (int k = 0; k < (int) list.size() && crypt < 0; ++k)
+            for (auto& [pid, v] : list[(size_t) k].values) if (pid == slotTypePid (1) && (int) v == MT_Crypt && list[(size_t) k].name != favName) { crypt = k; break; }
+        req.favourites = { p->presetPlain (list[(size_t) crypt].name) };
+        setOnly (*p, { MT_Shroud, MT_Crypt });
+        for (int i = 0; i < NUM_PARAMS; ++i) req.current[(size_t) i] = p->paramValue (i);
+        req.diceSlot = 1;
+        const auto dr = ghost::conjure (req);
+        bool fromFav = dr.ok;
+        for (int pid : paramsForModule (MT_Crypt)) fromFav &= std::abs (dr.plain[(size_t) pid] - req.favourites[0][(size_t) pid]) < 1.0e-5f;
+        check (fromFav, "Favourites: Dice takes Crypt's settings from a starred preset that uses it (" + list[(size_t) crypt].name + ")");
+        req.favourites.clear(); req.diceSlot = -1;
+        check (ghost::conjure (req).ok, "Favourites with nothing starred: Conjure draws as Any");
+        check (p->presetPlain ("No Such Preset").empty() && conjureStyleNames()[CS_Favourites] == "Favourites", "Favourites: the Style is listed; an unknown name is skipped");
+    }
+
+    check (NUM_PARAMS == 445 && (int) modDestinations().size() - 1 == 171,
+           juce::String (NUM_PARAMS) + " parameters (420 + 25), " + juce::String ((int) modDestinations().size() - 1) + " mod targets (156 + 15)");
+
+    std::printf ("\n== 1.7: the new presets (level-matched like the factory set) ==\n");
+    {
+        const auto& list = factoryPresets();
+        check (list.size() == 111, juce::String ((int) list.size()) + " factory presets (99 + 12 new)");
+        for (int k = 99; k < (int) list.size(); ++k)
+        {
+            auto p = makeProcessor();
+            p->loadFactoryPreset (k);
+            auto in = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+            const auto r = render (*p, 12.0, 512, {}, in);
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, 48000.0)); dry.r.push_back (signal (i, 1, 48000.0)); }
+            const float gainDb = 20.0f * std::log10 (r.rms (0, 48000 * 4) / dry.rms (0, dry.l.size()));
+            const float tail = 20.0f * std::log10 (r.rms (r.l.size() - 48000, r.l.size()) + 1.0e-9f);
+            check (r.finite && r.peak <= 1.0f && std::abs (gainDb) <= 2.0f && tail < -45.0f,
+                   juce::String (list[(size_t) k].category) + " / " + list[(size_t) k].name + "  level " + juce::String (gainDb, 1) + " dB  peak "
+                   + juce::String (r.peak, 2) + "  tail " + juce::String (tail, 1) + " dB");
         }
     }
 }
@@ -2334,9 +2785,16 @@ int main (int argc, char** argv)
     }
     if (argc > 2 && juce::String (argv[1]) == "conjuresave") return conjureSave (juce::String (argv[2]).getIntValue(), argc > 3);
     if (argc > 3 && juce::String (argv[1]) == "steadymax") return steadyMax (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 1 && juce::String (argv[1]) == "limboprobe") return limboProbe();
     if (argc > 2 && juce::String (argv[1]) == "wrapprobe") return wrapProbe (juce::String (argv[2]).getIntValue());
     if (argc > 3 && juce::String (argv[1]) == "stateprobe") return stateProbe (juce::String (argv[2]) == "1", juce::String (argv[3]) == "1");
     if (argc > 3 && juce::String (argv[1]) == "changeprobe") return changeProbe (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 1 && juce::String (argv[1]) == "1.7")
+    {
+        tests17();
+        std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "1.6")
     {
         tests16();
@@ -3225,6 +3683,7 @@ int main (int argc, char** argv)
     tests14();
     tests15();
     tests16();
+    tests17();
 
     std::printf ("\n== Mono input / stopped transport / other sample rates ==\n");
     {

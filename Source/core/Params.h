@@ -39,12 +39,14 @@ enum ModuleType : int
     MT_Wraith,                                                               // Spirit (1.5)
     MT_Doppelganger,                                                         // Spirit (1.5)
     MT_Hollow,                                                               // Body (1.6)
+    MT_Knocker,                                                              // Spirit (1.7)
+    MT_Limbo,                                                                // Spirit (1.7)
     MT_Count
 };
 
 constexpr int G = -1; // global (not owned by a module)
 
-#define GHOST_FEED  "Full|Transients|Sustain|Lows|Mids|Highs"   /* 1.5: the bands appended */
+#define GHOST_FEED  "Full|Transients|Sustain|Lows|Mids|Highs|M/S Mid|M/S Side"   /* 1.5: the bands; 1.7: mid/side, appended */
 #define GHOST_NOTES "Free|1/32|1/16T|1/16|1/16D|1/8T|1/8|1/8D|1/4T|1/4|1/4D|1/2|1/1"
 #define GHOST_LFOSYNC "Free|4 Bars|2 Bars|1 Bar|1/2|1/4|1/8|1/16"
 
@@ -508,7 +510,35 @@ constexpr int G = -1; // global (not owned by a module)
     /* ---- Paint Sweep (moves Ectoplasm's painted region; a mod target) ---- */ \
     X(EP_SWEEP,   "ecto_paint_sweep", "Paint Sweep", Float, -4, 4, 0, 0, "oct", G, FD, "") \
     /* ---- Scenes: the host can recall a scene (0 = none); not part of a sound ---- */ \
-    X(GL_SCENE,   "scene",        "Scene",        Int, 0, 8, 0, 0, "", G, F0, "")
+    X(GL_SCENE,   "scene",        "Scene",        Int, 0, 8, 0, 0, "", G, F0, "") \
+    /* ---- 1.7: Knocker (tempo-synced slice glitch) ---- */ \
+    X(KN_GRID,    "kn_grid",      "Grid",         Choice, 0, 1, 1, 0, "", MT_Knocker, F0, "1/32|1/16|1/8|1/4") \
+    X(KN_DENSITY, "kn_density",   "Density",      Float, 0, 1, 0.35f, 0, "%", MT_Knocker, FM, "") \
+    X(KN_CHAOS,   "kn_chaos",     "Chaos",        Float, 0, 1, 0.4f, 0, "%", MT_Knocker, FM, "") \
+    X(KN_REPEATS, "kn_repeats",   "Repeats",      Int, 2, 8, 4, 0, "", MT_Knocker, F0, "") \
+    X(KN_REVERSE, "kn_reverse",   "Reverse",      Float, 0, 1, 0.25f, 0, "%", MT_Knocker, FM, "") \
+    X(KN_PITCH,   "kn_pitch",     "Pitch",        Float, 0, 12, 5, 0, "st", MT_Knocker, FM, "") \
+    X(KN_FEED,    "kn_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Knocker, F0, GHOST_FEED) \
+    X(KN_MIX,     "kn_mix",       "Mix",          Float, 0, 1, 1, 0, "%", MT_Knocker, FM, "") \
+    /* ---- 1.7: Limbo (granular drone) ---- */ \
+    X(LB_FREEZE,  "lb_freeze",    "Freeze",       Bool, 0, 1, 0, 0, "", MT_Limbo, FD, "") \
+    X(LB_SIZE,    "lb_size",      "Grain Size",   Float, 40, 400, 160, 140, "ms", MT_Limbo, FM, "") \
+    X(LB_DENSITY, "lb_density",   "Density",      Float, 4, 40, 16, 14, "/s", MT_Limbo, FM, "") \
+    X(LB_DRIFT,   "lb_drift",     "Drift",        Float, 0, 1, 0.35f, 0, "%", MT_Limbo, FM, "") \
+    X(LB_VOICE,   "lb_voice",     "Voices",       Choice, 0, 1, 1, 0, "", MT_Limbo, F0, "Unison|Octave Up|Octave Down|Fifth Up|Octaves") \
+    X(LB_BLEND,   "lb_blend",     "Voice Blend",  Float, 0, 1, 0.3f, 0, "%", MT_Limbo, FM, "") \
+    X(LB_SPREAD,  "lb_spread",    "Spread",       Float, 0, 1, 0.7f, 0, "%", MT_Limbo, FM, "") \
+    X(LB_TONE,    "lb_tone",      "Tone",         Float, 400, 20000, 9000, 3000, "Hz", MT_Limbo, FM, "") \
+    X(LB_FEED,    "lb_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Limbo, F0, GHOST_FEED) \
+    X(LB_MIX,     "lb_mix",       "Mix",          Float, 0, 1, 0.45f, 0, "%", MT_Limbo, FM, "") \
+    /* ---- 1.7: Scene Morph (an XY pad across four Scenes; not part of a sound) ---- */ \
+    X(SM_ON,      "smorph_on",    "Scene Morph",  Bool, 0, 1, 0, 0, "", G, F0, "") \
+    X(SM_X,       "smorph_x",     "Scene Morph X",Float, 0, 1, 0, 0, "%", G, FD, "") \
+    X(SM_Y,       "smorph_y",     "Scene Morph Y",Float, 0, 1, 0, 0, "%", G, FD, "") \
+    X(SM_A,       "smorph_a",     "Morph Corner A", Int, 1, 8, 1, 0, "", G, F0, "") \
+    X(SM_B,       "smorph_b",     "Morph Corner B", Int, 1, 8, 2, 0, "", G, F0, "") \
+    X(SM_C,       "smorph_c",     "Morph Corner C", Int, 1, 8, 3, 0, "", G, F0, "") \
+    X(SM_D,       "smorph_d",     "Morph Corner D", Int, 1, 8, 4, 0, "", G, F0, "")
 
 enum Pid : int
 {
@@ -561,6 +591,7 @@ enum ModSource : int
     MS_Ritual,                    // 1.3, appended: routes store the index
     MS_Ritual2,                   // 1.4
     MS_Lows, MS_Mids, MS_Highs,   // 1.6: the input's level in each Band Feed band
+    MS_Note, MS_Velocity, MS_ModWheel, MS_PitchBend,   // 1.7: MIDI in
     MS_Count
 };
 juce::StringArray modSourceNames();
@@ -611,5 +642,6 @@ inline int paintBandPid (int b) { return EP_B1 + b; }
 inline float paintBandEdgeHz (float b) { return 20.0f * std::pow (1000.0f, b / (float) kPaintBands); }
 // 1.5: Feed modes.
 constexpr int kNumScenes = 8;   // 1.6
-enum FeedMode : int { FM_Full = 0, FM_Transients, FM_Sustain, FM_Lows, FM_Mids, FM_Highs };
+enum FeedMode : int { FM_Full = 0, FM_Transients, FM_Sustain, FM_Lows, FM_Mids, FM_Highs, FM_Mid, FM_Side };   // 1.7: Mid, Side
+inline int smCornerPid (int c) { return SM_A + c; }   // 1.7: Scene Morph corners A-D (top-left, top-right, bottom-left, bottom-right)
 } // namespace ghost
