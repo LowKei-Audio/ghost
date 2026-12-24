@@ -31,6 +31,23 @@ V ritual (int rate, std::initializer_list<float> steps, float glide = 0.0f, floa
     return v;
 }
 
+/** 1.4: a Ritual 2 pattern: rate, the step values, glide and swing. */
+V ritual2 (int rate, std::initializer_list<float> steps, float glide = 0.0f, float swing = 0.0f)
+{
+    V v { { R2_RATE, (float) rate }, { R2_STEPS, (float) steps.size() }, { R2_GLIDE, glide }, { R2_SWING, swing } };
+    int k = 0;
+    for (float x : steps) v.push_back ({ ritualLaneStepPid (1, k++), x });
+    return v;
+}
+/** 1.4: the step Chances of a lane (from step 1; the rest stay at 100%). */
+V chances (int lane, std::initializer_list<float> c)
+{
+    V v;
+    int k = 0;
+    for (float x : c) v.push_back ({ ritualLaneChancePid (lane, k++), x });
+    return v;
+}
+
 std::vector<FactoryPreset> build()
 {
     std::vector<FactoryPreset> p;
@@ -226,6 +243,62 @@ std::vector<FactoryPreset> build()
         + ritual (2, { 1, 0.2f, 0.6f, 0.2f, 1, 0.4f, 0.8f, 0.0f })
         + route (0, MS_Ritual, PG_MIX, 0.4f));
 
+    // ---- Added in 1.4 (appended) ----
+    // Casket (compressor): glue, crush and a Key-driven duck.
+    add (everyday, "Glue Bus", chain ({ MT_Casket }) + V {
+        { CK_THRESH, -22 }, { CK_RATIO, 2 }, { CK_ATTACK, 30 }, { CK_RELEASE, 160 }, { CK_KNEE, 8 } });
+    add (everyday, "Kick Duck", chain ({ MT_Casket, MT_Crypt }) + V {
+        { CK_KEY, 1 }, { CK_THRESH, -30 }, { CK_RATIO, 8 }, { CK_ATTACK, 1 }, { CK_RELEASE, 140 }, { CK_KNEE, 4 },
+        { CR_TYPE, 2 }, { CR_MIX, 0.2f } });
+    add (combos, "Coffin Crush", chain ({ MT_Crypt, MT_Casket, MT_Wither }) + V {
+        { CR_TYPE, 0 }, { CR_SIZE, 0.35f }, { CR_DECAY, 1.2f }, { CR_MIX, 0.45f },
+        { CK_THRESH, -34 }, { CK_RATIO, 10 }, { CK_ATTACK, 2 }, { CK_RELEASE, 70 }, { CK_MIX, 0.7f },
+        { WI_MODE, 1 }, { WI_DRIVE, 0.25f } });
+    // Grave (3-band EQ): tone, from polish to a phone line to a ritual wah.
+    add (everyday, "Vocal Polish", chain ({ MT_Grave, MT_Casket, MT_Crypt }) + V {
+        { GV_LOW_FREQ, 110 }, { GV_LOW_GAIN, -4 }, { GV_MID_FREQ, 350 }, { GV_MID_GAIN, -3 }, { GV_MID_Q, 1.2f },
+        { GV_HIGH_FREQ, 9000 }, { GV_HIGH_GAIN, 5 },
+        { CK_THRESH, -24 }, { CK_RATIO, 3 }, { CK_ATTACK, 8 }, { CK_RELEASE, 120 },
+        { CR_TYPE, 1 }, { CR_DECAY, 1.4f }, { CR_MIX, 0.15f } });
+    add (evp, "Telephone From Beyond", chain ({ MT_Grave, MT_Wither, MT_Crypt }) + V {
+        { GV_LOW_FREQ, 400 }, { GV_LOW_GAIN, -15 }, { GV_MID_FREQ, 1600 }, { GV_MID_GAIN, 9 }, { GV_MID_Q, 1.2f },
+        { GV_HIGH_FREQ, 3500 }, { GV_HIGH_GAIN, -15 }, { WI_MODE, 1 }, { WI_DRIVE, 0.3f },
+        { CR_TYPE, 0 }, { CR_SIZE, 0.2f }, { CR_MIX, 0.15f } }
+        + route (0, MS_W2, GV_MID_FREQ, 0.2f));
+    add (rituals, "Ritual Wah", chain ({ MT_Grave, MT_Wither, MT_Echo }) + V {
+        { GV_MID_FREQ, 700 }, { GV_MID_GAIN, 12 }, { GV_MID_Q, 4 }, { GV_LOW_GAIN, -3 }, { WI_MODE, 0 }, { WI_DRIVE, 0.25f },
+        { EO_SYNC, 7 }, { EO_FEEDBACK, 0.25f }, { EO_MIX, 0.15f } }
+        + ritual2 (2, { 0.1f, 0.6f, 0.3f, 0.9f, 0.2f, 0.7f, 0.4f, 1.0f, 0.0f, 0.5f, 0.8f, 0.3f }, 0.35f)
+        + route (0, MS_Ritual2, GV_MID_FREQ, 0.85f));
+    // Ritual 2 and Chance: polyrhythms and patterns that never quite repeat the same way.
+    add (rituals, "Polyrhythm Seance", chain ({ MT_Shroud, MT_Echo, MT_Crypt }) + V {
+        { SH_TYPE, 0 }, { SH_CUTOFF, 900 }, { SH_RESO, 0.3f }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.3f }, { EO_MIX, 0.15f }, { CR_MIX, 0.18f } }
+        + ritual (2, { 1, 0.2f, 0.6f, 0.1f, 0.9f, 0.2f, 0.5f, 0.0f, 1, 0.3f, 0.7f, 0.1f, 0.8f, 0.2f, 0.6f, 0.1f }, 0.1f)
+        + ritual2 (2, { 0.0f, 1.0f, 0.4f, 0.8f, 0.2f, 0.6f, 1.0f, 0.1f, 0.5f, 0.9f, 0.3f, 0.7f }, 0.2f)
+        + route (0, MS_Ritual, SH_CUTOFF, 0.6f) + route (1, MS_Ritual2, GL_ROOM_X, 0.8f, true));
+    add (rituals, "Broken Ritual", chain ({ MT_Shroud, MT_Poltergeist, MT_Crypt }) + V {
+        { SH_TYPE, 2 }, { SH_CUTOFF, 1200 }, { SH_RESO, 0.4f }, { SH_MIX, 0.8f }, { PG_MIX, 0.4f }, { CR_TYPE, 0 }, { CR_MIX, 0.2f } }
+        + ritual (2, { 1, 0.3f, 0.8f, 0.1f, 0.6f, 0.9f, 0.2f, 0.7f, 1, 0.4f, 0.5f, 0.0f, 0.9f, 0.2f, 0.8f, 0.3f }, 0.05f)
+        + chances (0, { 1, 0.6f, 0.8f, 0.5f, 1, 0.7f, 0.5f, 0.8f, 1, 0.6f, 0.8f, 0.4f, 1, 0.7f, 0.6f, 0.8f })
+        + route (0, MS_Ritual, SH_CUTOFF, 0.7f) + route (1, MS_Ritual, PG_MIX, 0.3f));
+    add (rituals, "Random Throws", chain ({ MT_Echo, MT_Crypt }) + V {
+        { EO_MODE, 2 }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.4f }, { EO_HP, 300 }, { EO_LP, 7000 }, { EO_MIX, 0.0f }, { CR_TYPE, 2 }, { CR_MIX, 0.2f } }
+        + ritual2 (5, { 1, 0, 0, 1, 0, 1, 0, 0 })
+        + chances (1, { 0.3f, 1, 1, 0.3f, 1, 0.3f, 1, 1 })
+        + route (0, MS_Ritual2, EO_MIX, 0.55f));
+    // New modules in combination.
+    add (evp, "Choir in a Box", chain ({ MT_Banshee, MT_Casket, MT_Haze, MT_Crypt }) + V {
+        { BN_RESO, 0.55f }, { BN_MIX, 0.6f }, { CK_THRESH, -26 }, { CK_RATIO, 4 }, { CK_ATTACK, 5 }, { CK_RELEASE, 100 },
+        { HZ_MODE, 1 }, { HZ_MIX, 0.35f }, { CR_TYPE, 2 }, { CR_DECAY, 3.5f }, { CR_MIX, 0.3f } }
+        + route (0, MS_W1, BN_VOWEL, 0.5f));
+    add (everyday, "Dusty Breaks", chain ({ MT_Grave, MT_Casket, MT_Wither, MT_Tether }) + V {
+        { GV_LOW_FREQ, 90 }, { GV_LOW_GAIN, 3 }, { GV_HIGH_FREQ, 6000 }, { GV_HIGH_GAIN, -8 },
+        { CK_THRESH, -28 }, { CK_RATIO, 6 }, { CK_ATTACK, 4 }, { CK_RELEASE, 90 },
+        { WI_MODE, 3 }, { WI_BITS, 10 }, { WI_RATE, 2 }, { WI_MIX, 0.5f }, { TE_WIDTH, 0.85f } });
+    add (combos, "Grave Robber", chain ({ MT_Revenant, MT_Grave, MT_Casket, MT_Crypt }) + V {
+        { RV_MIX, 0.6f }, { RV_PITCH, -5 }, { GV_LOW_GAIN, 5 }, { GV_LOW_FREQ, 100 }, { GV_HIGH_GAIN, -9 }, { GV_HIGH_FREQ, 3000 },
+        { CK_THRESH, -30 }, { CK_RATIO, 5 }, { CK_ATTACK, 3 }, { CK_RELEASE, 150 }, { CR_TYPE, 3 }, { CR_MIX, 0.3f } });
+
     // Output trims so presets land within a couple of dB of the input
     // (measured with the test runner's reference material).
     const std::pair<const char*, float> trims[] = {
@@ -238,6 +311,9 @@ std::vector<FactoryPreset> build()
         { "Gliding Seance", -2.0f }, { "Banshee Choir", 2.0f }, { "Whispering Walls", 8.0f }, { "Banshee Wail", 1.0f },
         { "Demon Throat", 1.5f }, { "Punch Drums", -2.5f }, { "Tight Room", 1.0f }, { "Long Tails", -1.5f },
         { "Rigor Mortis", -5.0f },
+        // 1.4
+        { "Coffin Crush", 1.0f }, { "Vocal Polish", 1.0f }, { "Telephone From Beyond", 5.0f }, { "Broken Ritual", 10.5f },
+        { "Choir in a Box", 2.5f }, { "Dusty Breaks", 0.5f }, { "Grave Robber", 0.5f },
     };
     for (auto& [name, db] : trims)
         for (auto& preset : p)

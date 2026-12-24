@@ -30,6 +30,8 @@ const ModuleInfo kModules[MT_Count] = {
     { "Revenant",    true,  "Echo of the Dead: when the input goes quiet, the last phrase comes back, ghosted." },
     { "Banshee",     true,  "A singing, vowel-shaped resonance: make the sound talk, whisper or shriek." },
     { "Rigor",       false, "Transient shaper: punch or soften the hits, lengthen or tighten the tails." },
+    { "Casket",      false, "Compressor: glue, punch or duck to the Key input (sidechain)." },
+    { "Grave",       false, "3-band EQ: low shelf, a sweepable mid and a high shelf." },
 };
 
 juce::String trimFloat (float v, int decimals)
@@ -49,13 +51,13 @@ juce::StringArray modSourceNames()
              "EVP", "EVP Inverted", "Spectral Trigger", "Silence", "Transient",
              "Slot 1 Level", "Slot 2 Level", "Slot 3 Level", "Slot 4 Level",
              "Slot 5 Level", "Slot 6 Level", "Slot 7 Level", "Slot 8 Level",
-             "Manifest", "Planchette X", "Planchette Y", "Ritual" };
+             "Manifest", "Planchette X", "Planchette Y", "Ritual", "Ritual 2" };
 }
 
 juce::String modSourceShortName (int src)
 {
     static const char* names[] = { "-", "W1", "W2", "W3", "W4", "EVP", "EVP-", "SPEC", "SILENCE", "HIT",
-                                   "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "MANIFEST", "PX", "PY", "RITUAL" };
+                                   "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "MANIFEST", "PX", "PY", "RITUAL", "RITUAL 2" };
     return juce::isPositiveAndBelow (src, (int) MS_Count) ? names[src] : "-";
 }
 
@@ -204,6 +206,8 @@ juce::String formatValue (int pid, float v, int)
                                  : juce::String (names[a]) + "-" + names[juce::jlimit (0, 4, a + 1)];
         return trimFloat (v, 2) + " " + label;
     }
+    if (unit == "ratio") return trimFloat (v, 1) + ":1";
+    if (unit == "q")     return trimFloat (v, 2);
     if (unit == "bit") return trimFloat (v, 1) + " bit";
     if (unit == "bpm") return trimFloat (v, 1) + " BPM";
     if (unit == "/s")  return trimFloat (v, 1) + " /s";

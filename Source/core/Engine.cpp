@@ -14,6 +14,8 @@
 #include "../dsp/modules/Revenant.h"
 #include "../dsp/modules/Banshee.h"
 #include "../dsp/modules/Rigor.h"
+#include "../dsp/modules/Casket.h"
+#include "../dsp/modules/Grave.h"
 
 namespace ghost
 {
@@ -36,6 +38,8 @@ Engine::Engine()
     modules[MT_Revenant]    = std::make_unique<Revenant>();
     modules[MT_Banshee]     = std::make_unique<Banshee>();
     modules[MT_Rigor]       = std::make_unique<Rigor>();
+    modules[MT_Casket]      = std::make_unique<Casket>();
+    modules[MT_Grave]       = std::make_unique<Grave>();
 
     // Each module's Feed parameter (Full / Transients / Sustain).
     for (int t = 1; t < MT_Count; ++t)
@@ -53,6 +57,7 @@ void Engine::prepare (double sampleRate, int)
     modSystem.prepare (sr);
     keySystem.prepare (sr);
     ritual.prepare (sr);
+    ritual2.prepare (sr);
     specialFx.prepare (sr);
     for (int c = 0; c < 2; ++c)
     {
@@ -76,6 +81,7 @@ void Engine::reset()
     modSystem.reset();
     keySystem.reset();
     ritual.reset();
+    ritual2.reset();
     specialFx.reset();
     for (int c = 0; c < 2; ++c)
     {
@@ -282,6 +288,15 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr, const 
     feed.revenantSpeaking.store (static_cast<Revenant*> (modules[MT_Revenant].get())->isSpeaking(), std::memory_order_relaxed);
     GuiFeed::put (feed.ritual, sources[MS_Ritual]);
     feed.ritualStep.store (ritual.currentStep(), std::memory_order_relaxed);
+    GuiFeed::put (feed.ritual2, sources[MS_Ritual2]);
+    feed.ritual2Step.store (ritual2.currentStep(), std::memory_order_relaxed);
+    feed.ritualPlays[0].store (ritual.currentPlays(), std::memory_order_relaxed);
+    feed.ritualPlays[1].store (ritual2.currentPlays(), std::memory_order_relaxed);
+    {
+        const auto* ck = static_cast<const Casket*> (modules[MT_Casket].get());
+        GuiFeed::put (feed.casketGr, ck->gainReductionDb());
+        feed.casketKey.store (bank.getInt (CK_KEY) == 0 ? 0 : (keyRouted ? 1 : 2), std::memory_order_relaxed);
+    }
     GuiFeed::put (feed.evp, sources[MS_EVP]);
     GuiFeed::put (feed.spectral, sources[MS_Spectral]);
     GuiFeed::put (feed.transientPulse, sources[MS_Transient]);
@@ -394,8 +409,9 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     for (int i = 0; i < n; ++i) chunkKeyPeak[i] = std::max (std::abs (chunkKeyL[i]), std::abs (chunkKeyR[i]));
     for (int s = 0; s < kNumSlots; ++s)
         sources[(size_t) (MS_Slot1 + s)] = dsp::levelTo01 (slotEnv[(size_t) s]);
-    // Ritual (1.3): read from the beat, so it is locked to the timeline.
-    sources[MS_Ritual] = ritual.next (bank, beat, bpm, n, discontinuity);
+    // Ritual (1.3) and Ritual 2 (1.4): read from the beat, so they are locked to the timeline.
+    sources[MS_Ritual]  = ritual.next (bank, beat, bpm, n, discontinuity, seed);
+    sources[MS_Ritual2] = ritual2.next (bank, beat, bpm, n, discontinuity, seed);
     const auto held = [this] (int pid, int pad) { return bank.base (pid) >= 0.5f || midiPads[(size_t) pad].load (std::memory_order_relaxed); };
     if (! holdingSound)
         bank.evaluate (sources.data(), corners, held (FX_POSSESS, PadPossess), (float) n / (float) sr);

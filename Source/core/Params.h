@@ -33,6 +33,8 @@ enum ModuleType : int
     MT_Revenant,                                                             // Spirit (1.2), appended: saved by index
     MT_Banshee,                                                              // Spirit (1.3)
     MT_Rigor,                                                                // Body (1.3)
+    MT_Casket,                                                               // Body (1.4)
+    MT_Grave,                                                                // Body (1.4)
     MT_Count
 };
 
@@ -322,7 +324,84 @@ constexpr int G = -1; // global (not owned by a module)
     X(RT_S13, "rt_s13", "Ritual Step 13", Float, 0, 1, 0.8f,  0, "%", G, F0, "") \
     X(RT_S14, "rt_s14", "Ritual Step 14", Float, 0, 1, 0.4f,  0, "%", G, F0, "") \
     X(RT_S15, "rt_s15", "Ritual Step 15", Float, 0, 1, 0.65f, 0, "%", G, F0, "") \
-    X(RT_S16, "rt_s16", "Ritual Step 16", Float, 0, 1, 0.3f,  0, "%", G, F0, "")
+    X(RT_S16, "rt_s16", "Ritual Step 16", Float, 0, 1, 0.3f,  0, "%", G, F0, "") \
+    /* ======== Added in 1.4 (appended) ======== */ \
+    /* ---- Casket (compressor, Self or Key detection) ---- */ \
+    X(CK_THRESH,  "ck_thresh",    "Threshold",    Float, -48, 0, -18, 0, "dB", MT_Casket, FM, "") \
+    X(CK_RATIO,   "ck_ratio",     "Ratio",        Float, 1, 20, 4, 4, "ratio", MT_Casket, FM, "") \
+    X(CK_ATTACK,  "ck_attack",    "Attack",       Float, 0.1f, 100, 10, 10, "ms", MT_Casket, FM, "") \
+    X(CK_RELEASE, "ck_release",   "Release",      Float, 10, 1000, 120, 150, "ms", MT_Casket, FM, "") \
+    X(CK_KNEE,    "ck_knee",      "Knee",         Float, 0, 18, 6, 0, "dB", MT_Casket, FM, "") \
+    X(CK_MAKEUP,  "ck_makeup",    "Makeup",       Float, -12, 24, 0, 0, "dB", MT_Casket, FM, "") \
+    X(CK_AUTO,    "ck_auto",      "Auto Makeup",  Bool, 0, 1, 1, 0, "", MT_Casket, F0, "") \
+    X(CK_KEY,     "ck_key",       "Detect",       Choice, 0, 1, 0, 0, "", MT_Casket, F0, "Self|Key") \
+    X(CK_FEED,    "ck_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Casket, F0, GHOST_FEED) \
+    X(CK_MIX,     "ck_mix",       "Mix",          Float, 0, 1, 1, 0, "%", MT_Casket, FM, "") \
+    /* ---- Grave (3-band EQ) ---- */ \
+    X(GV_LOW_FREQ, "gv_low_freq", "Low Freq",     Float, 20, 1000, 120, 150, "Hz", MT_Grave, FM, "") \
+    X(GV_LOW_GAIN, "gv_low_gain", "Low",          Float, -15, 15, 0, 0, "dB", MT_Grave, FM, "") \
+    X(GV_MID_FREQ, "gv_mid_freq", "Mid Freq",     Float, 100, 10000, 1000, 1000, "Hz", MT_Grave, FM, "") \
+    X(GV_MID_GAIN, "gv_mid_gain", "Mid",          Float, -15, 15, 0, 0, "dB", MT_Grave, FM, "") \
+    X(GV_MID_Q,    "gv_mid_q",    "Mid Width",    Float, 0.3f, 8, 1, 1.5f, "q", MT_Grave, FM, "") \
+    X(GV_HIGH_FREQ,"gv_high_freq","High Freq",    Float, 1000, 20000, 8000, 5000, "Hz", MT_Grave, FM, "") \
+    X(GV_HIGH_GAIN,"gv_high_gain","High",         Float, -15, 15, 0, 0, "dB", MT_Grave, FM, "") \
+    X(GV_OUT,      "gv_out",      "Output",       Float, -12, 12, 0, 0, "dB", MT_Grave, FM, "") \
+    X(GV_FEED,     "gv_feed",     "Feed",         Choice, 0, 1, 0, 0, "", MT_Grave, F0, GHOST_FEED) \
+    X(GV_MIX,      "gv_mix",      "Mix",          Float, 0, 1, 1, 0, "%", MT_Grave, FM, "") \
+    /* ---- Ritual 2 (a second lane, for polyrhythms) ---- */ \
+    X(R2_RATE,    "r2_rate",      "Ritual 2 Rate",  Choice, 0, 1, 2, 0, "", G, F0, "1/32|1/16T|1/16|1/8T|1/8|1/4|1/2|1 Bar") \
+    X(R2_STEPS,   "r2_steps",     "Ritual 2 Steps", Int, 1, 16, 12, 0, "", G, F0, "") \
+    X(R2_GLIDE,   "r2_glide",     "Ritual 2 Glide", Float, 0, 1, 0, 0, "%", G, F0, "") \
+    X(R2_SWING,   "r2_swing",     "Ritual 2 Swing", Float, 0, 1, 0, 0, "%", G, F0, "") \
+    X(R2_S1, "r2_s1", "Ritual 2 Step 1", Float, 0, 1, 0.9f, 0, "%", G, F0, "") \
+    X(R2_S2, "r2_s2", "Ritual 2 Step 2", Float, 0, 1, 0.1f, 0, "%", G, F0, "") \
+    X(R2_S3, "r2_s3", "Ritual 2 Step 3", Float, 0, 1, 0.5f, 0, "%", G, F0, "") \
+    X(R2_S4, "r2_s4", "Ritual 2 Step 4", Float, 0, 1, 0.1f, 0, "%", G, F0, "") \
+    X(R2_S5, "r2_s5", "Ritual 2 Step 5", Float, 0, 1, 0.7f, 0, "%", G, F0, "") \
+    X(R2_S6, "r2_s6", "Ritual 2 Step 6", Float, 0, 1, 0.3f, 0, "%", G, F0, "") \
+    X(R2_S7, "r2_s7", "Ritual 2 Step 7", Float, 0, 1, 0.9f, 0, "%", G, F0, "") \
+    X(R2_S8, "r2_s8", "Ritual 2 Step 8", Float, 0, 1, 0.1f, 0, "%", G, F0, "") \
+    X(R2_S9, "r2_s9", "Ritual 2 Step 9", Float, 0, 1, 0.5f, 0, "%", G, F0, "") \
+    X(R2_S10, "r2_s10", "Ritual 2 Step 10", Float, 0, 1, 0.1f, 0, "%", G, F0, "") \
+    X(R2_S11, "r2_s11", "Ritual 2 Step 11", Float, 0, 1, 0.7f, 0, "%", G, F0, "") \
+    X(R2_S12, "r2_s12", "Ritual 2 Step 12", Float, 0, 1, 0.3f, 0, "%", G, F0, "") \
+    X(R2_S13, "r2_s13", "Ritual 2 Step 13", Float, 0, 1, 1.0f, 0, "%", G, F0, "") \
+    X(R2_S14, "r2_s14", "Ritual 2 Step 14", Float, 0, 1, 0.0f, 0, "%", G, F0, "") \
+    X(R2_S15, "r2_s15", "Ritual 2 Step 15", Float, 0, 1, 0.6f, 0, "%", G, F0, "") \
+    X(R2_S16, "r2_s16", "Ritual 2 Step 16", Float, 0, 1, 0.2f, 0, "%", G, F0, "") \
+    /* ---- Step Chance (both lanes): 100% always plays, lower skips (holds the last value) ---- */ \
+    X(RT_C1, "rt_c1", "Ritual Chance 1", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C2, "rt_c2", "Ritual Chance 2", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C3, "rt_c3", "Ritual Chance 3", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C4, "rt_c4", "Ritual Chance 4", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C5, "rt_c5", "Ritual Chance 5", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C6, "rt_c6", "Ritual Chance 6", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C7, "rt_c7", "Ritual Chance 7", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C8, "rt_c8", "Ritual Chance 8", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C9, "rt_c9", "Ritual Chance 9", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C10, "rt_c10", "Ritual Chance 10", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C11, "rt_c11", "Ritual Chance 11", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C12, "rt_c12", "Ritual Chance 12", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C13, "rt_c13", "Ritual Chance 13", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C14, "rt_c14", "Ritual Chance 14", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C15, "rt_c15", "Ritual Chance 15", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(RT_C16, "rt_c16", "Ritual Chance 16", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C1, "r2_c1", "Ritual 2 Chance 1", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C2, "r2_c2", "Ritual 2 Chance 2", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C3, "r2_c3", "Ritual 2 Chance 3", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C4, "r2_c4", "Ritual 2 Chance 4", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C5, "r2_c5", "Ritual 2 Chance 5", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C6, "r2_c6", "Ritual 2 Chance 6", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C7, "r2_c7", "Ritual 2 Chance 7", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C8, "r2_c8", "Ritual 2 Chance 8", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C9, "r2_c9", "Ritual 2 Chance 9", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C10, "r2_c10", "Ritual 2 Chance 10", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C11, "r2_c11", "Ritual 2 Chance 11", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C12, "r2_c12", "Ritual 2 Chance 12", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C13, "r2_c13", "Ritual 2 Chance 13", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C14, "r2_c14", "Ritual 2 Chance 14", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C15, "r2_c15", "Ritual 2 Chance 15", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(R2_C16, "r2_c16", "Ritual 2 Chance 16", Float, 0, 1, 1, 0, "%", G, F0, "")
 
 enum Pid : int
 {
@@ -373,6 +452,7 @@ enum ModSource : int
     MS_Slot1, MS_Slot2, MS_Slot3, MS_Slot4, MS_Slot5, MS_Slot6, MS_Slot7, MS_Slot8,
     MS_Manifest, MS_OuijaX, MS_OuijaY,
     MS_Ritual,                    // 1.3, appended: routes store the index
+    MS_Ritual2,                   // 1.4
     MS_Count
 };
 juce::StringArray modSourceNames();
@@ -406,4 +486,13 @@ inline int routePid (int route, int field) { return M1_SRC + route * 4 + field; 
 inline int wandererPid (int w, int field)  { return W1_RATE + w * 4 + field; }    // field: 0 rate,1 min,2 max,3 nerve
 constexpr int kRitualSteps = 16;
 inline int ritualStepPid (int step) { return RT_S1 + step; }
+// 1.4: two lanes. Lane 0 is the 1.3 Ritual, lane 1 is Ritual 2.
+constexpr int kRitualLanes = 2;
+inline int ritualLaneStepPid (int lane, int step)   { return (lane == 0 ? RT_S1 : R2_S1) + step; }
+inline int ritualLaneChancePid (int lane, int step) { return (lane == 0 ? RT_C1 : R2_C1) + step; }
+inline int ritualLaneRatePid (int lane)  { return lane == 0 ? RT_RATE : R2_RATE; }
+inline int ritualLaneStepsPid (int lane) { return lane == 0 ? RT_STEPS : R2_STEPS; }
+inline int ritualLaneGlidePid (int lane) { return lane == 0 ? RT_GLIDE : R2_GLIDE; }
+inline int ritualLaneSwingPid (int lane) { return lane == 0 ? RT_SWING : R2_SWING; }
+inline int ritualLaneSource (int lane)   { return lane == 0 ? MS_Ritual : MS_Ritual2; }
 } // namespace ghost

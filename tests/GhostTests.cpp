@@ -8,6 +8,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "Compat.h"
+#include "dsp/modules/Grave.h"
 #include <map>
 #include <juce_events/juce_events.h>
 #include <chrono>
@@ -889,7 +890,7 @@ void tests13()
     std::printf ("\n== 1.3: the new presets (level-matched like the factory set) ==\n");
     {
         const auto& list = factoryPresets();
-        for (int k = 51; k < (int) list.size(); ++k)
+        for (int k = 51; k < std::min (63, (int) list.size()); ++k)   // 1.4's are checked in tests14
         {
             auto p = makeProcessor();
             p->loadFactoryPreset (k);
@@ -1010,6 +1011,459 @@ void tests13()
 
 }
 
+// ---- 1.4 ------------------------------------------------------------------------------------
+namespace
+{
+/** A processor with a stereo Key (sidechain) bus enabled. */
+std::unique_ptr<GhostProcessor> keyedProcessor()
+{
+    auto p = std::make_unique<GhostProcessor>();
+    juce::AudioProcessor::BusesLayout l;
+    l.inputBuses.add (juce::AudioChannelSet::stereo());
+    l.inputBuses.add (juce::AudioChannelSet::stereo());
+    l.outputBuses.add (juce::AudioChannelSet::stereo());
+    p->setBusesLayout (l);
+    p->setRateAndBufferSizeDetails (48000.0, 512);
+    p->prepareToPlay (48000.0, 512);
+    return p;
+}
+
+/** Renders with the Key on channels 2-3 (when the Key bus is on). */
+Render renderKeyed (GhostProcessor& p, double seconds, std::function<float (int64_t, int)> in,
+                    std::function<float (int64_t, int)> key, int block = 512)
+{
+    TestHead head; head.sr = 48000.0;
+    p.setPlayHead (&head);
+    const int keyCh = p.getBus (true, 1)->isEnabled() ? p.getBus (true, 1)->getNumberOfChannels() : 0;
+    Render out;
+    juce::MidiBuffer midi;
+    const auto total = (int64_t) (seconds * 48000.0);
+    for (int64_t pos = 0; pos < total; pos += block)
+    {
+        const int n = (int) std::min<int64_t> (block, total - pos);
+        juce::AudioBuffer<float> buf (2 + keyCh, n);
+        for (int i = 0; i < n; ++i)
+        {
+            for (int c = 0; c < 2; ++c) buf.setSample (c, i, in (pos + i, c));
+            for (int c = 0; c < keyCh; ++c) buf.setSample (2 + c, i, key ? key (pos + i, c) : 0.0f);
+        }
+        head.pos = pos;
+        p.processBlock (buf, midi);
+        for (int i = 0; i < n; ++i)
+        {
+            const float a = buf.getSample (0, i), b = buf.getSample (1, i);
+            out.l.push_back (a); out.r.push_back (b);
+            out.finite &= std::isfinite (a) && std::isfinite (b);
+            out.peak = std::max (out.peak, std::max (std::abs (a), std::abs (b)));
+        }
+    }
+    p.setPlayHead (nullptr);
+    return out;
+}
+
+float dbOf (float ratio) { return 20.0f * std::log10 (std::max (ratio, 1.0e-12f)); }
+} // namespace
+
+void tests14()
+{
+    const double sr = 48000.0;
+    const auto sine = [] (float amp, float hz) { return [amp, hz] (int64_t i, int) -> float { return amp * (float) std::sin (2.0 * 3.14159265358979 * hz * (double) i / 48000.0); }; };
+
+    std::printf ("\n== 1.4: Casket (compressor) ==\n");
+    {
+        auto casket = [&] (std::function<void (GhostProcessor&)> setup, double seconds, std::function<float (int64_t, int)> in, int block = 512)
+        {
+            auto p = makeProcessor (sr, block);
+            setOnly (*p, { MT_Casket });
+            p->setParamValue (CK_ATTACK, 0.1f); p->setParamValue (CK_RELEASE, 1000.0f);
+            p->setParamValue (CK_KNEE, 0.0f); p->setParamValue (CK_AUTO, 0.0f);
+            setup (*p);
+            return render (*p, seconds, block, {}, in);
+        };
+        {
+            // -6 dBFS peaks, Threshold -18, Ratio 4: 12 dB over, 9 dB of reduction.
+            const auto in = sine (0.5f, 220.0f);
+            const auto r = casket ([] (GhostProcessor& p) { p.setParamValue (CK_THRESH, -18.0f); p.setParamValue (CK_RATIO, 4.0f); }, 2.0, in);
+            const float got = dbOf (toneLevel (r.l, 48000, 48000, sr, 220.0f) / 0.5f);
+            check (std::abs (got + 9.0f) < 0.6f, "Casket 4:1 at -18 dB: -6 dBFS peaks reduced by 9 dB (" + juce::String (got, 2) + " dB)");
+            const auto r20 = casket ([] (GhostProcessor& p) { p.setParamValue (CK_THRESH, -18.0f); p.setParamValue (CK_RATIO, 20.0f); }, 2.0, in);
+            const float got20 = dbOf (toneLevel (r20.l, 48000, 48000, sr, 220.0f) / 0.5f);
+            check (std::abs (got20 + 11.4f) < 0.6f, "Casket 20:1: 11.4 dB of reduction (" + juce::String (got20, 2) + " dB)");
+            const auto under = casket ([] (GhostProcessor& p) { p.setParamValue (CK_THRESH, 0.0f); p.setParamValue (CK_RATIO, 8.0f); }, 2.0, in);
+            check (std::abs (dbOf (toneLevel (under.l, 48000, 48000, sr, 220.0f) / 0.5f)) < 0.05f, "Casket: a signal under the threshold is untouched");
+        }
+        {
+            // Ratio 1:1 is an exact pass-through.
+            auto none = makeProcessor (sr, 512); setOnly (*none, {});
+            const auto ref = render (*none, 3.0, 512);
+            const auto r = casket ([] (GhostProcessor& p) { p.setParamValue (CK_RATIO, 1.0f); }, 3.0, {});
+            check (maxDiff (ref, r) < 1.0e-6f, "Casket 1:1 leaves the sound untouched");
+        }
+        {
+            // Soft knee: at the threshold itself, a 12 dB knee at 4:1 takes 1.1 dB (a hard knee none).
+            const auto in = sine (dsp::dbToGain (-18.0f), 220.0f);
+            auto lvl = [&] (float knee) { auto r = casket ([knee] (GhostProcessor& p) { p.setParamValue (CK_THRESH, -18.0f); p.setParamValue (CK_RATIO, 4.0f); p.setParamValue (CK_KNEE, knee); }, 2.0, in);
+                                          return dbOf (toneLevel (r.l, 48000, 48000, sr, 220.0f) / dsp::dbToGain (-18.0f)); };
+            const float hard = lvl (0.0f), soft = lvl (12.0f);
+            check (std::abs (hard) < 0.05f && std::abs (soft + 1.125f) < 0.3f,
+                   "Casket Knee 12 dB: 1.1 dB at the threshold, none with a hard knee (" + juce::String (soft, 2) + " / " + juce::String (hard, 2) + " dB)");
+        }
+        {
+            // Attack and Release: a step from -30 to -6 dBFS, Threshold -24, 10:1.
+            const auto step = [] (int64_t i, int) -> float { const float a = i < 48000 ? 0.0316f : 0.5f; return a * (float) std::sin (2.0 * 3.14159265358979 * 1000.0 * (double) i / 48000.0); };
+            auto run = [&] (float attack) { return casket ([attack] (GhostProcessor& p) { p.setParamValue (CK_THRESH, -24.0f); p.setParamValue (CK_RATIO, 10.0f);
+                                                                       p.setParamValue (CK_ATTACK, attack); p.setParamValue (CK_RELEASE, 100.0f); }, 2.0, step); };
+            const auto fast = run (0.5f), slow = run (30.0f);
+            const size_t at = 48000 + 32 + 48 * 5;   // 5 ms after the step
+            const float f5 = toneLevel (fast.l, at, 96, sr, 1000.0f), s5 = toneLevel (slow.l, at, 96, sr, 1000.0f);
+            check (dbOf (s5 / f5) > 6.0f, "Casket Attack 30 ms lets the first 5 ms through (+" + juce::String (dbOf (s5 / f5), 1) + " dB over 0.5 ms)");
+        }
+        {
+            // Auto Makeup keeps the programme near its own level.
+            auto none = makeProcessor (sr, 512); setOnly (*none, {});
+            const auto ref = render (*none, 4.0, 512);
+            float worst = 0;
+            for (auto [t, ra] : { std::pair<float, float> { -12.0f, 2.0f }, { -18.0f, 4.0f }, { -24.0f, 4.0f }, { -30.0f, 8.0f } })
+            {
+                const auto r = casket ([t = t, ra = ra] (GhostProcessor& p) { p.setParamValue (CK_THRESH, t); p.setParamValue (CK_RATIO, ra); p.setParamValue (CK_AUTO, 1.0f);
+                                                                    p.setParamValue (CK_ATTACK, 10.0f); p.setParamValue (CK_RELEASE, 120.0f); p.setParamValue (CK_KNEE, 6.0f); }, 4.0, {});
+                const float d = dbOf (r.rms (48000, 48000 * 4) / ref.rms (48000, 48000 * 4));
+                std::printf ("    auto makeup %.0f dB %.0f:1 -> %+.2f dB\n", t, ra, d);
+                if (std::abs (d) > std::abs (worst)) worst = d;
+            }
+            check (std::abs (worst) < 1.5f, "Casket Auto Makeup: the programme within 1.5 dB of its level at four settings (worst " + juce::String (worst, 1) + " dB)");
+        }
+        {
+            // Bounce determinism.
+            auto set = [] (GhostProcessor& p) { p.setParamValue (CK_THRESH, -24.0f); p.setParamValue (CK_RATIO, 6.0f); p.setParamValue (CK_ATTACK, 3.0f); p.setParamValue (CK_RELEASE, 80.0f); };
+            check (maxDiff (casket (set, 3.0, {}, 512), casket (set, 3.0, {}, 37)) == 0.0f, "Casket: bit-identical at block sizes 512 and 37");
+        }
+        {
+            // Key: a steady tone ducked by a kick on the Key input (sidechain).
+            const auto tone = sine (0.3f, 220.0f);
+            const auto kick = [] (int64_t i, int) -> float
+            {
+                const double t = std::fmod ((double) i / 48000.0, 0.5);
+                return t < 0.15 ? (float) (0.9 * std::exp (-t * 20.0) * std::sin (2.0 * 3.14159265 * 55.0 * t)) : 0.0f;
+            };
+            auto p = keyedProcessor();
+            setOnly (*p, { MT_Casket });
+            p->setParamValue (CK_KEY, 1.0f); p->setParamValue (CK_THRESH, -30.0f); p->setParamValue (CK_RATIO, 10.0f);
+            p->setParamValue (CK_ATTACK, 1.0f); p->setParamValue (CK_RELEASE, 80.0f); p->setParamValue (CK_AUTO, 0.0f);
+            const auto r = renderKeyed (*p, 3.0, tone, kick);
+            // On the kick (10-40 ms into a beat) vs before the next one (420-490 ms).
+            const auto beatWin = [&] (double a, double b) { return toneLevel (r.l, (size_t) (48000 * (2.0 + a)) + 32, (size_t) (48000 * (b - a)), sr, 220.0f); };
+            const float duck = dbOf (beatWin (0.01, 0.04) / 0.3f), back = dbOf (beatWin (0.42, 0.49) / 0.3f);
+            check (duck < -12.0f && back > -1.5f, "Casket Key: the tone ducks under the kick and comes back ("
+                       + juce::String (duck, 1) + " dB on the kick, " + juce::String (back, 1) + " dB between)");
+            check (p->engine.feed.casketKey.load() == 1, "Casket Key: reported as ducking to the Key");
+            // The tone itself is under the threshold of Self... (-10.5 dBFS > -30: Self would squash it all the time)
+            auto q = makeProcessor (sr, 512);
+            setOnly (*q, { MT_Casket });
+            q->setParamValue (CK_KEY, 1.0f);
+            const auto rq = render (*q, 1.0, 512, {}, tone);
+            check (rq.finite && q->engine.feed.casketKey.load() == 2, "Casket Key with no Key routed: falls back to Self and says so");
+        }
+    }
+
+    std::printf ("\n== 1.4: Grave (3-band EQ) ==\n");
+    {
+        auto grave = [&] (std::function<void (GhostProcessor&)> setup, std::function<float (int64_t, int)> in, int block = 512, double seconds = 2.0)
+        {
+            auto p = makeProcessor (sr, block);
+            setOnly (*p, { MT_Grave });
+            setup (*p);
+            return render (*p, seconds, block, {}, in);
+        };
+        {
+            auto none = makeProcessor (sr, 512); setOnly (*none, {});
+            const auto ref = render (*none, 3.0, 512);
+            const auto flat = grave ([] (GhostProcessor& p) { p.setParamValue (GV_MID_FREQ, 2500.0f); p.setParamValue (GV_MID_Q, 4.0f); }, {}, 512, 3.0);
+            check (maxDiff (ref, flat) < 1.0e-6f, "Grave with every band at 0 dB leaves the sound untouched");
+        }
+        {
+            struct Case { int pid; float db; float freqPid; float freq; float probeHz; float want; const char* what; };
+            const Case cases[] = {
+                { GV_LOW_GAIN,  6.0f,  GV_LOW_FREQ,  120.0f, 30.0f,    6.0f, "Low shelf +6 dB at 120 Hz: 30 Hz up 6 dB" },
+                { GV_LOW_GAIN,  6.0f,  GV_LOW_FREQ,  120.0f, 2000.0f,  0.0f, "Low shelf +6 dB: 2 kHz untouched" },
+                { GV_MID_GAIN,  9.0f,  GV_MID_FREQ,  1000.0f, 1000.0f, 9.0f, "Mid +9 dB at 1 kHz: 1 kHz up 9 dB" },
+                { GV_MID_GAIN, -9.0f,  GV_MID_FREQ,  1000.0f, 1000.0f, -9.0f, "Mid -9 dB at 1 kHz: 1 kHz down 9 dB" },
+                { GV_MID_GAIN,  9.0f,  GV_MID_FREQ,  1000.0f, 100.0f,  0.0f, "Mid +9 dB at 1 kHz: 100 Hz nearly untouched" },
+                { GV_HIGH_GAIN,-6.0f,  GV_HIGH_FREQ, 4000.0f, 16000.0f,-6.0f, "High shelf -6 dB at 4 kHz: 16 kHz down 6 dB" },
+            };
+            for (const auto& c : cases)
+            {
+                const auto r = grave ([&c] (GhostProcessor& p) { p.setParamValue ((int) c.freqPid, c.freq); p.setParamValue (c.pid, c.db); }, sine (0.1f, c.probeHz));
+                const float got = dbOf (toneLevel (r.l, 48000, 48000, sr, c.probeHz) / 0.1f);
+                check (std::abs (got - c.want) < (c.want == 0.0f ? 0.4f : 0.5f), juce::String (c.what) + " (" + juce::String (got, 2) + " dB)");
+            }
+            auto* g = dynamic_cast<Grave*> (makeProcessor()->engine.moduleForTest (MT_Grave));
+            check (g != nullptr, "Grave registered in the engine");
+        }
+        {
+            // A Ritual-swept bell: finite, and bit-identical at any block size.
+            auto set = [] (GhostProcessor& p) { p.setParamValue (GV_MID_GAIN, 12.0f); p.setParamValue (GV_MID_Q, 3.0f); p.setParamValue (RT_GLIDE, 0.2f);
+                                                p.addModRoute (MS_Ritual, GV_MID_FREQ, 0.9f); };
+            const auto a = grave (set, {}, 512, 3.0), b = grave (set, {}, 37, 3.0);
+            check (a.finite && a.peak <= 1.0f && maxDiff (a, b) == 0.0f, "Grave: a Ritual-swept bell is finite and bit-identical at block sizes 512 and 37");
+        }
+    }
+
+    std::printf ("\n== 1.4: Ritual 2 and step Chance ==\n");
+    {
+        {
+            // Ritual 2: 3 steps of 1/16 (6000 samples), its own pattern.
+            auto p = makeProcessor (sr, 500);
+            p->setParamValue (R2_STEPS, 3.0f);
+            const float pattern[3] { 0.9f, 0.1f, 0.5f };
+            for (int k = 0; k < 3; ++k) p->setParamValue (ritualLaneStepPid (1, k), pattern[k]);
+            int wrongStep = 0, wrongValue = 0;
+            render (*p, 1.0, 500, [&] (GhostProcessor& q, int64_t pos)
+            {
+                if (pos == 0 || (pos - 3000) % 6000 != 0) return;
+                const int k = (int) ((pos - 3000) / 6000) % 3;
+                if (q.engine.feed.ritual2Step.load() != k) ++wrongStep;
+                if (std::abs (q.engine.feed.ritual2.load() - pattern[k]) > 0.01f) ++wrongValue;
+            });
+            check (wrongStep == 0 && wrongValue == 0, "Ritual 2: 3 steps of 1/16 on the beat grid with their values ("
+                       + juce::String (wrongStep) + " wrong steps, " + juce::String (wrongValue) + " wrong values)");
+        }
+        {
+            // Chance 0% on step 2 of 4: the value of step 1 is held through it.
+            auto p = makeProcessor (sr, 500);
+            p->setParamValue (RT_STEPS, 4.0f);
+            const float pattern[4] { 0.8f, 0.0f, 0.3f, 0.6f };
+            for (int k = 0; k < 4; ++k) p->setParamValue (ritualStepPid (k), pattern[k]);
+            p->setParamValue (ritualLaneChancePid (0, 1), 0.0f);
+            int wrong = 0, shownSkip = 0;
+            render (*p, 1.0, 500, [&] (GhostProcessor& q, int64_t pos)
+            {
+                if (pos == 0 || (pos - 3000) % 6000 != 0) return;
+                const int k = (int) ((pos - 3000) / 6000) % 4;
+                const float want = k == 1 ? pattern[0] : pattern[k];
+                if (std::abs (q.engine.feed.ritual.load() - want) > 0.01f) ++wrong;
+                if (k == 1 && ! q.engine.feed.ritualPlays[0].load()) ++shownSkip;
+            });
+            check (wrong == 0 && shownSkip >= 2, "Ritual Chance 0%: the skipped step holds the last value (" + juce::String (wrong) + " wrong, "
+                       + juce::String (shownSkip) + " skips shown)");
+        }
+        {
+            // Chance 50%: about half the steps play; the same ones on every bounce, at any block
+            // size, and from any start point (a pure function of seed, lane and step).
+            auto p = makeProcessor (sr, 512);
+            for (int k = 0; k < kRitualSteps; ++k) p->setParamValue (ritualLaneChancePid (1, k), 0.5f);
+            render (*p, 0.05, 512);   // the bank reads the parameters on the audio thread
+            int played = 0;
+            for (int64_t a = 0; a < 256; ++a) played += Ritual::plays (p->engine.bank, 1, 16, a, 1313u) ? 1 : 0;
+            check (played > 96 && played < 160, "Ritual 2 Chance 50%: " + juce::String (played) + " of 256 steps play");
+            int differ = 0;
+            for (int64_t a = 0; a < 256; ++a) differ += Ritual::plays (p->engine.bank, 1, 16, a, 1313u) != Ritual::plays (p->engine.bank, 1, 16, a, 1313u);
+            int otherSeed = 0;
+            for (int64_t a = 0; a < 256; ++a) otherSeed += Ritual::plays (p->engine.bank, 1, 16, a, 1313u) != Ritual::plays (p->engine.bank, 1, 16, a, 77u);
+            check (differ == 0 && otherSeed > 40, "Ritual Chance: the same skips every pass; another Seed, other skips (" + juce::String (otherSeed) + " differ)");
+
+            auto set = [] (GhostProcessor& q)
+            {
+                setOnly (q, { MT_Shroud });
+                q.setParamValue (SH_CUTOFF, 900.0f); q.setParamValue (SH_MIX, 1.0f);
+                for (int k = 0; k < kRitualSteps; ++k) { q.setParamValue (ritualLaneChancePid (1, k), 0.5f); q.setParamValue (ritualLaneChancePid (0, k), 0.7f); }
+                q.addModRoute (MS_Ritual2, SH_CUTOFF, 0.8f);
+                q.addModRoute (MS_Ritual, SH_RESO, 0.5f);
+            };
+            auto a = makeProcessor (sr, 512), b = makeProcessor (sr, 37), flat = makeProcessor (sr, 512);
+            set (*a); set (*b);
+            setOnly (*flat, { MT_Shroud }); flat->setParamValue (SH_CUTOFF, 900.0f); flat->setParamValue (SH_MIX, 1.0f);
+            const auto ra = render (*a, 4.0, 512);
+            check (maxDiff (ra, render (*b, 4.0, 37)) == 0.0f, "Ritual 2 with Chance: bit-identical at block sizes 512 and 37");
+            check (maxDiff (ra, render (*flat, 4.0, 512)) > 0.01f, "Ritual 2 route: moves its target");
+        }
+        {
+            // From a start point: the lane's value at a time is the same whether playback
+            // started at 0 or at 2.0 s (the step and its skips come from the timeline).
+            auto valueAt = [&] (int64_t startPos, int64_t probe)
+            {
+                auto p = makeProcessor (sr, 500);
+                p->setParamValue (R2_RATE, 2.0f);
+                for (int k = 0; k < kRitualSteps; ++k) p->setParamValue (ritualLaneChancePid (1, k), 0.4f);
+                TestHead head; head.sr = sr; p->setPlayHead (&head);
+                juce::AudioBuffer<float> buf (2, 500); juce::MidiBuffer midi;
+                float v = -1.0f;
+                for (int64_t pos = startPos; pos <= probe; pos += 500)
+                {
+                    buf.clear();
+                    head.pos = pos;
+                    p->processBlock (buf, midi);
+                    if (pos + 500 > probe) v = p->engine.feed.ritual2.load();
+                }
+                p->setPlayHead (nullptr);
+                return v;
+            };
+            int same = 0, total = 0;
+            for (int64_t probe : { 150000, 171000, 207000, 240500 })
+            {
+                ++total;
+                same += std::abs (valueAt (0, probe) - valueAt (96000, probe)) < 1.0e-4f ? 1 : 0;
+            }
+            check (same == total, "Ritual Chance: the same value from any start point (" + juce::String (same) + " of " + juce::String (total) + ")");
+        }
+        {
+            // A 1.3 session loads with the 1.4 controls at their defaults.
+            auto src = makeProcessor();
+            juce::MemoryBlock blob;
+            src->getStateInformation (blob);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (blob.getData(), (int) blob.getSize());
+            for (int i = CK_THRESH; i < NUM_PARAMS; ++i)
+                if (auto* e = xml->getChildByAttribute ("id", spec (i).id)) xml->removeChildElement (e, true);
+            juce::MemoryBlock old;
+            juce::AudioProcessor::copyXmlToBinary (*xml, old);
+            auto dst = makeProcessor();
+            dst->setParamValue (CK_RATIO, 9.0f); dst->setParamValue (GV_LOW_GAIN, 4.0f); dst->setParamValue (R2_STEPS, 5.0f);
+            dst->setParamValue (ritualLaneChancePid (0, 3), 0.1f);
+            dst->setStateInformation (old.getData(), (int) old.getSize());
+            check (dst->paramValue (CK_RATIO) == 4.0f && dst->paramValue (GV_LOW_GAIN) == 0.0f && dst->paramValue (R2_STEPS) == 12.0f
+                       && dst->paramValue (ritualLaneChancePid (0, 3)) == 1.0f,
+                   "a 1.3 session loads with the 1.4 controls at their defaults");
+        }
+    }
+
+    std::printf ("\n== 1.4: the new presets (level-matched like the factory set) ==\n");
+    {
+        const auto& list = factoryPresets();
+        check (list.size() == 75, juce::String ((int) list.size()) + " factory presets (63 + 12 new)");
+        for (int k = 63; k < (int) list.size(); ++k)
+        {
+            auto p = makeProcessor();
+            p->loadFactoryPreset (k);
+            auto in = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+            const auto r = render (*p, 12.0, 512, {}, in);
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, 48000.0)); dry.r.push_back (signal (i, 1, 48000.0)); }
+            const float gainDb = 20.0f * std::log10 (r.rms (0, 48000 * 4) / dry.rms (0, dry.l.size()));
+            const float tail = 20.0f * std::log10 (r.rms (r.l.size() - 48000, r.l.size()) + 1.0e-9f);
+            check (r.finite && r.peak <= 1.0f && std::abs (gainDb) <= 2.0f && tail < -45.0f,
+                   (list[(size_t) k].category + " / " + list[(size_t) k].name).paddedRight (' ', 46) + " level " + juce::String (gainDb, 1)
+                       + " dB  peak " + juce::String (r.peak, 2) + "  tail " + juce::String (tail, 1) + " dB");
+        }
+    }
+
+    std::printf ("\n== 1.4: Conjure Styles and Mutate ==\n");
+    {
+        // Every Style finds level-matched, safe sounds, and leans its own way.
+        const auto names = conjureStyleNames();
+        auto has = [] (GhostProcessor& p, std::initializer_list<int> types)
+        {
+            for (int s = 0; s < kNumSlots; ++s)
+                for (int t : types) if ((int) p.paramValue (slotTypePid (s)) == t) return true;
+            return false;
+        };
+        int notOk = 0, outOfRange = 0, runaway = 0, tries = 0;
+        int rhythmicHits = 0, vocalHits = 0, anyRhythmic = 0, anyVocal = 0, lofiHits = 0, anyLofi = 0;
+        for (int style = 0; style < CS_Count; ++style)
+            for (uint32_t seed = 1; seed <= (style == CS_Any || style == CS_Rhythmic || style == CS_Vocal || style == CS_LoFi ? 8u : 3u); ++seed)
+            {
+                auto p = makeProcessor();
+                p->ui.conjureStyle = style;
+                const auto r = p->conjureNow (true, seed * 2246822519u + (uint32_t) style);
+                ++tries;
+                if (! r.ok) { ++notOk; continue; }
+                if (std::abs (r.levelDb) > 2.0f) ++outOfRange;
+                const auto out = render (*p, 10.0, 512, {}, [] (int64_t i, int c) { return i < 192000 ? signal (i, c, 48000.0) : 0.0f; });
+                const float tail = 20.0f * std::log10 (out.rms (out.l.size() - 48000, out.l.size()) + 1.0e-9f);
+                if (! out.finite || out.peak > 1.0f || tail > -45.0f) { ++runaway; std::printf ("    %s seed %u: peak %.2f tail %.1f dB\n", names[style].toRawUTF8(), seed, out.peak, tail); }
+                const bool rh = has (*p, { MT_Pulse, MT_Breath, MT_Rigor }), vo = has (*p, { MT_Banshee }), lf = has (*p, { MT_Wither });
+                if (style == CS_Rhythmic) rhythmicHits += rh; if (style == CS_Vocal) vocalHits += vo; if (style == CS_LoFi) lofiHits += lf;
+                if (style == CS_Any) { anyRhythmic += rh; anyVocal += vo; anyLofi += lf; }
+            }
+        check (notOk == 0 && outOfRange == 0 && runaway == 0, "Conjure Styles: every draw level-matched (2 dB), finite, under 0 dBFS and quiet after the music ("
+                   + juce::String (tries - notOk) + " of " + juce::String (tries) + ")");
+        check (rhythmicHits >= 6 && rhythmicHits > anyRhythmic, "Conjure Rhythmic: Pulse, Breath or Rigor in " + juce::String (rhythmicHits) + " of 8 (Any: " + juce::String (anyRhythmic) + ")");
+        check (vocalHits >= 4 && vocalHits > anyVocal, "Conjure Vocal: Banshee in " + juce::String (vocalHits) + " of 8 (Any: " + juce::String (anyVocal) + ")");
+        check (lofiHits >= 4 && lofiHits > anyLofi, "Conjure Lo-Fi: Wither in " + juce::String (lofiHits) + " of 8 (Any: " + juce::String (anyLofi) + ")");
+    }
+    {
+        // Mutate: the same chain, every control near where it was, the level kept, undoable.
+        auto spread = [] (const std::vector<float>& a, GhostProcessor& p)
+        {
+            double sum = 0; int n = 0; float worst = 0;
+            for (int s = 0; s < kNumSlots; ++s)
+                for (int pid : paramsForModule ((int) p.paramValue (slotTypePid (s))))
+                    if (spec (pid).kind == Kind::Float)
+                    {
+                        const auto range = rangeFor (pid);
+                        const float d = std::abs (range.convertTo0to1 (a[(size_t) pid]) - range.convertTo0to1 (p.paramValue (pid)));
+                        sum += d; ++n; worst = std::max (worst, d);
+                    }
+            return std::make_pair ((float) (sum / std::max (1, n)), worst);
+        };
+        int ok = 0, sameChain = 0, levelOk = 0, nearOk = 0, named = 0;
+        float subtleMean = 0, wildMean = 0, worstLevel = 0;
+        double mutateSeconds = 0;
+        const int presetsToTry[] = { 3, 17, 30, 52, 60 };
+        for (int k : presetsToTry)
+            for (int amount : { 0, 2 })
+            {
+                auto p = makeProcessor();
+                p->loadFactoryPreset (k);
+                p->ui.mutateAmount = amount;
+                std::vector<float> before;
+                for (int i = 0; i < NUM_PARAMS; ++i) before.push_back (p->paramValue (i));
+                const auto levelBefore = measureSound (before, false).levelDb;
+                const auto t0 = std::chrono::high_resolution_clock::now();
+                const auto r = p->mutateNow (91u + (uint32_t) k * 13u);
+                mutateSeconds += std::chrono::duration<double> (std::chrono::high_resolution_clock::now() - t0).count();
+                if (! r.ok) { std::printf ("    preset %d (%s): no mutation passed\n", k, factoryPresets()[(size_t) k].name.toRawUTF8()); continue; }
+                ++ok;
+                bool same = true;
+                for (int s = 0; s < kNumSlots; ++s) same &= (int) before[(size_t) slotTypePid (s)] == (int) p->paramValue (slotTypePid (s));
+                sameChain += same;
+                const auto [mean, worst] = spread (before, *p);
+                (amount == 0 ? subtleMean : wildMean) += mean / 5.0f;
+                nearOk += worst <= (amount == 0 ? 0.08f : 0.35f) + 1.0e-4f;
+                std::vector<float> after;
+                for (int i = 0; i < NUM_PARAMS; ++i) after.push_back (p->paramValue (i));
+                const float d = measureSound (after, false).levelDb - levelBefore;
+                worstLevel = std::max (worstLevel, std::abs (d));
+                levelOk += std::abs (d) <= 2.0f;
+                named += p->getPresetName().endsWith (" (Mutated)");
+                // Undo: back exactly.
+                p->undoConjure();
+                bool exact = true;
+                for (int i = 0; i < NUM_PARAMS; ++i) if (i < FX_BANISH || i > FX_REWIND) exact &= std::abs (before[(size_t) i] - p->paramValue (i)) < 1.0e-5f;
+                if (! exact) { ok -= 100; std::printf ("    preset %d: undo not exact\n", k); }
+            }
+        check (ok == 10, "Mutate: a nudged sound found for every preset and amount (" + juce::String (ok) + " of 10), and Undo goes back exactly");
+        check (sameChain == ok && nearOk == ok, "Mutate keeps the chain; no control moves more than the amount (Subtle 8%, Wild 35%)");
+        check (wildMean > subtleMean * 2.0f, "Mutate Wild moves further than Subtle (" + juce::String (wildMean * 100.0f, 1) + "% vs "
+                   + juce::String (subtleMean * 100.0f, 1) + "% on average)");
+        check (levelOk == ok, "Mutate keeps the level within 2 dB of the sound before (worst " + juce::String (worstLevel, 2) + " dB)");
+        check (named == ok, "Mutate: the preset name says \"(Mutated)\"");
+        std::printf ("  Mutate takes %.0f ms on average (this machine, one core)\n", 1000.0 * mutateSeconds / 10.0);
+    }
+    {
+        // Mutate leaves a locked slot exactly as it is.
+        auto p = makeProcessor();
+        setOnly (*p, { MT_Crypt, MT_Echo, MT_Grave });
+        p->setParamValue (CR_DECAY, 3.3f); p->setParamValue (CR_SIZE, 0.7f);
+        p->setSlotLocked (0, true);
+        p->ui.mutateAmount = 2;
+        const float d = p->paramValue (CR_DECAY), z = p->paramValue (CR_SIZE), t = p->paramValue (EO_TIME);
+        const auto r = p->mutateNow (5u);
+        check (r.ok && p->paramValue (CR_DECAY) == d && p->paramValue (CR_SIZE) == z && p->paramValue (EO_TIME) != t,
+               "Mutate: a locked slot stays exactly as it is; the others move");
+    }
+    {
+        // Style, Mutate amount and the Ritual lane shown are saved with the session.
+        auto p = makeProcessor();
+        p->ui.conjureStyle = CS_Ambient; p->ui.mutateAmount = 0; p->ui.ritualLane = 1; p->ui.rightTab = 3;
+        juce::MemoryBlock mb;
+        p->getStateInformation (mb);
+        auto q = makeProcessor();
+        q->setStateInformation (mb.getData(), (int) mb.getSize());
+        check (q->ui.conjureStyle.load() == CS_Ambient && q->ui.mutateAmount.load() == 0 && q->ui.ritualLane.load() == 1 && q->ui.rightTab.load() == 3,
+               "the Conjure Style, the Mutate amount, the Ritual lane and the Ritual tab are saved with the project");
+    }
+}
+
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -1129,6 +1583,12 @@ int main (int argc, char** argv)
     if (argc > 2 && juce::String (argv[1]) == "conjuresave") return conjureSave (juce::String (argv[2]).getIntValue(), argc > 3);
     if (argc > 3 && juce::String (argv[1]) == "steadymax") return steadyMax (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
     if (argc > 3 && juce::String (argv[1]) == "changeprobe") return changeProbe (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 1 && juce::String (argv[1]) == "1.4")
+    {
+        tests14();
+        std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "1.3")
     {
         tests13();
@@ -1996,6 +2456,7 @@ int main (int argc, char** argv)
     }
 
     tests13();
+    tests14();
 
     std::printf ("\n== Mono input / stopped transport / other sample rates ==\n");
     {
