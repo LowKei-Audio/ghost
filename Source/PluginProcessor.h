@@ -25,6 +25,8 @@ struct UiSettings
     std::atomic<int> conjureStyle { 0 };       // 1.4: ConjureStyle
     std::atomic<int> mutateAmount { 1 };       // 1.4: 0 Subtle, 1 Medium, 2 Wild
     std::atomic<int> ritualLane { 0 };         // 1.4: the lane the Ritual tab shows
+    std::atomic<int> sceneQuant { 2 };         // 1.6: Scenes switch 0 now, 1 on the beat, 2 on the bar
+    std::atomic<int> sceneMorph { 0 };         // 1.6: 0 Off, 1 1/4, 2 1/2, 3 1 Bar, 4 2 Bars
 };
 
 class GhostProcessor final : public juce::AudioProcessor,
@@ -124,9 +126,36 @@ public:
     ConjureResult conjureNow (bool newChain, uint32_t seed);
     ConjureResult mutateNow (uint32_t seed);
     bool isConjuring() const noexcept { return conjuring.load(); }
-    /** Steps back to the sound before the last Conjure (up to 16 deep). */
-    bool undoConjure();
-    bool canUndoConjure() const { const juce::ScopedLock sl (sessionLock); return ! conjureUndo.empty(); }
+    /** 1.6: Undo is for every edit now; these keep their 1.3 names. */
+    bool undoConjure() { return undo(); }
+    bool canUndoConjure() const { return canUndo(); }
+
+    // ---- Undo / Redo (1.6; message thread; session-only) ----------------------------
+    // Every edit made by hand (a knob gesture, a module, a draw, a preset, a Scene, Conjure,
+    // Mutate, Dice) is one step; changes in one 30 Hz tick are one step. Host automation and
+    // modulation are never recorded (they make no gestures). 64 steps.
+    bool undo();
+    bool redo();
+    bool canUndo() const;
+    bool canRedo() const;
+
+    // ---- Dice (1.6) -------------------------------------------------------------------
+    /** Re-rolls the settings of one slot's module, level-kept (worker thread, like Conjure). */
+    void dice (int slot);
+    ConjureResult diceNow (int slot, uint32_t seed);
+
+    // ---- Scenes (1.6; message thread; saved with the project) ---------------------------
+    bool sceneUsed (int k) const;
+    juce::String sceneName (int k) const;
+    /** Stores the live sound in Scene k. */
+    void storeScene (int k);
+    void clearScene (int k);
+    /** Recalls Scene k, on the beat or bar (ui.sceneQuant), morphing (ui.sceneMorph). */
+    bool recallScene (int k);
+    int activeScene() const noexcept { return activeSceneIdx.load(); }       // -1 = none
+    int pendingScene() const noexcept { return engine.scenePending() ? pendingSceneIdx.load() : -1; }
+    /** Writes a taken Scene to the host parameters (the timer does it; tests may call it). */
+    void commitScene();
     void setSlotLocked (int slot, bool locked) { if (juce::isPositiveAndBelow (slot, kNumSlots)) slotLocks[(size_t) slot].store (locked); }
     bool isSlotLocked (int slot) const { return juce::isPositiveAndBelow (slot, kNumSlots) && slotLocks[(size_t) slot].load(); }
     /** The level of the last conjured sound relative to the input (dB), for the tests. */
@@ -189,12 +218,39 @@ private:
 
     // Conjure (1.3).
     ConjureRequest makeConjureRequest (bool newChain, uint32_t seed, bool mutate = false);
-    void applyConjured (const ConjureResult& r, bool mutated);
-    void startConjure (ConjureRequest req, bool mutated);
-    bool pendingIsMutate = false;                           // (sessionLock) what conjureReady is
+    void applyConjured (const ConjureResult& r, int kind);
+    void startConjure (ConjureRequest req, int kind);
+    int pendingKind = 0;                                    // (sessionLock) what conjureReady is: 0 Conjure, 1 Mutate, 2 Dice
     std::array<std::atomic<bool>, kNumSlots> slotLocks {};
     struct UndoEntry { std::vector<float> values; juce::String name; };   // normalised values and the preset name
-    std::vector<UndoEntry> conjureUndo;                     // (sessionLock) newest last
+    std::vector<UndoEntry> undoStack, redoStack;            // (sessionLock) newest last
+
+    // Undo (1.6): a transaction opens on the first gesture and closes at the next timer tick.
+    struct GestureWatcher final : juce::AudioProcessorParameter::Listener
+    {
+        explicit GestureWatcher (GhostProcessor& p) : owner (p) {}
+        void parameterValueChanged (int, float) override {}
+        void parameterGestureChanged (int, bool starting) override { owner.onGesture (starting); }
+        GhostProcessor& owner;
+    };
+    GestureWatcher gestureWatcher { *this };
+    void onGesture (bool starting);
+    void commitTransaction();
+    void pushUndo (const std::vector<float>& before, const juce::String& name);
+    void applySnapshot (const UndoEntry& e);
+    int openGestures = 0;                                   // (sessionLock)
+    bool txOpen = false;                                    // (sessionLock)
+    UndoEntry txBefore;                                     // (sessionLock)
+    std::atomic<int> suppressUndo { 0 };
+
+    // Scenes (1.6).
+    std::array<std::vector<float>, kNumScenes> scenes;      // normalised values (sessionLock)
+    std::array<juce::String, kNumScenes> sceneNames;        // (sessionLock)
+    std::atomic<int> activeSceneIdx { -1 }, pendingSceneIdx { -1 }, sceneRequest { 0 }, sceneCommitted { 0 };
+    std::atomic<int> hostSceneRequest { 0 };                // from the Scene parameter (any thread)
+    std::atomic<bool> settingSceneParam { false };
+    void writeScenes (juce::ValueTree& root) const;
+    void readScenes (const juce::ValueTree& root);
     std::atomic<bool> conjuring { false };
     std::atomic<float> conjureLevel { 0.0f };
     std::thread conjureThread;

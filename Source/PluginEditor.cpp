@@ -4,12 +4,13 @@ namespace ghost
 {
 // ---- Content ----------------------------------------------------------------
 GhostContent::GhostContent (GhostProcessor& p)
-    : proc (p), topBar (p), room (p), board (p), haunt (p), ritual (p), matrix (p), modulePanel (p), fx (p), slotMix (p), chain (p), output (p)
+    : proc (p), topBar (p), room (p), board (p), haunt (p), ritual (p), scenes (p), easyScenes (p, true), matrix (p), modulePanel (p), fx (p), slotMix (p), chain (p), output (p)
 {
     setOpaque (true);
-    for (auto* c : std::initializer_list<juce::Component*> { &topBar, &room, &board, &haunt, &ritual, &matrix, &modulePanel, &fx, &slotMix, &chain, &output })
+    for (auto* c : std::initializer_list<juce::Component*> { &topBar, &room, &board, &haunt, &ritual, &scenes, &matrix, &modulePanel, &fx, &slotMix, &chain, &output })
         addAndMakeVisible (c);
-    for (auto* t : { &tabBoard, &tabHaunt, &tabRitual, &tabMatrix })
+    addChildComponent (easyScenes);
+    for (auto* t : { &tabBoard, &tabHaunt, &tabRitual, &tabScenes, &tabMatrix })
     {
         t->setRadioGroupId (0x7AB5);
         t->setClickingTogglesState (true);
@@ -19,6 +20,8 @@ GhostContent::GhostContent (GhostProcessor& p)
     tabHaunt.onClick = [this] { showTab (1); };
     tabMatrix.onClick = [this] { showTab (2); };
     tabRitual.onClick = [this] { showTab (3); };   // 3: the saved tab numbers of 1.2 keep their meaning
+    tabScenes.onClick = [this] { showTab (4); };   // 1.6
+    tabScenes.setTooltip ("Scenes: eight stored sounds, switched on the next beat or bar.");
     tabRitual.setTooltip ("Ritual: a 16-step pattern locked to the beat. Draw it, then drag RITUAL onto any knob.");
     tabBoard.setTooltip ("Spirit Board: morph between four captured sounds.");
     tabHaunt.setTooltip ("Haunt: the modulation sources. Drag a chip onto any knob.");
@@ -40,9 +43,10 @@ GhostContent::GhostContent (GhostProcessor& p)
 void GhostContent::applyMode()
 {
     const bool pro = proc.ui.proMode;
-    for (auto* c : std::initializer_list<juce::Component*> { &tabBoard, &tabHaunt, &tabRitual, &tabMatrix, &modulePanel })
+    for (auto* c : std::initializer_list<juce::Component*> { &tabBoard, &tabHaunt, &tabRitual, &tabScenes, &tabMatrix, &modulePanel })
         c->setVisible (pro);
     slotMix.setVisible (! pro);
+    easyScenes.setVisible (! pro);
     chain.setEasy (! pro);
     showTab (proc.ui.rightTab); // hides the right-hand panels in Easy
     resized();
@@ -51,12 +55,14 @@ void GhostContent::applyMode()
 
 void GhostContent::showTab (int tab)
 {
-    proc.ui.rightTab = juce::jlimit (0, 3, tab);
+    proc.ui.rightTab = juce::jlimit (0, 4, tab);
     const bool pro = proc.ui.proMode;
     board.setVisible (pro && proc.ui.rightTab == 0);
     haunt.setVisible (pro && proc.ui.rightTab == 1);
     matrix.setVisible (pro && proc.ui.rightTab == 2);
     ritual.setVisible (pro && proc.ui.rightTab == 3);
+    scenes.setVisible (pro && proc.ui.rightTab == 4);
+    tabScenes.setToggleState (proc.ui.rightTab == 4, juce::dontSendNotification);
     tabRitual.setToggleState (proc.ui.rightTab == 3, juce::dontSendNotification);
     tabBoard.setToggleState (proc.ui.rightTab == 0, juce::dontSendNotification);
     tabHaunt.setToggleState (proc.ui.rightTab == 1, juce::dontSendNotification);
@@ -84,15 +90,17 @@ void GhostContent::layoutPro (juce::Rectangle<int> r)
     auto inner = rightArea.reduced (6);
     auto tabs = inner.removeFromTop (30);
     // SPIRIT BOARD is the longest name, so it gets the most room.
-    const int tw = (tabs.getWidth() - 116) / 3;
-    tabBoard.setBounds (tabs.removeFromLeft (116).reduced (2, 0));
+    const int tw = (tabs.getWidth() - 108) / 4;
+    tabBoard.setBounds (tabs.removeFromLeft (108).reduced (2, 0));
     tabHaunt.setBounds (tabs.removeFromLeft (tw).reduced (2, 0));
     tabRitual.setBounds (tabs.removeFromLeft (tw).reduced (2, 0));
+    tabScenes.setBounds (tabs.removeFromLeft (tw).reduced (2, 0));
     tabMatrix.setBounds (tabs.reduced (2, 0));
     inner.removeFromTop (4);
     board.setBounds (inner);
     haunt.setBounds (inner);
     ritual.setBounds (inner);
+    scenes.setBounds (inner);
     matrix.setBounds (inner);
 
     auto lower = r.removeFromTop (174).reduced (10, 0);
@@ -123,6 +131,8 @@ void GhostContent::layoutEasy (juce::Rectangle<int> r)
 
     mixArea = r.removeFromTop (140).reduced (10, 0);
     slotMix.setBounds (mixArea);
+    // 1.6: the Scenes row sits in the Slot Mix header, at the right.
+    easyScenes.setBounds (mixArea.getRight() - 12 - 8 * 30 - 62, mixArea.getY() + 5, 8 * 30 + 62, 22);
 
     auto bottom = r.reduced (10, 8);
     chainArea = bottom.removeFromLeft (792);
@@ -151,6 +161,8 @@ void GhostContent::tick (float dt)
     if (board.isVisible()) board.refresh();
     if (haunt.isVisible()) haunt.refresh();
     if (ritual.isVisible()) ritual.refresh();
+    if (scenes.isVisible()) scenes.refresh();
+    if (easyScenes.isVisible()) easyScenes.refresh();
     if (matrix.isVisible()) matrix.refresh();
     if (modulePanel.isVisible()) modulePanel.refresh();
     if (slotMix.isVisible()) slotMix.refresh();
@@ -168,6 +180,7 @@ GhostEditor::GhostEditor (GhostProcessor& p) : AudioProcessorEditor (p), proc (p
     juce::Desktop::getInstance().addDarkModeSettingListener (this);
     setLookAndFeel (&lnf);
     buildContent();
+    setWantsKeyboardFocus (true);   // 1.6: Ctrl+Z / Ctrl+Y
 
     const double aspect = (double) GhostContent::kWidth / (double) baseHeight();
     setResizable (true, true);

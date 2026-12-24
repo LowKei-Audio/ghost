@@ -12,6 +12,8 @@
 // The same class (in overlay mode) powers Grave Grab: it grabs the current
 // output spectrum on press and sustains it while held.
 //
+// Paint Sweep (1.6) slides the whole painted curve up or down (+-4 octaves), so a
+// Ritual lane or a Wanderer can move the painted region through the spectrum.
 // Spectral Paint (1.5): 32 bands (20 Hz to 20 kHz, log spaced) weight the wet
 // spectrum bin by bin (interpolated across the bands), so Ectoplasm freezes and
 // smears only where it is painted. All bands at 100% skip the step entirely: the
@@ -70,6 +72,8 @@ public:
         tilt = p.get (EC_TILT);
         frozenNow = freeze;
         paintOn = false;
+        // 1.6: Paint Sweep slides the painted region (an octave is 32 / log2 (1000) bands).
+        paintShift = p.get (EP_SWEEP) * (float) kPaintBands / 9.9657843f;
         for (int b = 0; b < kPaintBands; ++b)
         {
             paint[(size_t) b] = std::clamp (p.get (paintBandPid (b)), 0.0f, 1.0f);
@@ -174,7 +178,7 @@ private:
     /** Paint weight of bin k: the band curve interpolated at the bin's frequency. */
     float paintWeight (int k) const noexcept
     {
-        const float pos = bandPos[(size_t) k];
+        const float pos = std::clamp (bandPos[(size_t) k] - paintShift, 0.0f, (float) kPaintBands - 1.0f);
         const int b = (int) pos;
         const float f = pos - (float) b;
         const float a = paint[(size_t) std::clamp (b, 0, kPaintBands - 1)], c = paint[(size_t) std::clamp (b + 1, 0, kPaintBands - 1)];
@@ -443,6 +447,7 @@ private:
     std::array<float, kMaxN / 2 + 1> outMag {}, bandPos {};
     std::array<float, kPaintBands> paint {};
     bool paintOn = false;
+    float paintShift = 0.0f;
     std::array<std::atomic<float>, kPaintBands> bandLevels {};
     std::array<bool, kMaxN / 2 + 1> trackFlag {};
     std::vector<float> hist[2], ola[2], work;

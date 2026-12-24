@@ -40,8 +40,22 @@ public:
     bool  getBool (int pid) const noexcept       { return plain[(size_t) pid] >= 0.5f; }
     float getNorm (int pid) const noexcept       { return norm[(size_t) pid]; }
 
-    /** Host (unmodulated) value. */
-    float base (int pid) const noexcept          { return raw[(size_t) pid]->load (std::memory_order_relaxed); }
+    /** Host (unmodulated) value; while a Scene is being taken (1.6), the Scene's value. */
+    float base (int pid) const noexcept
+    {
+        return overlayOn && overlayMask[(size_t) pid] ? overlay[(size_t) pid] : raw[(size_t) pid]->load (std::memory_order_relaxed);
+    }
+    /** The host value itself, whatever a Scene is doing. */
+    float hostValue (int pid) const noexcept     { return raw[(size_t) pid]->load (std::memory_order_relaxed); }
+
+    // ---- 1.6: Scene overlay (audio thread only) -----------------------------------------
+    // A Scene switch must land on the beat, so the audio thread takes the new values itself:
+    // they override the host values here until the message thread has written them to the
+    // host parameters (then the overlay is released, and nothing changes).
+    void setOverlay (int pid, float plainValue) noexcept { overlay[(size_t) pid] = plainValue; overlayMask[(size_t) pid] = true; }
+    void enableOverlay (bool on) noexcept         { overlayOn = on; if (! on) overlayMask.fill (false); }
+    bool overlayActive() const noexcept           { return overlayOn; }
+    const juce::NormalisableRange<float>& rangeOf (int pid) const noexcept { return ranges[(size_t) pid]; }
     float baseNorm (int pid) const noexcept      { return ranges[(size_t) pid].convertTo0to1 (base (pid)); }
 
     float manifestAmount() const noexcept        { return manifestSmoothed; }
@@ -59,6 +73,9 @@ private:
     std::array<bool, NUM_PARAMS> manifestRelative {};
     std::array<float, NUM_PARAMS> manifestRelAmount {};
     float manifestSmoothed = 0, ouijaEffX = 0.5f, ouijaEffY = 0.5f;
+    std::array<float, NUM_PARAMS> overlay {};
+    std::array<bool, NUM_PARAMS> overlayMask {};
+    bool overlayOn = false;
 
     void setupManifestTargets();
 };

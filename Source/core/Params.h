@@ -38,6 +38,7 @@ enum ModuleType : int
     MT_Grave,                                                                // Body (1.4)
     MT_Wraith,                                                               // Spirit (1.5)
     MT_Doppelganger,                                                         // Spirit (1.5)
+    MT_Hollow,                                                               // Body (1.6)
     MT_Count
 };
 
@@ -492,7 +493,22 @@ constexpr int G = -1; // global (not owned by a module)
     X(R2_R13, "r2_r13", "Ritual 2 Ratchet 13", Int, 1, 4, 1, 0, "", G, F0, "") \
     X(R2_R14, "r2_r14", "Ritual 2 Ratchet 14", Int, 1, 4, 1, 0, "", G, F0, "") \
     X(R2_R15, "r2_r15", "Ritual 2 Ratchet 15", Int, 1, 4, 1, 0, "", G, F0, "") \
-    X(R2_R16, "r2_r16", "Ritual 2 Ratchet 16", Int, 1, 4, 1, 0, "", G, F0, "")
+    X(R2_R16, "r2_r16", "Ritual 2 Ratchet 16", Int, 1, 4, 1, 0, "", G, F0, "") \
+    /* ======== Added in 1.6 (appended) ======== */ \
+    /* ---- Hollow (tuned resonator) ---- */ \
+    X(HL_MODE,    "hl_mode",      "Tuning",       Choice, 0, 1, 0, 0, "", MT_Hollow, F0, "Key|MIDI") \
+    X(HL_KEY,     "hl_key",       "Key",          Choice, 0, 1, 0, 0, "", MT_Hollow, F0, "C|C#|D|D#|E|F|F#|G|G#|A|A#|B") \
+    X(HL_SCALE,   "hl_scale",     "Scale",        Choice, 0, 1, 1, 0, "", MT_Hollow, F0, "Major|Minor|Pentatonic|Minor Pentatonic|Octaves|Fifths") \
+    X(HL_REGISTER,"hl_register",  "Register",     Choice, 0, 1, 1, 0, "", MT_Hollow, F0, "Low|Mid|High") \
+    X(HL_DECAY,   "hl_decay",     "Decay",        Float, 0.05f, 6, 1.2f, 1, "s", MT_Hollow, FM, "") \
+    X(HL_BRIGHT,  "hl_bright",    "Brightness",   Float, 0, 1, 0.5f, 0, "%", MT_Hollow, FM, "") \
+    X(HL_SPREAD,  "hl_spread",    "Spread",       Float, 0, 1, 0.6f, 0, "%", MT_Hollow, FM, "") \
+    X(HL_FEED,    "hl_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Hollow, F0, GHOST_FEED) \
+    X(HL_MIX,     "hl_mix",       "Mix",          Float, 0, 1, 0.4f, 0, "%", MT_Hollow, FM, "") \
+    /* ---- Paint Sweep (moves Ectoplasm's painted region; a mod target) ---- */ \
+    X(EP_SWEEP,   "ecto_paint_sweep", "Paint Sweep", Float, -4, 4, 0, 0, "oct", G, FD, "") \
+    /* ---- Scenes: the host can recall a scene (0 = none); not part of a sound ---- */ \
+    X(GL_SCENE,   "scene",        "Scene",        Int, 0, 8, 0, 0, "", G, F0, "")
 
 enum Pid : int
 {
@@ -544,6 +560,7 @@ enum ModSource : int
     MS_Manifest, MS_OuijaX, MS_OuijaY,
     MS_Ritual,                    // 1.3, appended: routes store the index
     MS_Ritual2,                   // 1.4
+    MS_Lows, MS_Mids, MS_Highs,   // 1.6: the input's level in each Band Feed band
     MS_Count
 };
 juce::StringArray modSourceNames();
@@ -593,5 +610,6 @@ inline int paintBandPid (int b) { return EP_B1 + b; }
 /** Lower edge (Hz) of paint band b (b = kPaintBands gives the top, 20 kHz). */
 inline float paintBandEdgeHz (float b) { return 20.0f * std::pow (1000.0f, b / (float) kPaintBands); }
 // 1.5: Feed modes.
+constexpr int kNumScenes = 8;   // 1.6
 enum FeedMode : int { FM_Full = 0, FM_Transients, FM_Sustain, FM_Lows, FM_Mids, FM_Highs };
 } // namespace ghost

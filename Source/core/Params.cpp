@@ -34,6 +34,7 @@ const ModuleInfo kModules[MT_Count] = {
     { "Grave",       false, "3-band EQ: low shelf, a sweepable mid and a high shelf." },
     { "Wraith",      true,  "A reverse swell: a reverb that rises into the beat (or after each hit) and cuts off." },
     { "Doppelganger",true,  "Your double: a detuned, drifting copy that wanders the room and sometimes answers late." },
+    { "Hollow",      false, "Tuned resonator: the sound rings in your key, or in the notes you play." },
 };
 
 juce::String trimFloat (float v, int decimals)
@@ -53,13 +54,13 @@ juce::StringArray modSourceNames()
              "EVP", "EVP Inverted", "Spectral Trigger", "Silence", "Transient",
              "Slot 1 Level", "Slot 2 Level", "Slot 3 Level", "Slot 4 Level",
              "Slot 5 Level", "Slot 6 Level", "Slot 7 Level", "Slot 8 Level",
-             "Manifest", "Planchette X", "Planchette Y", "Ritual", "Ritual 2" };
+             "Manifest", "Planchette X", "Planchette Y", "Ritual", "Ritual 2", "Lows", "Mids", "Highs" };
 }
 
 juce::String modSourceShortName (int src)
 {
     static const char* names[] = { "-", "W1", "W2", "W3", "W4", "EVP", "EVP-", "SPEC", "SILENCE", "HIT",
-                                   "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "MANIFEST", "PX", "PY", "RITUAL", "RITUAL 2" };
+                                   "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "MANIFEST", "PX", "PY", "RITUAL", "RITUAL 2", "LOWS", "MIDS", "HIGHS" };
     return juce::isPositiveAndBelow (src, (int) MS_Count) ? names[src] : "-";
 }
 
@@ -208,6 +209,7 @@ juce::String formatValue (int pid, float v, int)
                                  : juce::String (names[a]) + "-" + names[juce::jlimit (0, 4, a + 1)];
         return trimFloat (v, 2) + " " + label;
     }
+    if (unit == "oct")   return (v > 0.005f ? "+" : "") + trimFloat (v, 2) + " oct";
     if (unit == "ct")    return trimFloat (v, 1) + " ct";
     if (unit == "ratio") return trimFloat (v, 1) + ":1";
     if (unit == "q")     return trimFloat (v, 2);

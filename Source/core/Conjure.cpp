@@ -50,6 +50,7 @@ int chainRank (int type)
         case MT_Shroud:      return 4;
         case MT_Wither:      return 5;
         case MT_Banshee:     return 6;
+        case MT_Hollow:      return 6;    // 1.6: rings in tune, before the movement and the space
         case MT_Apparition:  return 7;
         case MT_Poltergeist: return 8;
         case MT_Phantasm:    return 9;
@@ -87,12 +88,12 @@ float styleWeight (int style, int type)
     static const std::vector<W> haunted { { MT_Ectoplasm, 4 }, { MT_Apparition, 3 }, { MT_Revenant, 3 }, { MT_Veil, 3 }, { MT_Banshee, 2 },
                                           { MT_Phantasm, 2 }, { MT_Crypt, 4 }, { MT_Echo, 2 }, { MT_Pulse, 0.3f }, { MT_Breath, 0.3f },
                                           { MT_Rigor, 0.3f }, { MT_Casket, 0.3f }, { MT_Grave, 0.5f }, { MT_Tether, 0.5f }, { MT_Wither, 0.6f },
-                                          { MT_Wraith, 3 }, { MT_Doppelganger, 2 } };
+                                          { MT_Wraith, 3 }, { MT_Doppelganger, 2 }, { MT_Hollow, 2 } };
     static const std::vector<W> lofi { { MT_Wither, 8 }, { MT_Veil, 4 }, { MT_Poltergeist, 3 }, { MT_Shroud, 3 }, { MT_Haze, 3 }, { MT_Echo, 2 },
                                        { MT_Grave, 2 }, { MT_Casket, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.8f }, { MT_Banshee, 0.5f } };
     static const std::vector<W> ambient { { MT_Ectoplasm, 4 }, { MT_Apparition, 3 }, { MT_Crypt, 6 }, { MT_Echo, 4 }, { MT_Haze, 3 }, { MT_Phantasm, 2 },
                                           { MT_Poltergeist, 0.2f }, { MT_Pulse, 0.3f }, { MT_Rigor, 0.2f }, { MT_Casket, 0.3f }, { MT_Wither, 0.4f },
-                                          { MT_Breath, 0.3f }, { MT_Wraith, 2 } };
+                                          { MT_Breath, 0.3f }, { MT_Wraith, 2 }, { MT_Hollow, 3 } };
     static const std::vector<W> rhythmic { { MT_Pulse, 6 }, { MT_Breath, 4 }, { MT_Poltergeist, 4 }, { MT_Rigor, 5 }, { MT_Echo, 3 }, { MT_Revenant, 2 },
                                            { MT_Casket, 2 }, { MT_Shroud, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.6f }, { MT_Wraith, 2 } };
     static const std::vector<W> vocal { { MT_Banshee, 14 }, { MT_Apparition, 3 }, { MT_Haze, 3 }, { MT_Echo, 3 }, { MT_Crypt, 3 }, { MT_Casket, 3 },
@@ -151,7 +152,8 @@ float drawParam (int pid, float current, rng::Rand& r, int style = CS_Any)
     // 1.4: Casket's Detect stays as it is (the Key may not be routed), its gain at 0 dB
     // (Auto Makeup gives back the level), Grave's Output at 0 dB (the Output matches).
     if (idEnds (pid, "_quality") || idIs (pid, "wi_os") || idIs (pid, "ecto_freeze") || idIs (pid, "br_source")
-        || idIs (pid, "wi_trim") || idIs (pid, "sh_dj") || idIs (pid, "ck_key") || idIs (pid, "ck_makeup") || idIs (pid, "gv_out"))
+        || idIs (pid, "wi_trim") || idIs (pid, "sh_dj") || idIs (pid, "ck_key") || idIs (pid, "ck_makeup") || idIs (pid, "gv_out")
+        || idIs (pid, "hl_mode"))
         return idIs (pid, "ecto_freeze") || idIs (pid, "sh_dj") || idIs (pid, "ck_makeup") || idIs (pid, "gv_out") ? s.def : current;
     if (const float c = styleChoice (style, pid, r); c >= 0.0f) return c;
 
@@ -266,7 +268,7 @@ void mutateValues (std::vector<float>& v, const ConjureRequest& req, float amoun
             const auto& sp = spec (pid);
             const float cur = req.current[(size_t) pid];
             if (idEnds (pid, "_quality") || idEnds (pid, "_feed") || idIs (pid, "wi_os") || idIs (pid, "ecto_freeze")
-                || idIs (pid, "br_source") || idIs (pid, "ck_key") || idIs (pid, "sh_dj"))
+                || idIs (pid, "br_source") || idIs (pid, "ck_key") || idIs (pid, "sh_dj") || idIs (pid, "hl_mode"))
                 continue;
             if (sp.kind == Kind::Choice)
             {
@@ -335,6 +337,42 @@ ConjureResult mutateSound (const ConjureRequest& req)
     }
     return result;
 }
+/** Dice (1.6): one slot's module gets freshly drawn settings (as Conjure draws them, in the
+    Style); everything else stays, and the sound keeps the level it had. */
+ConjureResult diceSound (const ConjureRequest& req)
+{
+    ConjureResult result;
+    result.plain = req.current;
+    const int slot = req.diceSlot;
+    const int type = (int) std::lround (req.current[(size_t) slotTypePid (slot)]);
+    if (type <= MT_None || type >= MT_Count) return result;
+    const auto before = measureSound (req.current, true);
+    if (! before.finite) return result;
+    const float tailLimit = std::max (-45.0f, before.tailDb + 6.0f);
+    for (int attempt = 0; attempt < 8; ++attempt)
+    {
+        rng::Rand r (rng::hash (req.seed, 0xD1CEu + (uint32_t) attempt));
+        auto v = req.current;
+        for (int pid : paramsForModule (type)) v[(size_t) pid] = drawParam (pid, req.current[(size_t) pid], r, req.style);
+        ++result.attempts;
+        const auto first = measureSound (v, true);
+        if (! first.finite || first.tailDb > tailLimit || first.levelDb < -40.0f) continue;
+        const auto outRange = rangeFor (GL_OUTPUT);
+        v[GL_OUTPUT] = std::clamp (v[GL_OUTPUT] + before.levelDb - first.levelDb, outRange.start, outRange.end);
+        auto check = measureSound (v, false);
+        if (std::abs (check.levelDb - before.levelDb) > 1.0f)
+        {
+            v[GL_OUTPUT] = std::clamp (v[GL_OUTPUT] + before.levelDb - check.levelDb, outRange.start, outRange.end);
+            check = measureSound (v, false);
+        }
+        if (! check.finite || std::abs (check.levelDb - before.levelDb) > 2.0f || check.peak > 1.0f) continue;
+        result.plain = v;
+        result.levelDb = check.levelDb - before.levelDb;
+        result.ok = true;
+        return result;
+    }
+    return result;
+}
 } // namespace
 
 ConjureResult conjure (const ConjureRequest& req)
@@ -343,6 +381,7 @@ ConjureResult conjure (const ConjureRequest& req)
     result.plain = req.current;
     if ((int) req.current.size() != NUM_PARAMS) return result;
     if (req.mutate) return mutateSound (req);
+    if (req.diceSlot >= 0 && req.diceSlot < kNumSlots) return diceSound (req);
     const int style = std::clamp (req.style, 0, (int) CS_Count - 1);
 
     for (int attempt = 0; attempt < 8; ++attempt)

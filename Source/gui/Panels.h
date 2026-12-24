@@ -71,6 +71,38 @@ private:
     std::set<int> touched;   // parameters in the current gesture
 };
 
+// ---- Scenes (1.6): eight stored sounds, recalled on the beat or bar ---------------------------
+class ScenePads final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    /** `compact`: one row of small numbered pads (Easy view); otherwise a 4 x 2 grid with names. */
+    ScenePads (GhostProcessor& p, bool compact);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void refresh();
+private:
+    int padAt (juce::Point<int> pos) const;
+    juce::Rectangle<float> padBounds (int k) const;
+    void showMenu (int k);
+    GhostProcessor& proc;
+    const bool compact;
+    int shownActive = -2, shownPending = -2, blink = 0;
+    std::array<bool, kNumScenes> shownUsed {};
+};
+
+class ScenesPanel final : public juce::Component
+{
+public:
+    explicit ScenesPanel (GhostProcessor& p);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+    void refresh();
+private:
+    GhostProcessor& proc;
+    ScenePads pads;
+    juce::ComboBox quant, morph;
+};
+
 // ---- Mod matrix -----------------------------------------------------------------
 class MatrixPanel final : public juce::Component
 {
@@ -138,6 +170,11 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lowAtt, highAtt;
 };
 
+/** 1.6: favourite presets, per user (every project, every instance): stored by name. */
+juce::StringArray favouritePresets();
+bool isFavouritePreset (const juce::String& name);
+void setFavouritePreset (const juce::String& name, bool favourite);
+
 /** 1.5: the preset search browser (the top bar opens it in a call-out; tests render it). */
 std::unique_ptr<juce::Component> makePresetBrowser (GhostProcessor& p, const juce::String& query = {});
 
@@ -163,6 +200,7 @@ private:
     std::unique_ptr<BandSplitBox> split;            // 1.5
     std::unique_ptr<SpectralPaintView> paintView;    // 1.5 (Ectoplasm)
     juce::TextButton paintButton { "PAINT" };
+    juce::TextButton diceButton { "DICE" };          // 1.6: re-roll this module
     bool painting = false, shownSplit = false;
     juce::OwnedArray<juce::Component> controls;
     juce::Array<ParamKnob*> knobs;
@@ -203,11 +241,11 @@ private:
     ConjureButton conjure { "CONJURE" };
     ConjureButton mutate { "MUTATE" };          // 1.4: a click nudges the sound; a right-click picks how far
     juce::ComboBox style;                       // 1.4: what Conjure leans towards
-    juce::TextButton undo { "UNDO" };
+    juce::TextButton undo { "UNDO" }, redo { "REDO" };   // 1.6: every edit
     void showConjureMenu();
     void showMutateMenu();
     int shownRouting = -1;
-    bool shownConjuring = false, shownCanUndo = true;
+    bool shownConjuring = false, shownCanUndo = true, shownCanRedo = true;
     bool easy = false;
 };
 

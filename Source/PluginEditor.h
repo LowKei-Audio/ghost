@@ -46,10 +46,12 @@ private:
     GhostProcessor& proc;
     TopBar topBar;
     RoomView room;
-    juce::TextButton tabBoard { "SPIRIT BOARD" }, tabHaunt { "HAUNT" }, tabMatrix { "MATRIX" }, tabRitual { "RITUAL" };
+    juce::TextButton tabBoard { "SPIRIT BOARD" }, tabHaunt { "HAUNT" }, tabMatrix { "MATRIX" }, tabRitual { "RITUAL" }, tabScenes { "SCENES" };
     SpiritBoard board;
     HauntPanel haunt;
     RitualPanel ritual;            // 1.3
+    ScenesPanel scenes;            // 1.6
+    ScenePads easyScenes;          // 1.6: the Easy view's row of eight
     MatrixPanel matrix;
     ModulePanel modulePanel;
     FxPanel fx;
@@ -72,6 +74,16 @@ public:
     void paint (juce::Graphics&) override {}
     void resized() override;
     void parentHierarchyChanged() override { applyRenderer(); }
+    /** 1.6: Ctrl+Z undoes, Ctrl+Shift+Z and Ctrl+Y redo (when the host passes the keys on). */
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        const auto mods = key.getModifiers();
+        if (! mods.isCommandDown()) return false;
+        const int c = key.getKeyCode();
+        if ((c == 'Z' || c == 'z') && ! mods.isShiftDown()) { proc.undo(); return true; }
+        if (((c == 'Z' || c == 'z') && mods.isShiftDown()) || c == 'Y' || c == 'y') { proc.redo(); return true; }
+        return false;
+    }
 #if GHOST_TEST_BUILD
     void tickForTest (float dt) { content->tick (dt); }
     void showTabForTest (int tab) { content->showTab (tab); }
