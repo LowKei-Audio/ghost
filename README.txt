@@ -719,9 +719,10 @@ GhostTests checks the DSP and presets:
     kHz; a mod target); the Band sources (60 Hz, 1 kHz and 8 kHz light their band; routes
     bit-identical); Scenes (on the next beat to within a few milliseconds; a module change on the
     bar through the fade, with no click; morph; at once when stopped; the host's values catch up and
-    the overlay lets go; the Scene parameter; saved with the project); Undo and Redo (a knob, one
-    step per moment, a preset, host automation not recorded, Redo cleared by a new edit); Dice (only
-    that module, level within 2 dB, Undo exact); favourites; the twelve new presets level-matched.
+    the overlay lets go; the Scene parameter; saved with the project; save, load, save gives the
+    same bytes); Undo and Redo (a knob, one step per moment, a preset, host automation not recorded,
+    Redo cleared by a new edit); Dice (only that module, level within 2 dB, Undo exact); favourites;
+    the twelve new presets level-matched.
 -   1.5 (GhostTests 1.5 runs only these): Wraith (the swell rises over 12 dB through each beat and
     is cut over 30 dB just after it; Hits opens after each hit and closes until the next; level
     within 4 dB; bit-identical at any block size); Doppelganger (50 ct measured at 452.9 Hz from 440

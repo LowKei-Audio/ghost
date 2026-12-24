@@ -511,6 +511,7 @@ Right-click a pad to latch it.
   Compatibility with 1.5.0                                                  90 of 90 renders identical (worst difference 1.7e-18)
   GhostHostCheck (VST3 host)                                                45 checks, all pass (99 programs)
   pluginval, strictness 10 (Linux VST3)                                     All 25 test groups pass
+  clap-validator 0.4.1 (Linux CLAP, then CI)                                34 passed, 0 failed. The first CI run failed state-reproducibility-binary: a reloaded session saved its Scenes twice (the loaded SCENES block stayed in the parameter state). Scenes are now kept out of the sound state, and a test checks save, load, save byte for byte
   CPU (one core, build machine)                                             Hollow 2.1%
 
 1.5.0 for reference: 356 checks, 78 of 78 identical with 1.4.0, 87 presets.

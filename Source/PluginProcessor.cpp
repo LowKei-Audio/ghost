@@ -675,7 +675,7 @@ juce::ValueTree GhostProcessor::soundTree()
     // Parameters + Spirit Board corners + the preset name. This is all a preset
     // holds: the view (Easy/Pro, size), the MIDI map and A/B stay with the session.
     auto tree = state.copyState();
-    for (auto* tag : { "OUIJA", "UI", "MIDIMAP", "COMPARE" })
+    for (auto* tag : { "OUIJA", "UI", "MIDIMAP", "COMPARE", "SCENES" })   // 1.6: Scenes stay with the session
         tree.removeChild (tree.getChildWithName (tag), nullptr);
     tree.appendChild (cornersToTree(), nullptr);
     tree.setProperty ("presetName", getPresetName(), nullptr);

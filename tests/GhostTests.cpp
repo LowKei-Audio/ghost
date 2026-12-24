@@ -730,6 +730,34 @@ int conjureSave (int count, bool background = false)
 /** Diagnostic (1.3): presets `a` .. `b` in a row over the static test's held tone, as
     the static check plays them. For each change: the ratio the check reports, and where
     the sharpest sample of the change window is (GhostTests changeprobe <a> <b>). */
+/** Diagnostic (1.6): save, load into a fresh instance, save again; the bytes must match (clap-validator). */
+int stateProbe (bool randomise, bool pump)
+{
+    auto a = makeProcessor();
+    if (randomise)
+    {
+        juce::Random r (7);
+        for (auto* prm : a->getParameters()) prm->setValueNotifyingHost (r.nextFloat());
+    }
+    if (pump) for (int k = 0; k < 10; ++k) juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+    juce::MemoryBlock s1, s2;
+    a->getStateInformation (s1);
+    auto b = makeProcessor();
+    b->setStateInformation (s1.getData(), (int) s1.getSize());
+    if (pump) for (int k = 0; k < 10; ++k) juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
+    b->getStateInformation (s2);
+    const bool same = s1 == s2;
+    std::printf ("  state round trip (random %d, pump %d): %s (%d / %d bytes)\n", (int) randomise, (int) pump, same ? "identical" : "DIFFERS", (int) s1.getSize(), (int) s2.getSize());
+    if (! same)
+    {
+        auto x1 = juce::AudioProcessor::getXmlFromBinary (s1.getData(), (int) s1.getSize());
+        auto x2 = juce::AudioProcessor::getXmlFromBinary (s2.getData(), (int) s2.getSize());
+        juce::File ("/tmp/st1.xml").replaceWithText (x1->toString());
+        juce::File ("/tmp/st2.xml").replaceWithText (x2->toString());
+    }
+    return same ? 0 : 1;
+}
+
 int changeProbe (int a, int b)
 {
     auto p = makeProcessor (StaticRun::fs, StaticRun::block);
@@ -2074,6 +2102,16 @@ void tests16()
             auto q = makeProcessor();
             q->setStateInformation (mb.getData(), (int) mb.getSize());
             check (q->sceneUsed (4) && ! q->sceneUsed (3) && q->sceneName (4) == p->sceneName (4), "Scenes are saved with the project");
+            // Save, load, save gives the same bytes (clap-validator's state-reproducibility checks).
+            juce::MemoryBlock again;
+            q->getStateInformation (again);
+            auto fresh = makeProcessor();
+            juce::MemoryBlock e1, e2;
+            fresh->getStateInformation (e1);
+            auto fresh2 = makeProcessor();
+            fresh2->setStateInformation (e1.getData(), (int) e1.getSize());
+            fresh2->getStateInformation (e2);
+            check (again == mb && e2 == e1, "save, load, save: the same bytes, with Scenes and without (one SCENES block)");
             check (p->canUndo(), "a Scene recall is an undo step");
         }
     }
@@ -2297,6 +2335,7 @@ int main (int argc, char** argv)
     if (argc > 2 && juce::String (argv[1]) == "conjuresave") return conjureSave (juce::String (argv[2]).getIntValue(), argc > 3);
     if (argc > 3 && juce::String (argv[1]) == "steadymax") return steadyMax (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
     if (argc > 2 && juce::String (argv[1]) == "wrapprobe") return wrapProbe (juce::String (argv[2]).getIntValue());
+    if (argc > 3 && juce::String (argv[1]) == "stateprobe") return stateProbe (juce::String (argv[2]) == "1", juce::String (argv[3]) == "1");
     if (argc > 3 && juce::String (argv[1]) == "changeprobe") return changeProbe (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
     if (argc > 1 && juce::String (argv[1]) == "1.6")
     {
