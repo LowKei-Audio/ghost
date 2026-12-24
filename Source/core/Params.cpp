@@ -35,6 +35,8 @@ const ModuleInfo kModules[MT_Count] = {
     { "Wraith",      true,  "A reverse swell: a reverb that rises into the beat (or after each hit) and cuts off." },
     { "Doppelganger",true,  "Your double: a detuned, drifting copy that wanders the room and sometimes answers late." },
     { "Hollow",      false, "Tuned resonator: the sound rings in your key, or in the notes you play." },
+    { "Knocker",     true,  "Knocks on the beat: slices repeat, reverse or bend, sometimes, on the grid." },
+    { "Limbo",       true,  "A drifting cloud of grains from the last moment; Freeze holds it as a drone." },
 };
 
 juce::String trimFloat (float v, int decimals)
@@ -54,13 +56,14 @@ juce::StringArray modSourceNames()
              "EVP", "EVP Inverted", "Spectral Trigger", "Silence", "Transient",
              "Slot 1 Level", "Slot 2 Level", "Slot 3 Level", "Slot 4 Level",
              "Slot 5 Level", "Slot 6 Level", "Slot 7 Level", "Slot 8 Level",
-             "Manifest", "Planchette X", "Planchette Y", "Ritual", "Ritual 2", "Lows", "Mids", "Highs" };
+             "Manifest", "Planchette X", "Planchette Y", "Ritual", "Ritual 2", "Lows", "Mids", "Highs",
+             "MIDI Note", "MIDI Velocity", "Mod Wheel", "Pitch Bend" };
 }
 
 juce::String modSourceShortName (int src)
 {
     static const char* names[] = { "-", "W1", "W2", "W3", "W4", "EVP", "EVP-", "SPEC", "SILENCE", "HIT",
-                                   "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "MANIFEST", "PX", "PY", "RITUAL", "RITUAL 2", "LOWS", "MIDS", "HIGHS" };
+                                   "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "MANIFEST", "PX", "PY", "RITUAL", "RITUAL 2", "LOWS", "MIDS", "HIGHS", "NOTE", "VEL", "MOD", "BEND" };
     return juce::isPositiveAndBelow (src, (int) MS_Count) ? names[src] : "-";
 }
 

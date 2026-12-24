@@ -12,7 +12,8 @@ HauntPanel::HauntPanel (GhostProcessor& p) : proc (p), detect (p, GL_DETECT, "-"
                            "Route a track into Ghost's Key input in your DAW.");
     addAndMakeVisible (detect);
     for (int s : { MS_W1, MS_W2, MS_W3, MS_W4, MS_EVP, MS_EVPInv, MS_Spectral,
-                   MS_Silence, MS_Transient, MS_Manifest, MS_Lows, MS_Mids, MS_Highs })   // 1.6: the bands
+                   MS_Silence, MS_Transient, MS_Manifest, MS_Lows, MS_Mids, MS_Highs,   // 1.6: the bands
+                   MS_Note, MS_Velocity, MS_ModWheel, MS_PitchBend })                   // 1.7: MIDI in
         addAndMakeVisible (chips.add (new ModChip (p, s)));
     for (int w = 0; w < kNumWanderers; ++w)
     {
@@ -48,18 +49,19 @@ void HauntPanel::resized()
 {
     auto r = getLocalBounds().reduced (10, 6);
     r.removeFromTop (18);
-    // Two rows: seven, then six (1.6 added Lows, Mids and Highs).
-    for (int row = 0, first = 0; row < 2; ++row)
+    // Three rows: seven, six (1.6: the bands) and four (1.7: MIDI in).
+    for (int row = 0, first = 0; row < 3; ++row)
     {
-        const int count = row == 0 ? 7 : chips.size() - 7;
-        auto line = r.removeFromTop (28);
+        const int count = row == 0 ? 7 : (row == 1 ? 6 : chips.size() - 13);
+        auto line = r.removeFromTop (kChipRow);
+        if (row == 2) line = line.withSizeKeepingCentre (line.getWidth() * 4 / 7, line.getHeight());   // chip-sized, centred
         for (int i = 0; i < count; ++i)
             chips[first + i]->setBounds (line.removeFromLeft (line.getWidth() / (count - i)).reduced (3, 1));
         first += count;
-        r.removeFromTop (4);
+        r.removeFromTop (3);
     }
-    r.removeFromTop (8);
-    auto wander = r.removeFromTop (124);
+    r.removeFromTop (kChipGap);
+    auto wander = r.removeFromTop (kWanderH);
     auto tabs = wander.removeFromTop (24);
     detect.setBounds (tabs.removeFromRight (92).reduced (0, 1));
     tabs.removeFromRight (52);   // "DETECT" caption (painted)
@@ -78,8 +80,8 @@ void HauntPanel::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().reduced (10, 6);
     theme::drawLabel (g, "Sources: drag one onto any knob", r.removeFromTop (16));
-    r.removeFromTop (72);
-    auto w = r.removeFromTop (124);
+    r.removeFromTop (kChipsTotal - 16);
+    auto w = r.removeFromTop (kWanderH);
     theme::drawLabel (g, "Wanderers", w.removeFromTop (24));
     // Scope of the selected Wanderer's recent motion.
     auto scope = w.removeFromLeft (150).reduced (2, 6).toFloat();
@@ -104,7 +106,7 @@ void HauntPanel::paint (juce::Graphics& g)
 
     // 1.2: what the detectors listen to.
     {
-        auto c = getLocalBounds().reduced (10, 6).withTrimmedTop (18 + 64 + 8).removeFromTop (24);   // the Wanderer tabs row (see resized)
+        auto c = getLocalBounds().reduced (10, 6).withTrimmedTop (kChipsTotal).removeFromTop (24);   // the Wanderer tabs row (see resized)
         c = c.withTrimmedRight (92 + 6).removeFromRight (46);
         theme::drawLabel (g, "Detect", c, juce::Justification::centredRight);
         juce::String text;
@@ -427,7 +429,7 @@ ModulePanel::ModulePanel (GhostProcessor& p) : proc (p)
     paintButton.onClick = [this] { painting = paintButton.getToggleState(); rebuild(); };
     addChildComponent (paintButton);
     diceButton.setTooltip ("Dice: new settings for this module only, level-kept, in the Conjure Style. Undo steps back.");
-    diceButton.onClick = [this] { proc.dice (shownSlot); };
+    diceButton.onClick = [this] { proc.setFavourites (favouritePresets()); proc.dice (shownSlot); };
     addChildComponent (diceButton);
 }
 
@@ -825,17 +827,21 @@ ChainStrip::ChainStrip (GhostProcessor& p) : proc (p)
     conjure.setTooltip ("Conjure: one click, a new sound. Draws a new chain and settings, level-matched to your input. "
                         "Right-click: keep the chain and draw new settings, or undo. Right-click a slot to lock it.");
     conjure.getProperties().set ("accent", (juce::int64) theme::ecto.getARGB());
-    conjure.onClick = [this] { proc.conjure (true); refresh(); };
+    conjure.onClick = [this] { proc.setFavourites (favouritePresets()); proc.conjure (true); refresh(); };
     conjure.onMenu = [this] { showConjureMenu(); };
-    undo.setTooltip ("Undo the last edit: a knob, a module, a draw, a preset, a Scene, Conjure or Mutate (64 steps). Ctrl+Z.");
+    undo.setTooltip ("Undo the last edit: a knob, a module, a draw, a preset, a Scene, Conjure or Mutate (64 steps). Ctrl+Z. "
+                     "Right-click for the list of steps: pick one to go back that far.");
     undo.onClick = [this] { proc.undo(); refresh(); };
-    redo.setTooltip ("Redo what Undo took back. Ctrl+Shift+Z or Ctrl+Y.");
+    redo.setTooltip ("Redo what Undo took back. Ctrl+Shift+Z or Ctrl+Y. Right-click for the list.");
     redo.onClick = [this] { proc.redo(); refresh(); };
+    undo.onMenu = [this] { showHistory (false); };   // 1.7: jump back (or forward) several steps
+    redo.onMenu = [this] { showHistory (true); };
     addAndMakeVisible (redo);
     // 1.4: Style steers Conjure; Mutate nudges the sound you have.
     for (int k = 0; k < conjureStyleNames().size(); ++k) style.addItem ("Style: " + conjureStyleNames()[k], k + 1);
     style.setSelectedItemIndex (juce::jlimit (0, (int) CS_Count - 1, proc.ui.conjureStyle.load()), juce::dontSendNotification);
-    style.setTooltip ("Conjure style: what a new sound leans towards. Any, Haunted, Lo-Fi, Ambient, Rhythmic or Vocal.");
+    style.setTooltip ("Conjure style: what a new sound leans towards. Any, Haunted, Lo-Fi, Ambient, Rhythmic or Vocal. "
+                      "Favourites starts from one of your starred presets and mutates it (Dice copies a module from one).");
     style.onChange = [this] { proc.ui.conjureStyle = juce::jmax (0, style.getSelectedItemIndex()); };
     mutate.setTooltip ("Mutate: nudge this sound a little, level-matched. Click again for more. "
                        "Right-click: how far (Subtle, Medium, Wild). Locked slots stay as they are.");
@@ -860,11 +866,27 @@ void ChainStrip::showMutateMenu()
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&mutate));
 }
 
+void ChainStrip::showHistory (bool redoSide)
+{
+    // 1.7: the history, newest step first. Picking a step undoes (or redoes) it and every step after it.
+    const auto labels = proc.historyLabels (redoSide);
+    juce::PopupMenu m;
+    m.addSectionHeader (redoSide ? "Redo up to" : "Undo back to");
+    if (labels.isEmpty()) m.addItem ("Nothing to " + juce::String (redoSide ? "redo" : "undo"), false, false, [] {});
+    for (int i = 0; i < juce::jmin (24, labels.size()); ++i)
+        m.addItem (labels[i] + (i > 0 ? "  (" + juce::String (i + 1) + " steps)" : juce::String()), true, false, [this, redoSide, i]
+        {
+            if (redoSide) proc.redoSteps (i + 1); else proc.undoSteps (i + 1);
+            refresh();
+        });
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (redoSide ? (juce::Component*) &redo : (juce::Component*) &undo));
+}
+
 void ChainStrip::showConjureMenu()
 {
     juce::PopupMenu m;
-    m.addItem ("Conjure a new chain", ! proc.isConjuring(), false, [this] { proc.conjure (true); refresh(); });
-    m.addItem ("Conjure new settings (keep the chain)", ! proc.isConjuring(), false, [this] { proc.conjure (false); refresh(); });
+    m.addItem ("Conjure a new chain", ! proc.isConjuring(), false, [this] { proc.setFavourites (favouritePresets()); proc.conjure (true); refresh(); });
+    m.addItem ("Conjure new settings (keep the chain)", ! proc.isConjuring(), false, [this] { proc.setFavourites (favouritePresets()); proc.conjure (false); refresh(); });
     m.addSeparator();
     m.addItem ("Mutate this sound", ! proc.isConjuring(), false, [this] { proc.mutate(); refresh(); });
     m.addSeparator();
@@ -970,8 +992,18 @@ RitualPanel::RitualPanel (GhostProcessor& p)
     chip.setTooltip ("Ritual: drag onto any knob to move it with the pattern, step by step, locked to the beat.");
     chip2.setTooltip ("Ritual 2: a second pattern with its own rate and length. Give it 12 steps against Ritual's 16 for a polyrhythm.");
     for (auto* c : std::initializer_list<juce::Component*> { &chip, &chip2, &rate, &rate2, &steps, &glide, &swing, &steps2, &glide2, &swing2,
-                                                             &random, &reset, &laneA, &laneB, &levelView, &chanceViewButton, &ratchetViewButton })
+                                                             &random, &reset, &laneA, &laneB, &levelView, &chanceViewButton, &ratchetViewButton,
+                                                             &euclid, &copyLane, &pasteLane })
         addAndMakeVisible (c);
+    // 1.7: Euclid, and lane copy / paste.
+    euclid.setTooltip ("Euclid: spread a number of hits as evenly as they go over this lane's steps (3 in 8, 5 in 16...), "
+                       "and rotate them. In the Chance view the hits always play and the rests never do; in the Ratchet view the hits roll.");
+    euclid.onClick = [this] { showEuclid(); };
+    copyLane.setTooltip ("Copy this lane: its steps, chances, ratchets, rate, length, glide and swing.");
+    pasteLane.setTooltip ("Paste the copied lane over this one (one undo step).");
+    copyLane.onClick = [this] { proc.copyLane (lane()); pasteLane.setEnabled (true); };
+    pasteLane.onClick = [this] { proc.pasteLane (lane()); repaint(); };
+    pasteLane.setEnabled (proc.canPasteLane());
     laneA.setTooltip ("Show and draw Ritual (lane 1).");
     laneB.setTooltip ("Show and draw Ritual 2 (lane 2).");
     ratchetViewButton.setTooltip ("Draw each step's ratchets: 1 to 4 pulses within the step, for rolls and stutters (higher is more).");
@@ -1040,13 +1072,22 @@ void RitualPanel::resized()
     ratchetViewButton.setBounds (head.removeFromLeft (head.getWidth() - 4).reduced (0, 3));
     r.removeFromTop (6);
     auto controls = r.removeFromBottom (92);
-    const auto rateBox = controls.removeFromLeft (96).withSizeKeepingCentre (96, 48);
+    auto rateCol = controls.removeFromLeft (96);
+    const auto rateBox = rateCol.withHeight (48).translated (0, 8);   // 1.7: COPY | PASTE below it
     rate.setBounds (rateBox);
     rate2.setBounds (rateBox);
     controls.removeFromLeft (4);
     auto buttons = controls.removeFromRight (78);
-    random.setBounds (buttons.removeFromTop (buttons.getHeight() / 2).reduced (2, 8).translated (0, 4));
-    reset.setBounds (buttons.reduced (2, 8).translated (0, -4));
+    {
+        // 1.7: three rows (EUCLID, RANDOM, RESET), and COPY | PASTE under the Rate.
+        const int h = buttons.getHeight() / 3;
+        euclid.setBounds (buttons.removeFromTop (h).reduced (2, 3));
+        random.setBounds (buttons.removeFromTop (h).reduced (2, 3));
+        reset.setBounds (buttons.reduced (2, 3));
+        auto lanes = juce::Rectangle<int> (rateCol.getX(), rateBox.getBottom() + 8, rateCol.getWidth(), 22);
+        copyLane.setBounds (lanes.removeFromLeft (lanes.getWidth() / 2).reduced (1, 0));
+        pasteLane.setBounds (lanes.reduced (1, 0));
+    }
     const int kw = controls.getWidth() / 3;
     for (int k = 0; k < 3; ++k)
     {
@@ -1056,6 +1097,75 @@ void RitualPanel::resized()
     }
     r.removeFromBottom (8);
     grid = r;
+}
+
+namespace
+{
+    /** 1.7: the Euclid box. Hits and Rotate apply as you move them (one undo step for the box). */
+    class EuclidBox final : public juce::Component
+    {
+    public:
+        EuclidBox (GhostProcessor& p, int laneIn, int viewIn) : proc (p), lane (laneIn), view (viewIn)
+        {
+            steps = juce::jlimit (1, kRitualSteps, (int) std::lround (proc.paramValue (ritualLaneStepsPid (lane))));
+            for (auto* sl : { &hits, &rotate })
+            {
+                sl->setSliderStyle (juce::Slider::LinearHorizontal);
+                sl->setTextBoxStyle (juce::Slider::TextBoxRight, false, 40, 20);
+                addAndMakeVisible (sl);
+            }
+            hits.setRange (0, steps, 1);
+            rotate.setRange (0, juce::jmax (1, steps - 1), 1);
+            hits.setValue (juce::jmax (1, steps / 4 + 1), juce::dontSendNotification);
+            rotate.setValue (0, juce::dontSendNotification);
+            hits.onValueChange = rotate.onValueChange = [this] { apply(); };
+            setSize (300, 132);
+        }
+        void resized() override
+        {
+            auto r = getLocalBounds().reduced (10, 8);
+            r.removeFromTop (22);
+            auto row = r.removeFromTop (28); row.removeFromLeft (60); hits.setBounds (row);
+            row = r.removeFromTop (28); row.removeFromLeft (60); rotate.setBounds (row);
+        }
+        void paint (juce::Graphics& g) override
+        {
+            auto r = getLocalBounds().reduced (10, 8);
+            theme::drawLabel (g, "Euclid: lane " + juce::String (lane + 1) + ", " + juce::String (steps) + " steps", r.removeFromTop (18));
+            r.removeFromTop (4);
+            theme::drawLabel (g, "Hits", r.removeFromTop (28).withWidth (56));
+            theme::drawLabel (g, "Rotate", r.removeFromTop (28).withWidth (56));
+            // The pattern it makes.
+            const auto pat = euclideanPattern ((int) hits.getValue(), steps, (int) rotate.getValue());
+            auto cells = r.reduced (0, 4).toFloat();
+            const float w = cells.getWidth() / (float) kRitualSteps;
+            for (int i = 0; i < steps; ++i)
+            {
+                const auto c = juce::Rectangle<float> (cells.getX() + w * (float) i, cells.getY(), w, cells.getHeight()).reduced (1.5f, 0.0f);
+                g.setColour (pat[(size_t) i] ? theme::sourceColour (ritualLaneSource (lane)) : theme::panelHi);
+                g.fillRoundedRectangle (c, 2.0f);
+            }
+        }
+    private:
+        void apply()
+        {
+            proc.applyEuclid (lane, view, (int) hits.getValue(), (int) rotate.getValue(), ! opened);
+            opened = true;
+            repaint();
+        }
+        GhostProcessor& proc;
+        const int lane, view;
+        int steps = 16;
+        bool opened = false;
+        juce::Slider hits, rotate;
+    };
+}
+
+void RitualPanel::showEuclid()
+{
+    auto box = std::make_unique<EuclidBox> (proc, lane(), view);
+    auto* top = getTopLevelComponent();
+    juce::CallOutBox::launchAsynchronously (std::move (box), top->getLocalArea (&euclid, euclid.getLocalBounds()), top);
 }
 
 int RitualPanel::stepAt (float x) const
@@ -1314,7 +1424,7 @@ void ScenePads::refresh()
     if (changed) repaint();
 }
 
-ScenesPanel::ScenesPanel (GhostProcessor& p) : proc (p), pads (p, false)
+ScenesPanel::ScenesPanel (GhostProcessor& p) : proc (p), pads (p, false), morphPad (p), morphOn (p, SM_ON, "MORPH ON")
 {
     addAndMakeVisible (pads);
     quant.addItemList ({ "Switch now", "On the next beat", "On the next bar" }, 1);
@@ -1328,15 +1438,92 @@ ScenesPanel::ScenesPanel (GhostProcessor& p) : proc (p), pads (p, false)
                       "through a short fade, so nothing clicks.");
     addAndMakeVisible (quant);
     addAndMakeVisible (morph);
+
+    // 1.7: PADS | XY MORPH.
+    for (auto* b : { &padsView, &morphView })
+    {
+        b->setClickingTogglesState (false);
+        addAndMakeVisible (b);
+    }
+    padsView.setTooltip ("The eight Scene pads.");
+    morphView.setTooltip ("Scene Morph: an XY pad that blends four Scenes, one in each corner.");
+    padsView.onClick = [this] { showView (0); };
+    morphView.onClick = [this] { showView (1); };
+    addChildComponent (morphPad);
+    addChildComponent (morphOn);
+    morphOn.setTooltip ("Scene Morph on: the sound follows the dot between the four corners' Scenes. Off writes the morphed sound "
+                        "to the controls (one undo step). Recalling a Scene switches it off.");
+    static const char* kCorner[] = { "Top left", "Top right", "Bottom left", "Bottom right" };
+    for (int c = 0; c < 4; ++c)
+    {
+        auto& box = corners[(size_t) c];
+        box.setTooltip (juce::String ("The Scene in the ") + juce::String (kCorner[c]).toLowerCase() + " corner.");
+        box.onChange = [this, c]
+        {
+            const int k = corners[(size_t) c].getSelectedItemIndex();
+            if (k >= 0) proc.setParamValue (smCornerPid (c), (float) (k + 1));
+        };
+        addChildComponent (box);
+    }
+    fillCornerMenus();
+    showView (proc.ui.scenesView.load());
+}
+
+void ScenesPanel::fillCornerMenus()
+{
+    juce::StringArray names;
+    for (int k = 0; k < kNumScenes; ++k)
+        names.add (juce::String (k + 1) + ": " + (proc.sceneUsed (k) ? (proc.sceneName (k).isNotEmpty() ? proc.sceneName (k) : juce::String ("Stored")) : juce::String ("empty")));
+    if (names != shownNames)
+    {
+        shownNames = names;
+        for (auto& box : corners) { box.clear (juce::dontSendNotification); box.addItemList (names, 1); }
+    }
+    for (int c = 0; c < 4; ++c)
+    {
+        const int k = juce::jlimit (1, kNumScenes, (int) std::lround (proc.paramValue (smCornerPid (c)))) - 1;
+        if (corners[(size_t) c].getSelectedItemIndex() != k) corners[(size_t) c].setSelectedItemIndex (k, juce::dontSendNotification);
+    }
+}
+
+void ScenesPanel::showView (int v)
+{
+    proc.ui.scenesView = juce::jlimit (0, 1, v);
+    const bool xy = proc.ui.scenesView.load() == 1;
+    padsView.setToggleState (! xy, juce::dontSendNotification);
+    morphView.setToggleState (xy, juce::dontSendNotification);
+    pads.setVisible (! xy);
+    quant.setVisible (! xy);
+    morph.setVisible (! xy);
+    morphPad.setVisible (xy);
+    morphOn.setVisible (xy);
+    for (auto& box : corners) box.setVisible (xy);
+    repaint();
 }
 
 void ScenesPanel::resized()
 {
     auto r = getLocalBounds().reduced (10, 6);
-    r.removeFromTop (22);
+    auto head = r.removeFromTop (22);
+    morphView.setBounds (head.removeFromRight (84).reduced (0, 1));
+    head.removeFromRight (4);
+    padsView.setBounds (head.removeFromRight (56).reduced (0, 1));
     auto controls = r.removeFromBottom (34);
     quant.setBounds (controls.removeFromLeft (controls.getWidth() / 2).reduced (4, 4));
     morph.setBounds (controls.reduced (4, 4));
+    // The XY view: the pad on the left, MORPH ON and the corner choices on the right.
+    auto xy = getLocalBounds().reduced (10, 6).withTrimmedTop (28).withTrimmedBottom (22);
+    auto side = xy.removeFromRight (150);
+    xy.removeFromRight (8);
+    morphPad.setBounds (xy);
+    morphOn.setBounds (side.removeFromTop (30).reduced (0, 2));
+    side.removeFromTop (12);
+    for (auto& box : corners)
+    {
+        side.removeFromTop (16);   // its caption (painted)
+        box.setBounds (side.removeFromTop (26).reduced (0, 1));
+        side.removeFromTop (4);
+    }
     r.removeFromBottom (24);
     pads.setBounds (r);
 }
@@ -1344,9 +1531,20 @@ void ScenesPanel::resized()
 void ScenesPanel::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().reduced (10, 6);
-    theme::drawLabel (g, "Scenes: click an empty pad to store, a stored one to switch", r.removeFromTop (18));
-    auto hint = getLocalBounds().reduced (10, 6).removeFromBottom (58).removeFromTop (22);
-    theme::drawLabel (g, "Right-click a pad to store over it or clear it", hint);
+    const bool xy = proc.ui.scenesView.load() == 1;
+    theme::drawLabel (g, xy ? "Scene Morph: blend four Scenes" : "Scenes: click an empty pad to store, a stored one to switch",
+                      r.removeFromTop (18).withTrimmedRight (150));
+    if (! xy)
+    {
+        auto hint = getLocalBounds().reduced (10, 6).removeFromBottom (58).removeFromTop (22);
+        theme::drawLabel (g, "Right-click a pad to store over it or clear it", hint);
+        return;
+    }
+    static const char* kCorner[] = { "Top left", "Top right", "Bottom left", "Bottom right" };
+    for (int c = 0; c < 4; ++c)
+        theme::drawLabel (g, kCorner[c], corners[(size_t) c].getBounds().translated (0, -16).withHeight (16));
+    theme::drawLabel (g, "Knobs blend; modules follow the nearest corner",
+                      getLocalBounds().reduced (10, 6).removeFromBottom (18));
 }
 
 void ScenesPanel::refresh()
@@ -1354,6 +1552,118 @@ void ScenesPanel::refresh()
     pads.refresh();
     if (quant.getSelectedItemIndex() != proc.ui.sceneQuant.load()) quant.setSelectedItemIndex (proc.ui.sceneQuant.load(), juce::dontSendNotification);
     if (morph.getSelectedItemIndex() != proc.ui.sceneMorph.load()) morph.setSelectedItemIndex (proc.ui.sceneMorph.load(), juce::dontSendNotification);
+    if (proc.ui.scenesView.load() == 1)
+    {
+        fillCornerMenus();
+        morphPad.refresh();
+    }
+}
+
+// ---- MorphPad (1.7) ---------------------------------------------------------------------
+MorphPad::MorphPad (GhostProcessor& p) : proc (p)
+{
+    setTooltip ("Drag between the four Scenes. Your DAW can automate Scene Morph X and Y, and a mod route "
+                "(a Wanderer, Ritual, the mod wheel) can move them too.");
+}
+
+juce::Rectangle<float> MorphPad::padArea() const { return getLocalBounds().toFloat().reduced (2.0f); }
+
+void MorphPad::paint (juce::Graphics& g)
+{
+    const auto area = padArea();
+    const bool on = proc.paramValue (SM_ON) >= 0.5f;
+    g.setColour (theme::panelHi);
+    g.fillRoundedRectangle (area, 8.0f);
+    g.setColour (theme::line);
+    g.drawRoundedRectangle (area, 8.0f, 1.0f);
+    const auto inner = area.reduced (14.0f);
+    for (int k = 1; k < 4; ++k)
+    {
+        const float fx = inner.getX() + inner.getWidth() * (float) k / 4.0f, fy = inner.getY() + inner.getHeight() * (float) k / 4.0f;
+        g.drawLine (fx, inner.getY(), fx, inner.getBottom(), k == 2 ? 1.0f : 0.5f);
+        g.drawLine (inner.getX(), fy, inner.getRight(), fy, k == 2 ? 1.0f : 0.5f);
+    }
+    // The corners: their Scene, and which one the modules come from now.
+    const int nearest = proc.engine.morphNearest();
+    const juce::Point<float> cp[4] = { inner.getTopLeft(), inner.getTopRight(), inner.getBottomLeft(), inner.getBottomRight() };
+    for (int c = 0; c < 4; ++c)
+    {
+        const int k = juce::jlimit (1, kNumScenes, (int) std::lround (proc.paramValue (smCornerPid (c)))) - 1;
+        const bool used = proc.sceneUsed (k);
+        const bool lit = on && c == nearest;
+        g.setColour (lit ? theme::ecto : (used ? theme::textDim : theme::line));
+        g.fillEllipse (juce::Rectangle<float> (18.0f, 18.0f).withCentre (cp[c]));
+        g.setColour (lit ? theme::bg : theme::panel);
+        g.setFont (theme::font (11.0f, true));
+        g.drawText (juce::String (k + 1), juce::Rectangle<float> (18.0f, 18.0f).withCentre (cp[c]), juce::Justification::centred);
+        const auto label = used ? proc.sceneName (k) : juce::String ("empty");
+        g.setColour (used ? theme::text : theme::textDim);
+        g.setFont (theme::font (11.0f));
+        const bool left = c % 2 == 0, top = c < 2;
+        auto box = juce::Rectangle<float> (inner.getWidth() * 0.45f, 16.0f)
+                       .withPosition (left ? cp[c].x + 12.0f : cp[c].x - 12.0f - inner.getWidth() * 0.45f, top ? cp[c].y + 10.0f : cp[c].y - 26.0f);
+        g.drawFittedText (label, box.toNearestInt(), left ? juce::Justification::centredLeft : juce::Justification::centredRight, 1);
+    }
+    // The dot: where the sound is (with its modulation); a ring where you put it.
+    const auto& f = proc.engine.feed;
+    const float ex = f.effNorm[SM_X].load(), ey = f.effNorm[SM_Y].load();
+    const float bx = proc.paramValue (SM_X), by = proc.paramValue (SM_Y);
+    const auto at = [&inner] (float x, float y) { return juce::Point<float> (inner.getX() + x * inner.getWidth(), inner.getY() + y * inner.getHeight()); };
+    g.setColour (theme::ecto.withAlpha (on ? 0.5f : 0.25f));
+    g.drawEllipse (juce::Rectangle<float> (22.0f, 22.0f).withCentre (at (bx, by)), 1.5f);
+    g.setColour (on ? theme::ecto : theme::textDim);
+    g.fillEllipse (juce::Rectangle<float> (14.0f, 14.0f).withCentre (at (ex, ey)));
+    if (! on)
+    {
+        g.setColour (theme::textDim);
+        g.setFont (theme::font (12.0f, true));
+        g.drawText ("Switch MORPH ON to play the four Scenes", inner.toNearestInt(), juce::Justification::centred);
+    }
+}
+
+void MorphPad::moveTo (juce::Point<float> pos)
+{
+    const auto inner = padArea().reduced (14.0f);
+    const float x = juce::jlimit (0.0f, 1.0f, (pos.x - inner.getX()) / inner.getWidth());
+    const float y = juce::jlimit (0.0f, 1.0f, (pos.y - inner.getY()) / inner.getHeight());
+    for (auto [pid, v] : { std::pair<int, float> { SM_X, x }, { SM_Y, y } })
+        if (auto* prm = proc.state.getParameter (spec (pid).id)) prm->setValueNotifyingHost (prm->convertTo0to1 (v));
+    repaint();
+}
+
+void MorphPad::mouseDown (const juce::MouseEvent& e)
+{
+    for (int pid : { SM_X, SM_Y }) if (auto* prm = proc.state.getParameter (spec (pid).id)) prm->beginChangeGesture();
+    dragging = true;
+    moveTo (e.position);
+}
+
+void MorphPad::mouseDrag (const juce::MouseEvent& e) { if (dragging) moveTo (e.position); }
+
+void MorphPad::mouseUp (const juce::MouseEvent&)
+{
+    if (! dragging) return;
+    dragging = false;
+    for (int pid : { SM_X, SM_Y }) if (auto* prm = proc.state.getParameter (spec (pid).id)) prm->endChangeGesture();
+}
+
+void MorphPad::mouseDoubleClick (const juce::MouseEvent&)
+{
+    for (int pid : { SM_X, SM_Y }) proc.setParamValue (pid, 0.5f);
+    repaint();
+}
+
+void MorphPad::refresh()
+{
+    const auto& f = proc.engine.feed;
+    const float x = f.effNorm[SM_X].load(), y = f.effNorm[SM_Y].load();
+    const int n = proc.engine.morphNearest();
+    const bool on = proc.paramValue (SM_ON) >= 0.5f;
+    if (std::abs (x - shownX) > 1.0e-3f || std::abs (y - shownY) > 1.0e-3f || n != shownNearest || on != shownOn)
+    {
+        shownX = x; shownY = y; shownNearest = n; shownOn = on;
+        repaint();
+    }
 }
 
 // =============================================================================

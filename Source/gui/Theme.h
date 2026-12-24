@@ -132,6 +132,10 @@ inline juce::Colour sourceColour (int src)
         case MS_Lows:  return onPanel (juce::Colour (0xffff7a59));    // 1.6: the bands
         case MS_Mids:  return onPanel (juce::Colour (0xff8be36b));
         case MS_Highs: return onPanel (juce::Colour (0xff6be3e3));
+        case MS_Note:      return onPanel (juce::Colour (0xfff2a65a));   // 1.7: MIDI in
+        case MS_Velocity:  return onPanel (juce::Colour (0xffe36b8b));
+        case MS_ModWheel:  return onPanel (juce::Colour (0xff6b9be3));
+        case MS_PitchBend: return onPanel (juce::Colour (0xffc9e36b));
         default: return onPanel (juce::Colour (0xff9aa7b8)); // slot levels
     }
 }

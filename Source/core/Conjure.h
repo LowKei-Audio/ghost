@@ -18,6 +18,9 @@
 // current sound instead of replacing it: every unlocked control moves a little
 // (Subtle, Medium or Wild), the routes' depths too, and the result is matched to
 // the level the sound had before. Both go through the same checks.
+// 1.7: the Favourites Style starts from one of your starred presets (locked slots kept)
+// and gives it a Medium Mutate; Dice in that Style takes the module's settings from a
+// starred preset that uses it. With no favourites, Favourites draws as Any.
 // Pure: it reads only the request and allocates its own engine, so it runs on
 // any thread. The processor runs it on a worker and applies the result through
 // the sound-change gate.
@@ -38,10 +41,11 @@ struct ConjureRequest
     bool mutate = false;                        // 1.4: nudge the current sound instead of drawing a new one
     int mutateAmount = 1;                       // 1.4: 0 Subtle, 1 Medium, 2 Wild
     int diceSlot = -1;                          // 1.6: re-roll only this slot's module (level kept)
+    std::vector<std::vector<float>> favourites; // 1.7: the starred presets' sounds (plain values), for the Favourites Style
 };
 
 /** 1.4: what Conjure leans towards. Saved with the session (not a parameter). */
-enum ConjureStyle : int { CS_Any = 0, CS_Haunted, CS_LoFi, CS_Ambient, CS_Rhythmic, CS_Vocal, CS_Count };
+enum ConjureStyle : int { CS_Any = 0, CS_Haunted, CS_LoFi, CS_Ambient, CS_Rhythmic, CS_Vocal, CS_Favourites, CS_Count };   // 1.7: Favourites
 juce::StringArray conjureStyleNames();
 juce::StringArray mutateAmountNames();
 

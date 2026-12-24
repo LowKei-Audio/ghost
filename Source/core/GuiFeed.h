@@ -31,6 +31,7 @@ struct GuiFeed
     std::atomic<float> casketGr { 0 };          // 1.4: Casket gain reduction (dB, >= 0)
     std::atomic<int> casketKey { 0 };
     std::array<std::atomic<float>, kPaintBands> ectoBands {};
+    std::array<std::atomic<float>, 4> midiSources {};            // 1.7: Note, Velocity, Mod Wheel, Pitch Bend
     std::array<std::atomic<float>, 3> bandSources {};            // 1.6: Lows, Mids, Highs   // 1.5: Ectoplasm's input per paint band (0..1)           // 1.4: 0 Self, 1 Key, 2 Key chosen but none routed
     std::array<std::atomic<float>, kNumSlots> slotLevel {};
     std::array<std::atomic<float>, kNumWanderers> wander {};

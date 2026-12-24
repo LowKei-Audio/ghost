@@ -1,10 +1,10 @@
 ; Ghost Windows installer (Inno Setup 6). Same layout as the other LowKei Audio plug-ins.
-; Built by CI: iscc /DAppVersion=1.6.0 /DBuildDir=..\build installer\Ghost.iss
+; Built by CI: iscc /DAppVersion=1.7.0 /DBuildDir=..\build installer\Ghost.iss
 ; Installs the VST3 and CLAP plug-ins to the standard shared folders (every DAW
 ; scans them) and, optionally, the standalone app with a Start menu shortcut.
 
 #ifndef AppVersion
-  #define AppVersion "1.6.0"
+  #define AppVersion "1.7.0"
 #endif
 #ifndef BuildDir
   #define BuildDir "..\build"

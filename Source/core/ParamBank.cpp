@@ -52,6 +52,10 @@ void ParamBank::setupManifestTargets()
     abs (HZ_DEPTH, 0.9f);
     abs (PG_CHAOS, 1.0f);
     abs (VE_WOBBLE, 0.8f);
+    abs (KN_DENSITY, 0.9f);     // 1.7: Knocker knocks on nearly every slice, wildly
+    abs (KN_CHAOS, 1.0f);
+    abs (LB_DRIFT, 0.9f);       // 1.7: Limbo's cloud drifts and splits into voices
+    abs (LB_BLEND, 0.7f);
 }
 
 void ParamBank::snapToBase() noexcept

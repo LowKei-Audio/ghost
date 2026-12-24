@@ -19,6 +19,8 @@
 #include "../dsp/modules/Wraith.h"
 #include "../dsp/modules/Doppelganger.h"
 #include "../dsp/modules/Hollow.h"
+#include "../dsp/modules/Knocker.h"
+#include "../dsp/modules/Limbo.h"
 
 namespace ghost
 {
@@ -46,6 +48,8 @@ Engine::Engine()
     modules[MT_Wraith]      = std::make_unique<Wraith>();
     modules[MT_Doppelganger] = std::make_unique<Doppelganger>();
     modules[MT_Hollow]      = std::make_unique<Hollow>();
+    modules[MT_Knocker]     = std::make_unique<Knocker>();
+    modules[MT_Limbo]       = std::make_unique<Limbo>();
 
     // Each module's Feed parameter (Full / Transients / Sustain).
     for (int t = 1; t < MT_Count; ++t)
@@ -312,6 +316,7 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr, const 
         const auto* ec = static_cast<const Ectoplasm*> (modules[MT_Ectoplasm].get());
         for (int b = 0; b < kPaintBands; ++b) GuiFeed::put (feed.ectoBands[(size_t) b], ec->bandLevel (b));
         for (int k = 0; k < 3; ++k) GuiFeed::put (feed.bandSources[(size_t) k], sources[(size_t) (MS_Lows + k)]);
+        for (int k = 0; k < 4; ++k) GuiFeed::put (feed.midiSources[(size_t) k], sources[(size_t) (MS_Note + k)]);
     }
     GuiFeed::put (feed.evp, sources[MS_EVP]);
     GuiFeed::put (feed.spectral, sources[MS_Spectral]);
@@ -353,7 +358,22 @@ void Engine::runSlot (int slot, int type, float* l, float* r, int n, const Proce
         splitType[(size_t) slot] = type;
         splitFeed[(size_t) slot] = feedMode;
     }
-    if (feedMode >= FM_Lows)
+    if (feedMode == FM_Mid || feedMode == FM_Side)
+    {
+        // 1.7: Mid/Side. Mid: the module hears the centre (L+R)/2 and its output (stereo
+        // if it likes) is added to the untouched sides. Side: it hears the sides (L-R)/2
+        // and only the side part of its output is kept, so the centre is never touched.
+        float mid[kChunk], side[kChunk];
+        for (int i = 0; i < n; ++i) { mid[i] = 0.5f * (l[i] + r[i]); side[i] = 0.5f * (l[i] - r[i]); }
+        if (feedMode == FM_Mid)
+            for (int i = 0; i < n; ++i) { l[i] = r[i] = mid[i]; restL[i] = side[i]; restR[i] = -side[i]; }
+        else
+            for (int i = 0; i < n; ++i) { l[i] = side[i]; r[i] = -side[i]; restL[i] = restR[i] = mid[i]; }
+        m.process (l, r, n, ctx);
+        if (feedMode == FM_Side)
+            for (int i = 0; i < n; ++i) { const float s = 0.5f * (l[i] - r[i]); l[i] = s; r[i] = -s; }
+    }
+    else if (feedMode >= FM_Lows)
     {
         auto& bs = bandSplit[(size_t) slot];
         const float f1 = bank.get (GL_XOVER_LOW), f2 = std::max (bank.get (GL_XOVER_HIGH), f1 * 1.5f);
@@ -375,7 +395,7 @@ void Engine::runSlot (int slot, int type, float* l, float* r, int n, const Proce
             restL[i] = l[i] * (1.0f - g); restR[i] = r[i] * (1.0f - g);
             l[i] *= g; r[i] *= g;
         }
-    m.process (l, r, n, ctx);
+    if (feedMode < FM_Mid) m.process (l, r, n, ctx);
     const int lat = m.latencySamples();
     auto& sd = splitDelay[(size_t) slot];
     for (int i = 0; i < n; ++i)
@@ -390,7 +410,7 @@ void Engine::runSlot (int slot, int type, float* l, float* r, int n, const Proce
 namespace
 {
     /** What a Scene carries: every sound parameter but the pads, the Scene number and the tempo. */
-    bool sceneParam (int pid) noexcept { return (pid < FX_BANISH || pid > FX_REWIND) && pid != GL_SCENE && pid != GL_BPM; }
+    bool sceneParam (int pid) noexcept { return (pid < FX_BANISH || pid > FX_REWIND) && pid != GL_SCENE && pid != GL_BPM && (pid < SM_ON || pid > SM_D); }
 }
 
 int Engine::requestScene (const std::vector<float>& plainValues, int quantise, double morphBeats) noexcept
@@ -507,6 +527,114 @@ void Engine::runScene (double beat, int n) noexcept
     }
 }
 
+// ---- 1.7: Scene Morph -----------------------------------------------------------------------
+void Engine::setMorphCorner (int corner, const std::vector<float>* plainValues) noexcept
+{
+    if (! juce::isPositiveAndBelow (corner, 4)) return;
+    if (plainValues != nullptr)
+        for (int i = 0; i < NUM_PARAMS && i < (int) plainValues->size(); ++i)
+            morphCorner[(size_t) corner][(size_t) i].store ((*plainValues)[(size_t) i], std::memory_order_relaxed);
+    morphCornerValid[(size_t) corner].store (plainValues != nullptr, std::memory_order_release);
+}
+
+void Engine::takeMorphSwap() noexcept
+{
+    // At the gated swap: the modules and switches of the new nearest corner.
+    const int c = morphPending;
+    for (int i = 0; i < NUM_PARAMS; ++i)
+        if (sceneParam (i) && spec (i).kind != Kind::Float)
+            bank.setOverlay (i, c >= 0 && morphCornerValid[(size_t) c].load (std::memory_order_acquire)
+                                    ? morphCorner[(size_t) c][(size_t) i].load (std::memory_order_relaxed) : bank.hostValue (i));
+    morphApplied = c;
+    morphSwapOurs = false;
+    if (morphState == MorphState::Gating) morphState = MorphState::Active;
+}
+
+void Engine::runMorph (int n) noexcept
+{
+    juce::ignoreUnused (n);
+    const bool on = bank.hostValue (SM_ON) >= 0.5f;
+    if (sceneState != SceneState::Idle)
+    {
+        // A Scene is being recalled: it takes over the overlay from where the morph left it.
+        if (morphState != MorphState::Off && morphState != MorphState::Releasing) { morphState = MorphState::Off; morphSwapOurs = false; }
+        morphNearestShown.store (-1, std::memory_order_relaxed);
+        return;
+    }
+    if (morphState == MorphState::Releasing)
+    {
+        if (morphReleaseReq.exchange (false, std::memory_order_acq_rel))
+        {
+            bank.enableOverlay (false);
+            morphReleasingFlag.store (false, std::memory_order_release);
+            morphState = MorphState::Off;
+        }
+        return;
+    }
+    bool anyValid = false;
+    for (auto& v : morphCornerValid) anyValid |= v.load (std::memory_order_acquire);
+    if (morphState == MorphState::Off)
+    {
+        if (! on || ! anyValid) { morphNearestShown.store (-1, std::memory_order_relaxed); return; }
+        morphState = MorphState::Active;
+        morphApplied = -1;   // the first corner's switches go in through the gate (below)
+        morphReleaseReq.store (false, std::memory_order_relaxed);
+    }
+    if (! on || ! anyValid)
+    {
+        // Switched off: keep the morphed sound until the host parameters have it.
+        morphSwapOurs = false;
+        morphState = MorphState::Releasing;
+        morphReleasingFlag.store (true, std::memory_order_release);
+        morphNearestShown.store (-1, std::memory_order_relaxed);
+        return;
+    }
+
+    // Where the pad is (with its modulation: the last chunk's effective value).
+    const float x = dsp::clamp01 (bank.get (SM_X)), y = dsp::clamp01 (bank.get (SM_Y));
+    const float w[4] = { (1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y };   // A top-left, B top-right, C bottom-left, D bottom-right
+    bool valid[4];
+    for (int c = 0; c < 4; ++c) valid[c] = morphCornerValid[(size_t) c].load (std::memory_order_acquire);
+    // The nearest corner, with a little hysteresis so a pad resting on a midline does not flicker.
+    int nearest = 0;
+    for (int c = 1; c < 4; ++c) if (w[c] > w[nearest]) nearest = c;
+    const int held = morphState == MorphState::Gating ? morphPending : morphApplied;
+    if (held >= 0 && nearest != held && w[nearest] < w[held] + 0.08f) nearest = held;
+    morphNearestShown.store (nearest, std::memory_order_relaxed);
+
+    const auto cornerValue = [&] (int c, int i) { return valid[c] ? morphCorner[(size_t) c][(size_t) i].load (std::memory_order_relaxed) : bank.hostValue (i); };
+    // Knobs: a bilinear blend of the four corners (in each control's normalised range).
+    for (int i = 0; i < NUM_PARAMS; ++i)
+    {
+        if (! sceneParam (i) || spec (i).kind != Kind::Float) continue;
+        const auto& r = bank.rangeOf (i);
+        float v = 0.0f;
+        for (int c = 0; c < 4; ++c) v += w[c] * r.convertTo0to1 (cornerValue (c, i));
+        bank.setOverlay (i, r.convertFrom0to1 (dsp::clamp01 (v)));
+    }
+    // Modules and switches: the nearest corner's. A change goes through the gate (a module
+    // swapped under sound clicks), exactly like a preset.
+    if (morphState == MorphState::Active && nearest != morphApplied)
+    {
+        bool stepped = false;
+        for (int i = 0; i < NUM_PARAMS && ! stepped; ++i)
+            if (sceneParam (i) && spec (i).kind != Kind::Float)
+                stepped = std::lround (bank.base (i)) != std::lround (cornerValue (nearest, i));
+        morphPending = nearest;
+        const bool flowing = ! first && lastBlockPeak > 3.0e-5f;
+        if (stepped && flowing && ! holdingSound)
+        {
+            holdingSound = true;
+            transitionTarget = 1.0f;
+            morphSwapOurs = true;
+            morphState = MorphState::Gating;
+        }
+        else takeMorphSwap();
+    }
+    bank.enableOverlay (true);
+    for (int i = 0; i < NUM_PARAMS; ++i) morphOut[(size_t) i].store (bank.base (i), std::memory_order_relaxed);
+}
+
 void Engine::hollowNote (int note, bool on) noexcept
 {
     if (on)
@@ -529,6 +657,7 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     // 10 ms and no change is still being written, take the whole new sound at once.
     // Until then the old settings stay exactly as they are.
     runScene (beat, n);   // 1.6
+    runMorph (n);         // 1.7
     if (holdingSound && ! soundGate.busy() && transition >= 1.0f && swapHold >= swapHoldSamples)
     {
         seenSoundChange = soundGate.current();
@@ -536,6 +665,7 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
         transitionTarget = 0.0f;
         if (flushOnSwap) { flushTails(); flushOnSwap = false; }
         if (sceneSwapOurs) takeSceneSwap();   // 1.6: a Scene's gated switch
+        if (morphSwapOurs) takeMorphSwap();   // 1.7: Scene Morph's nearest corner changed
         for (int t = 1; t < MT_Count; ++t) modules[(size_t) t]->soundChanged();   // 1.3
         chainLatency = computeLatency();
     }
@@ -607,6 +737,18 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
             }
         }
         for (int k = 0; k < 3; ++k) sources[(size_t) (MS_Lows + k)] = dsp::levelTo01 (bandEnv[k]);
+    }
+    // MIDI sources (1.7): the last note and velocity (held until the next note), the mod
+    // wheel and pitch bend, smoothed over about 5 ms so a jump never steps a control.
+    {
+        const float k = 1.0f - std::exp (-(float) n / (0.005f * (float) sr));
+        const float targets[4] = { midiNote01.load (std::memory_order_relaxed), midiVelocity01.load (std::memory_order_relaxed),
+                                   midiModWheel01.load (std::memory_order_relaxed), midiBend01.load (std::memory_order_relaxed) };
+        for (int q = 0; q < 4; ++q)
+        {
+            auto& v = sources[(size_t) (MS_Note + q)];
+            v = first ? targets[q] : v + (targets[q] - v) * k;
+        }
     }
     if (chordChanged)
     {

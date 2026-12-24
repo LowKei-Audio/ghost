@@ -405,6 +405,44 @@ std::vector<FactoryPreset> build()
         { HL_SCALE, 4 }, { HL_REGISTER, 2 }, { HL_DECAY, 2.5f }, { HL_BRIGHT, 0.7f }, { HL_MIX, 0.4f },
         { EO_SYNC, 9 }, { EO_FEEDBACK, 0.3f }, { EO_MIX, 0.15f }, { CR_TYPE, 2 }, { CR_MIX, 0.25f } });
 
+    // ---- Added in 1.7 (appended) ----
+    // Knocker: knocks on the beat.
+    add (rituals, "Knock Knock", chain ({ MT_Knocker, MT_Crypt }) + V {
+        { KN_GRID, 1 }, { KN_DENSITY, 0.35f }, { KN_CHAOS, 0.3f }, { KN_REVERSE, 0.2f }, { KN_PITCH, 5 }, { CR_TYPE, 0 }, { CR_MIX, 0.12f } });
+    add (perf, "Stutter Edit", chain ({ MT_Knocker, MT_Echo }) + V {
+        { KN_GRID, 0 }, { KN_DENSITY, 0.5f }, { KN_CHAOS, 0.6f }, { KN_REPEATS, 8 }, { KN_REVERSE, 0.1f }, { KN_PITCH, 0 },
+        { EO_SYNC, 6 }, { EO_FEEDBACK, 0.2f }, { EO_MIX, 0.12f } });
+    add (evp, "Backwards Spirits", chain ({ MT_Knocker, MT_Wraith }) + V {
+        { KN_GRID, 2 }, { KN_DENSITY, 0.45f }, { KN_REVERSE, 0.8f }, { KN_CHAOS, 0.2f }, { WR_LENGTH, 1 }, { WR_MIX, 0.3f } });
+    add (dp, "Tape Ghost Knocks", chain ({ MT_Knocker, MT_Wither }) + V {
+        { KN_GRID, 1 }, { KN_DENSITY, 0.4f }, { KN_CHAOS, 0.9f }, { KN_PITCH, 12 }, { KN_REVERSE, 0.15f }, { WI_MODE, 0 }, { WI_DRIVE, 0.3f } });
+    // Limbo: a drifting cloud; Freeze holds it.
+    add (ecto, "Limbo Drone", chain ({ MT_Limbo, MT_Crypt }) + V {
+        { LB_SIZE, 220 }, { LB_DENSITY, 14 }, { LB_DRIFT, 0.5f }, { LB_VOICE, 4 }, { LB_BLEND, 0.35f }, { LB_TONE, 6000 }, { LB_MIX, 0.5f },
+        { CR_TYPE, 2 }, { CR_MIX, 0.25f } });
+    add (rituals, "Ritual Freeze", chain ({ MT_Limbo, MT_Echo }) + V {
+        { LB_SIZE, 140 }, { LB_DENSITY, 20 }, { LB_DRIFT, 0.3f }, { LB_VOICE, 0 }, { LB_MIX, 0.55f }, { EO_SYNC, 9 }, { EO_FEEDBACK, 0.25f }, { EO_MIX, 0.12f } }
+        + ritual (6, { 0, 0, 1, 1, 0, 0, 1, 0 })
+        + route (0, MS_Ritual, LB_FREEZE, 1.0f));
+    add (evp, "Purgatory Choir", chain ({ MT_Limbo, MT_Banshee, MT_Crypt }) + V {
+        { LB_SIZE, 260 }, { LB_DENSITY, 18 }, { LB_DRIFT, 0.45f }, { LB_VOICE, 3 }, { LB_BLEND, 0.5f }, { LB_MIX, 0.5f },
+        { BN_VOWEL, 1.0f }, { BN_MIX, 0.3f }, { CR_TYPE, 2 }, { CR_MIX, 0.22f } });
+    add (ecto, "Octave Fog", chain ({ MT_Limbo, MT_Veil }) + V {
+        { LB_SIZE, 300 }, { LB_DENSITY, 10 }, { LB_DRIFT, 0.6f }, { LB_VOICE, 2 }, { LB_BLEND, 0.45f }, { LB_TONE, 3000 }, { LB_MIX, 0.5f },
+        { VE_MODE, 0 }, { VE_MIX, 0.6f } });
+    // Mid/Side Feed: the sides haunted, the centre left alone (or the other way round).
+    add (everyday, "Wide Ghosts", chain ({ MT_Crypt, MT_Doppelganger }) + V {
+        { CR_TYPE, 2 }, { CR_FEED, FM_Side }, { CR_MIX, 0.5f }, { DG_FEED, FM_Side }, { DG_DETUNE, 15 }, { DG_MIX, 0.5f } });
+    add (combos, "Centre Crush", chain ({ MT_Wither, MT_Tether }) + V {
+        { WI_MODE, 1 }, { WI_DRIVE, 0.45f }, { WI_FEED, FM_Mid }, { WI_MIX, 0.8f }, { TE_WIDTH, 1.3f } });
+    // MIDI in: play the haunting.
+    add (perf, "Mod Wheel Haunting", chain ({ MT_Apparition, MT_Ectoplasm }) + V {
+        { AP_MIX, 0.25f }, { EC_MIX, 0.35f }, { GL_MANIFEST_MODE, 0 } }
+        + route (0, MS_ModWheel, GL_MANIFEST, 0.9f));
+    add (perf, "Velocity Shroud", chain ({ MT_Shroud, MT_Hollow }) + V {
+        { SH_TYPE, 0 }, { SH_CUTOFF, 900 }, { SH_RESO, 0.35f }, { HL_MODE, 1 }, { HL_DECAY, 1.0f }, { HL_MIX, 0.3f } }
+        + route (0, MS_Velocity, SH_CUTOFF, 0.55f) + route (1, MS_PitchBend, HL_BRIGHT, 0.5f, true));
+
     // Output trims so presets land within a couple of dB of the input
     // (measured with the test runner's reference material).
     const std::pair<const char*, float> trims[] = {
@@ -426,6 +464,8 @@ std::vector<FactoryPreset> build()
         // 1.6
         { "Tuned Drums", -2.5f }, { "Sweeping Mist", 4.0f }, { "Ritual Spectrum", 3.0f }, { "Hollow Body", -1.0f },
         { "Played Resonance", -1.0f }, { "Grave Resonance", -1.0f }, { "Band Possession", -1.0f },
+        // 1.7
+        { "Octave Fog", 3.5f }, { "Purgatory Choir", 1.5f }, { "Velocity Shroud", -1.0f },
     };
     for (auto& [name, db] : trims)
         for (auto& preset : p)

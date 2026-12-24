@@ -16,6 +16,10 @@ public:
     void paint (juce::Graphics&) override;
     void refresh();
 private:
+    // 1.7: three rows of source chips.
+    static constexpr int kChipRow = 24, kChipGap = 6, kWanderH = 120;
+    static constexpr int kChipsTotal = 18 + 3 * (kChipRow + 3) + kChipGap;
+
     void showWanderer (int w);
     GhostProcessor& proc;
     juce::OwnedArray<ModChip> chips;
@@ -61,6 +65,8 @@ private:
     ParamCombo rate, rate2;
     ParamKnob steps, glide, swing, steps2, glide2, swing2;
     juce::TextButton random { "RANDOM" }, reset { "RESET" };
+    juce::TextButton euclid { "EUCLID" }, copyLane { "COPY" }, pasteLane { "PASTE" };   // 1.7
+    void showEuclid();
     juce::TextButton laneA { "LANE 1" }, laneB { "LANE 2" }, levelView { "LEVEL" }, chanceViewButton { "CHANCE" }, ratchetViewButton { "RATCHET" };
     juce::Rectangle<int> grid;
     std::array<float, kRitualSteps> shownValue {}, shownChance {}, shownRatchet {};
@@ -90,6 +96,26 @@ private:
     std::array<bool, kNumScenes> shownUsed {};
 };
 
+/** 1.7: Scene Morph's XY pad. Each corner plays a Scene; drag the dot between them. */
+class MorphPad final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit MorphPad (GhostProcessor& p);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void refresh();
+private:
+    juce::Rectangle<float> padArea() const;
+    void moveTo (juce::Point<float> pos);
+    GhostProcessor& proc;
+    float shownX = -1.0f, shownY = -1.0f;
+    int shownNearest = -2;
+    bool shownOn = false, dragging = false;
+};
+
 class ScenesPanel final : public juce::Component
 {
 public:
@@ -98,9 +124,17 @@ public:
     void paint (juce::Graphics&) override;
     void refresh();
 private:
+    void showView (int v);
+    void fillCornerMenus();
     GhostProcessor& proc;
     ScenePads pads;
     juce::ComboBox quant, morph;
+    // 1.7: the XY morph view.
+    juce::TextButton padsView { "PADS" }, morphView { "XY MORPH" };
+    MorphPad morphPad;
+    ParamToggle morphOn;
+    std::array<juce::ComboBox, 4> corners;
+    juce::StringArray shownNames;
 };
 
 // ---- Mod matrix -----------------------------------------------------------------
@@ -241,7 +275,8 @@ private:
     ConjureButton conjure { "CONJURE" };
     ConjureButton mutate { "MUTATE" };          // 1.4: a click nudges the sound; a right-click picks how far
     juce::ComboBox style;                       // 1.4: what Conjure leans towards
-    juce::TextButton undo { "UNDO" }, redo { "REDO" };   // 1.6: every edit
+    ConjureButton undo { "UNDO" }, redo { "REDO" };      // 1.6: every edit; 1.7: right-click for the history
+    void showHistory (bool redoSide);
     void showConjureMenu();
     void showMutateMenu();
     int shownRouting = -1;
