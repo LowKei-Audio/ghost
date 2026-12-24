@@ -40,8 +40,9 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
     void refresh();
-    /** Tests and screenshots: show the Chance view. */
-    void setChanceView (bool c) { chanceView = c; updateModeButtons(); repaint(); }
+    /** The grid's view: each step's level, its chance (1.4) or its ratchets (1.5). */
+    enum View { ViewLevel = 0, ViewChance, ViewRatchet };
+    void setView (int v) { view = juce::jlimit (0, 2, v); updateModeButtons(); repaint(); }
 private:
     /** Draws the step under the mouse (and every step crossed since the last event). */
     void drawAt (juce::Point<float> pos);
@@ -49,7 +50,10 @@ private:
     int stepAt (float x) const;
     int lane() const { return juce::jlimit (0, 1, proc.ui.ritualLane.load()); }
     /** The parameter the grid draws: a step's level, or (Chance view) its chance. */
-    int drawnPid (int step) const { return chanceView ? ritualLaneChancePid (lane(), step) : ritualLaneStepPid (lane(), step); }
+    int drawnPid (int step) const
+    {
+        return view == ViewChance ? ritualLaneChancePid (lane(), step) : view == ViewRatchet ? ritualLaneRatchetPid (lane(), step) : ritualLaneStepPid (lane(), step);
+    }
     void showLane (int l);
     void updateModeButtons();
     GhostProcessor& proc;
@@ -57,11 +61,12 @@ private:
     ParamCombo rate, rate2;
     ParamKnob steps, glide, swing, steps2, glide2, swing2;
     juce::TextButton random { "RANDOM" }, reset { "RESET" };
-    juce::TextButton laneA { "RITUAL" }, laneB { "RITUAL 2" }, levelView { "LEVEL" }, chanceViewButton { "CHANCE" };
+    juce::TextButton laneA { "LANE 1" }, laneB { "LANE 2" }, levelView { "LEVEL" }, chanceViewButton { "CHANCE" }, ratchetViewButton { "RATCHET" };
     juce::Rectangle<int> grid;
-    std::array<float, kRitualSteps> shownValue {}, shownChance {};
+    std::array<float, kRitualSteps> shownValue {}, shownChance {}, shownRatchet {};
     int shownStep = -1, shownSteps = -1, lastDrawStep = -1, shownLane = -1;
-    bool shownPlays = true, chanceView = false;
+    bool shownPlays = true;
+    int view = ViewLevel;
     float lastDrawValue = 0.0f;
     std::set<int> touched;   // parameters in the current gesture
 };
@@ -91,6 +96,51 @@ private:
     std::array<Row, kNumRoutes> rows;
 };
 
+// ---- Spectral Paint (1.5): paint Ectoplasm's bands over the live spectrum ------------------
+class SpectralPaintView final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit SpectralPaintView (GhostProcessor& p);
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void refresh();
+private:
+    int bandAt (float x) const;
+    void setBand (int b, float v);
+    void paintAt (juce::Point<float> pos);
+    GhostProcessor& proc;
+    juce::TextButton reset { "RESET" }, invert { "INVERT" };
+    juce::Rectangle<int> area;
+    std::array<float, kPaintBands> shownLevel {}, shownPaint {};
+    std::set<int> touched;
+    int lastBand = -1;
+    float lastValue = 0.0f;
+};
+
+// ---- Band Feed crossovers (1.5): shown in the module header when Feed is a band ------------
+class BandSplitBox final : public juce::Component
+{
+public:
+    explicit BandSplitBox (GhostProcessor& p);
+    void resized() override;
+    void paint (juce::Graphics&) override;
+private:
+    /** A compact value box: drag left/right to change it, double-click for the default. */
+    struct ValueBox final : juce::Slider
+    {
+        void paint (juce::Graphics&) override;
+    };
+    ValueBox low, high;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lowAtt, highAtt;
+};
+
+/** 1.5: the preset search browser (the top bar opens it in a call-out; tests render it). */
+std::unique_ptr<juce::Component> makePresetBrowser (GhostProcessor& p, const juce::String& query = {});
+
 // ---- Selected module's controls -------------------------------------------------
 class ModulePanel final : public juce::Component
 {
@@ -100,12 +150,20 @@ public:
     void paint (juce::Graphics&) override;
     void refresh();
     std::function<void()> onModuleChosen;
+    /** 1.5: Ectoplasm's Spectral Paint view (tests and screenshots; the PAINT button in use). */
+    void setPainting (bool on) { painting = on; rebuild(); }
 private:
     void rebuild();
     GhostProcessor& proc;
     int shownSlot = -1, shownType = -1;
     int shownCasketGr = -1, shownCasketKey = -1;   // 1.4: Casket's live status line
     juce::String statusLine() const;
+    void layoutHeader (juce::Rectangle<int>& head);
+    bool feedIsBand() const;
+    std::unique_ptr<BandSplitBox> split;            // 1.5
+    std::unique_ptr<SpectralPaintView> paintView;    // 1.5 (Ectoplasm)
+    juce::TextButton paintButton { "PAINT" };
+    bool painting = false, shownSplit = false;
     juce::OwnedArray<juce::Component> controls;
     juce::Array<ParamKnob*> knobs;
     std::unique_ptr<ParamToggle> bypass;
@@ -217,6 +275,11 @@ private:
     void showSettings();
     GhostProcessor& proc;
     juce::TextButton prev { "<" }, next { ">" }, presetButton, save { "SAVE" };
+    struct RightClick final : juce::MouseListener
+    {
+        std::function<void()> onRightClick;
+        void mouseDown (const juce::MouseEvent& e) override { if (e.mods.isPopupMenu() && onRightClick) onRightClick(); }
+    } presetRightClick;
     // A/B compare + morph.
     juce::TextButton slotA { "A" }, slotB { "B" }, copy { "COPY" };
     juce::Slider morph;

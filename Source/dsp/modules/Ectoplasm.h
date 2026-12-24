@@ -12,6 +12,12 @@
 // The same class (in overlay mode) powers Grave Grab: it grabs the current
 // output spectrum on press and sustains it while held.
 //
+// Spectral Paint (1.5): 32 bands (20 Hz to 20 kHz, log spaced) weight the wet
+// spectrum bin by bin (interpolated across the bands), so Ectoplasm freezes and
+// smears only where it is painted. All bands at 100% skip the step entirely: the
+// sound is exactly 1.4's. The analysed input is also summed into 32 band levels
+// for the paint view's live spectrogram.
+//
 // Latency equals the frame size (2048 samples; 512 in Low Latency mode) and is
 // reported to the host by the engine.
 
@@ -63,6 +69,12 @@ public:
         setDecay (p.get (EC_DECAY), p.get (EC_SHAPE), silence, freeze);
         tilt = p.get (EC_TILT);
         frozenNow = freeze;
+        paintOn = false;
+        for (int b = 0; b < kPaintBands; ++b)
+        {
+            paint[(size_t) b] = std::clamp (p.get (paintBandPid (b)), 0.0f, 1.0f);
+            paintOn |= paint[(size_t) b] < 0.9999f;
+        }
         seed = ctx.seed;
         mix.setTarget (p.get (EC_MIX), n);
         wetGain.setTarget (haunt ? 0.55f + 0.45f * silence : 1.0f, n);
@@ -153,8 +165,43 @@ public:
     }
     bool grabActive() const noexcept { return grabState != GrabState::Idle; }
 
+    /** 1.5: the input's level in each paint band (0..1 across -60..0 dB), for the GUI. */
+    float bandLevel (int b) const noexcept { return bandLevels[(size_t) juce::jlimit (0, kPaintBands - 1, b)].load (std::memory_order_relaxed); }
+
 private:
     static constexpr int kMaxN = 2048;
+
+    /** Paint weight of bin k: the band curve interpolated at the bin's frequency. */
+    float paintWeight (int k) const noexcept
+    {
+        const float pos = bandPos[(size_t) k];
+        const int b = (int) pos;
+        const float f = pos - (float) b;
+        const float a = paint[(size_t) std::clamp (b, 0, kPaintBands - 1)], c = paint[(size_t) std::clamp (b + 1, 0, kPaintBands - 1)];
+        return a + (c - a) * f;
+    }
+
+    /** Sums the last analysis (in `work`) into the 32 paint bands for the GUI. */
+    void publishBands() noexcept
+    {
+        std::array<double, kPaintBands> e {};
+        std::array<int, kPaintBands> cnt {};
+        for (int k = 1; k <= N / 2; ++k)
+        {
+            const auto kk = (size_t) k;
+            const int b = std::clamp ((int) std::lround (bandPos[kk]), 0, kPaintBands - 1);
+            e[(size_t) b] += (double) work[2 * kk] * work[2 * kk] + (double) work[2 * kk + 1] * work[2 * kk + 1];
+            ++cnt[(size_t) b];
+        }
+        const double norm = 1.0 / ((double) N * 0.25);   // a Hann frame's peak for a unit sine
+        for (int b = 0; b < kPaintBands; ++b)
+        {
+            const float lin = cnt[(size_t) b] > 0 ? (float) (std::sqrt (e[(size_t) b]) * norm) : 0.0f;
+            auto& a = bandLevels[(size_t) b];
+            const float shown = a.load (std::memory_order_relaxed), now = dsp::levelTo01 (lin);
+            a.store (now > shown ? now : shown + (now - shown) * 0.25f, std::memory_order_relaxed);
+        }
+    }
     enum class GrabState { Idle, Holding, Releasing };
 
     void configure (int q) noexcept
@@ -181,6 +228,12 @@ private:
         }
         histPos = olaPos = hopCount = 0;
         grabState = GrabState::Idle;
+        // Paint band position of each bin (bands 0..31 centred at their log midpoints).
+        for (int k = 0; k <= N / 2; ++k)
+        {
+            const double hz = std::max (1.0, (double) k * sr / (double) N);
+            bandPos[(size_t) k] = (float) std::clamp (std::log (hz / 20.0) / std::log (1000.0) * kPaintBands - 0.5, 0.0, (double) kPaintBands - 1);
+        }
     }
 
     /** Measures the FFT round-trip gain once, so output level is right whatever
@@ -305,6 +358,7 @@ private:
             trackFlag[kk] = tracking;
         }
         inputEnergy = frameEnergy;
+        if (c == 0 && ! overlayMode && (! hold || capture)) publishBands();
 
         // Output magnitudes: the stored body, plus a light frequency blur on the
         // output only (blurring the stored body would diffuse energy every frame).
@@ -352,6 +406,7 @@ private:
             float mag = M[kk] * bodyGain;
             if (std::abs (tilt) > 1.0e-6f && k > 0)
                 mag *= std::pow ((float) k * (float) sr / (float) N / 1000.0f, tilt * 0.6f);
+            if (paintOn) mag *= paintWeight (k);
             float ph = P[kk];
             const float jitter = r.nextBi() * J; // drawn for every bin: keeps the sequence stable
             if (! trackFlag[kk]) { ph += jitter; mag *= tailComp; }
@@ -385,7 +440,10 @@ private:
     std::array<float, kMaxN> win {};
     std::array<float, kMaxN / 2 + 1> retain {};
     std::array<std::array<float, kMaxN / 2 + 1>, 2> body {}, phase {}, freqAdv {}, lastIn {};
-    std::array<float, kMaxN / 2 + 1> outMag {};
+    std::array<float, kMaxN / 2 + 1> outMag {}, bandPos {};
+    std::array<float, kPaintBands> paint {};
+    bool paintOn = false;
+    std::array<std::atomic<float>, kPaintBands> bandLevels {};
     std::array<bool, kMaxN / 2 + 1> trackFlag {};
     std::vector<float> hist[2], ola[2], work;
     dsp::DelayLine dry[2];

@@ -146,7 +146,7 @@ int main (int argc, char** argv)
     check (slot1 != nullptr && quality != nullptr && bypass != nullptr, "found Slot 1, Ectoplasm Quality and the host Bypass parameter");
     if (slot1 && quality && bypass)
     {
-        slot1->setValueNotifyingHost (1.0f / 13.0f); // Ectoplasm
+        slot1->setValueNotifyingHost (1.0f / (float) (slot1->getNumSteps() - 1)); // Ectoplasm (choice 1, whatever the list's length)
         quality->setValueNotifyingHost (0.0f);       // Eco: 2048-sample frames
         runBlocks (buf, 4, [&buf] (int) { buf.clear(); });
         pump();

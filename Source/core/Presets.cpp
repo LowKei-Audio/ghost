@@ -48,6 +48,26 @@ V chances (int lane, std::initializer_list<float> c)
     return v;
 }
 
+/** 1.5: Spectral Paint: bands centred between lo and hi Hz at `in`, the rest at `out`. */
+V paintBands (float lo, float hi, float in = 1.0f, float out = 0.0f)
+{
+    V v;
+    for (int b = 0; b < kPaintBands; ++b)
+    {
+        const float centre = paintBandEdgeHz ((float) b + 0.5f);
+        v.push_back ({ paintBandPid (b), centre >= lo && centre <= hi ? in : out });
+    }
+    return v;
+}
+/** 1.5: ratchets for a lane, from step 1. */
+V ratchets (int lane, std::initializer_list<int> r)
+{
+    V v;
+    int k = 0;
+    for (int x : r) v.push_back ({ ritualLaneRatchetPid (lane, k++), (float) x });
+    return v;
+}
+
 std::vector<FactoryPreset> build()
 {
     std::vector<FactoryPreset> p;
@@ -299,6 +319,50 @@ std::vector<FactoryPreset> build()
         { RV_MIX, 0.6f }, { RV_PITCH, -5 }, { GV_LOW_GAIN, 5 }, { GV_LOW_FREQ, 100 }, { GV_HIGH_GAIN, -9 }, { GV_HIGH_FREQ, 3000 },
         { CK_THRESH, -30 }, { CK_RATIO, 5 }, { CK_ATTACK, 3 }, { CK_RELEASE, 150 }, { CR_TYPE, 3 }, { CR_MIX, 0.3f } });
 
+    // ---- Added in 1.5 (appended) ----
+    // Wraith: the reverse swell.
+    add (everyday, "Reverse Swell", chain ({ MT_Wraith }) + V {
+        { WR_LENGTH, 1 }, { WR_SIZE, 0.6f }, { WR_RISE, 0.55f }, { WR_MIX, 0.45f } });
+    add (dp, "Rising Dead", chain ({ MT_Apparition, MT_Wraith, MT_Crypt }) + V {
+        { AP_PITCH, -12 }, { AP_MIX, 0.3f }, { WR_LENGTH, 3 }, { WR_SIZE, 0.9f }, { WR_RISE, 0.8f }, { WR_TONE, 4000 }, { WR_MIX, 0.55f },
+        { CR_TYPE, 2 }, { CR_MIX, 0.2f } });
+    add (combos, "Breath of the Dead", chain ({ MT_Rigor, MT_Wraith, MT_Casket }) + V {
+        { RG_ATTACK, 0.5f }, { WR_TRIGGER, 1 }, { WR_LENGTH, 0 }, { WR_SENS, 0.6f }, { WR_SIZE, 0.5f }, { WR_MIX, 0.5f },
+        { CK_THRESH, -24 }, { CK_RATIO, 3 }, { CK_ATTACK, 5 }, { CK_RELEASE, 120 } });
+    // Doppelganger: your double.
+    add (evp, "Doppelganger Vocal", chain ({ MT_Doppelganger, MT_Crypt }) + V {
+        { DG_DELAY, 60 }, { DG_DETUNE, 15 }, { DG_WANDER, 0.5f }, { DG_DRIFT, 0.5f }, { DG_MIX, 0.4f },
+        { CR_TYPE, 1 }, { CR_DECAY, 1.6f }, { CR_MIX, 0.2f } });
+    add (revenants, "Someone Behind You", chain ({ MT_Doppelganger, MT_Veil, MT_Crypt }) + V {
+        { DG_DELAY, 140 }, { DG_DETUNE, 25 }, { DG_LATE, 0.8f }, { DG_WANDER, 0.9f }, { DG_TONE, 3500 }, { DG_MIX, 0.5f },
+        { VE_MODE, 0 }, { VE_DISTANCE, 0.5f }, { VE_MIX, 0.6f }, { CR_TYPE, 0 }, { CR_MIX, 0.25f } });
+    add (everyday, "Double Tracker", chain ({ MT_Doppelganger, MT_Tether }) + V {
+        { DG_DELAY, 25 }, { DG_DETUNE, 8 }, { DG_DRIFT, 0.3f }, { DG_WANDER, 0.8f }, { DG_LATE, 0.0f }, { DG_MIX, 0.5f }, { TE_WIDTH, 1.2f } });
+    // Band Feed: haunt one band, keep the rest.
+    add (ecto, "Haunted Highs", chain ({ MT_Ectoplasm, MT_Crypt }) + V {
+        { EC_FEED, FM_Highs }, { EC_DECAY, 0.62f }, { EC_MIX, 0.55f }, { CR_FEED, FM_Highs }, { CR_TYPE, 2 }, { CR_MIX, 0.35f },
+        { GL_XOVER_HIGH, 3000 } });
+    add (everyday, "Grit in the Middle", chain ({ MT_Wither, MT_Echo }) + V {
+        { WI_FEED, FM_Mids }, { WI_MODE, 1 }, { WI_DRIVE, 0.55f }, { EO_FEED, FM_Highs }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.35f }, { EO_MIX, 0.25f } });
+    // Spectral Paint: Ectoplasm only where it is painted.
+    add (ecto, "Painted Mist", chain ({ MT_Ectoplasm }) + V {
+        { EC_DECAY, 0.66f }, { EC_SMEAR, 0.7f }, { EC_MIX, 0.6f } }
+        + paintBands (400, 3000, 1.0f, 0.1f));
+    add (ecto, "Spectral Air", chain ({ MT_Ectoplasm, MT_Tether }) + V {
+        { EC_DECAY, 0.62f }, { EC_SMEAR, 0.5f }, { EC_TILT, 0.3f }, { EC_MIX, 0.45f }, { TE_WIDTH, 1.3f } }
+        + paintBands (5000, 20000, 1.0f, 0.0f));
+    // Ratchets: rolls and stutters.
+    add (rituals, "Ratchet Gate", chain ({ MT_Shroud, MT_Crypt }) + V {
+        { SH_TYPE, 0 }, { SH_CUTOFF, 600 }, { SH_RESO, 0.3f }, { CR_TYPE, 0 }, { CR_MIX, 0.18f } }
+        + ritual (2, { 1, 0.3f, 0.7f, 1, 0.9f, 0.2f, 0.6f, 1, 1, 0.3f, 0.8f, 1, 0.9f, 0.4f, 0.6f, 1 })
+        + ratchets (0, { 1, 1, 1, 3, 1, 1, 1, 2, 1, 1, 1, 3, 1, 1, 2, 4 })
+        + route (0, MS_Ritual, SH_CUTOFF, 0.7f));
+    add (rituals, "Stutter Swell", chain ({ MT_Wraith, MT_Echo }) + V {
+        { WR_LENGTH, 0 }, { WR_SIZE, 0.5f }, { WR_MIX, 0.3f }, { EO_SYNC, 6 }, { EO_FEEDBACK, 0.25f }, { EO_MIX, 0.15f } }
+        + ritual2 (4, { 1, 0.4f, 0.8f, 0.2f, 1, 0.6f, 0.9f, 0.3f })
+        + ratchets (1, { 1, 2, 1, 3, 1, 2, 1, 4 })
+        + route (0, MS_Ritual2, WR_MIX, 0.5f));
+
     // Output trims so presets land within a couple of dB of the input
     // (measured with the test runner's reference material).
     const std::pair<const char*, float> trims[] = {
@@ -314,6 +378,9 @@ std::vector<FactoryPreset> build()
         // 1.4
         { "Coffin Crush", 1.0f }, { "Vocal Polish", 1.0f }, { "Telephone From Beyond", 5.0f }, { "Broken Ritual", 10.5f },
         { "Choir in a Box", 2.5f }, { "Dusty Breaks", 0.5f }, { "Grave Robber", 0.5f },
+        // 1.5
+        { "Rising Dead", 1.5f }, { "Reverse Swell", 0.5f }, { "Someone Behind You", 2.5f }, { "Grit in the Middle", -1.5f },
+        { "Painted Mist", 2.5f }, { "Stutter Swell", 2.0f },
     };
     for (auto& [name, db] : trims)
         for (auto& preset : p)

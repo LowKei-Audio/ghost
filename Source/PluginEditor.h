@@ -38,6 +38,8 @@ public:
     bool showsEasyControls() const { return slotMix.isVisible() && ! modulePanel.isVisible() && ! board.isVisible()
                                             && ! haunt.isVisible() && ! matrix.isVisible(); }
     juce::Rectangle<int> roomBoundsForTest() const { return room.getBounds(); }
+    void ritualViewForTest (int view) { ritual.setView (view); }
+    void paintForTest (bool on) { modulePanel.setPainting (on); }
 #endif
 
 private:
