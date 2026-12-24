@@ -30,8 +30,12 @@ because both use the file name Ghost.vst3.
 
 At a glance
 
--   18 modules in an 8-slot chain. Seven haunted "Spirit" modules plus eleven everyday "Body"
+-   20 modules in an 8-slot chain. Nine haunted "Spirit" modules plus eleven everyday "Body"
     effects. Load any module into any slot; empty and bypassed slots cost no CPU.
+-   Wraith and Doppelganger (new in 1.5). A reverse swell that rises into every beat and cuts off,
+    and a drifting, detuned double that wanders the room and sometimes answers late.
+-   Band Feed and Spectral Paint (new in 1.5). Haunt only the lows, mids or highs with any module,
+    and paint exactly which frequencies Ectoplasm freezes.
 -   Casket and Grave (new in 1.4). A compressor that can duck to the Key input (a real sidechain, in
     FL Studio too), and a musical 3-band EQ.
 -   Conjure (new in 1.3, Styles and Mutate new in 1.4). One click, a new sound: a fresh chain and
@@ -48,13 +52,14 @@ At a glance
     detection, eight mod routes. Drag a source onto any knob.
 -   Ritual (new in 1.3; a second lane and step Chance new in 1.4). Two 16-step patterns locked to
     the beat, as mod sources: draw them, then drag them onto any knob. Steps can skip by chance, the
-    same way on every bounce.
+    same way on every bounce, and roll with ratchets (new in 1.5).
 -   Key input (new in 1.2). Let another track decide when Ghost haunts: its silences, its level and
     its hits.
 -   Manifest. One knob that possesses everything, or only what you route it to.
 -   Five performance effects. Banish, Possess, Grave Grab, Spirit Box and Rewind. Hold to engage,
     right-click to latch.
--   75 factory presets. All level-matched to within about 2 dB of the input.
+-   87 factory presets. All level-matched to within about 2 dB of the input. Click the preset name
+    to search them (new in 1.5).
 -   Repeatable renders. Every random choice is seeded from the timeline, so an exported bounce
     matches what you heard.
 -   Easy and Pro views. Easy shows the essentials around a big Room. Pro shows every control.
@@ -67,15 +72,17 @@ The modules
 
 Spirit (haunted)
 
-  Module        What it does
-  ------------- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-  Ectoplasm     Spectral freeze and smear. Haunt Silence keeps it short while you play and lets it bloom when you stop. Eco, HQ and Low Latency quality.
-  Apparition    Granular pitch shadows quantised to a scale. Reverse probability, scatter and feedback. Formant mode detects the pitch and keeps vocals natural when shifted.
-  Phantasm      Through-zero flanger and asymmetric phaser. Pass-Through walks the sound past and through the listener.
-  Poltergeist   Reacts only to hits: each one is thrown back as a burst of crushed, jittery echoes that clatter and stop dead.
-  Veil          Next Room, Behind Wall, Underwater and Old Radio.
-  Revenant      Echo of the Dead (new in 1.2). When the input goes quiet, the last phrase you played comes back: darker, optionally reversed and pitched down, repeating and fading. Play again and it stops at once.
-  Banshee       New in 1.3. A singing, vowel-shaped resonance: the sound talks (A-E-I-O-U), whispers or shrieks.
+  Module         What it does
+  -------------- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  Ectoplasm      Spectral freeze and smear. Haunt Silence keeps it short while you play and lets it bloom when you stop. Eco, HQ and Low Latency quality.
+  Apparition     Granular pitch shadows quantised to a scale. Reverse probability, scatter and feedback. Formant mode detects the pitch and keeps vocals natural when shifted.
+  Phantasm       Through-zero flanger and asymmetric phaser. Pass-Through walks the sound past and through the listener.
+  Poltergeist    Reacts only to hits: each one is thrown back as a burst of crushed, jittery echoes that clatter and stop dead.
+  Veil           Next Room, Behind Wall, Underwater and Old Radio.
+  Revenant       Echo of the Dead (new in 1.2). When the input goes quiet, the last phrase you played comes back: darker, optionally reversed and pitched down, repeating and fading. Play again and it stops at once.
+  Banshee        New in 1.3. A singing, vowel-shaped resonance: the sound talks (A-E-I-O-U), whispers or shrieks.
+  Wraith         New in 1.5. A reverse swell: a reverb that rises into every beat (or after every hit) and cuts off. No latency.
+  Doppelganger   New in 1.5. Your double: a detuned, delayed copy that drifts, wanders around the room and now and then answers late.
 
 Body (everyday)
 
@@ -98,8 +105,45 @@ Every module has a Feed switch:
 -   Full processes the whole signal.
 -   Transients processes only the hits.
 -   Sustain processes everything except the hits.
+-   Lows, Mids and Highs (new in 1.5) process one band only. The rest of the sound passes around the
+    module, time-aligned. When a slot's Feed is a band, BANDS appears beside the module name with
+    the two split points (250 Hz and 2.5 kHz by default; drag left or right, double-click to reset).
+    They are shared by every slot.
 
-For example, send the drum hits to Poltergeist and only the tails to Ectoplasm.
+For example, send the drum hits to Poltergeist and only the tails to Ectoplasm, or reverb only the
+highs and keep the low end dry. The three bands add back flat in level; like any crossover they
+shift the phase a little, so a band-fed module at Mix 0 is not quite the same as an empty slot.
+
+Wraith in detail (new in 1.5)
+
+  Control       What it does
+  ------------- -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  Trigger       Beat: the swell rises through each Length of the beat grid and cuts off on the next one, so it pulls into every beat or bar. Hits: a swell starts at each hit and cuts off Length later
+  Length        1/8, 1/4, 1/2 or 1 Bar, at your project tempo
+  Size          How long the reverb rings (0.4 to 4 s)
+  Rise          The curve: low rises early and gently, high rises late and steeply
+  Tone          The reverb's high cut
+  Sensitivity   How hard a hit must be to start a swell (Hits)
+  Feed, Mix     As every module
+
+A true reversed reverb would have to hear the future, which means up to a bar of latency. Wraith
+rises after a beat or a hit and cuts on the next, which sounds the same on music that repeats and
+works live, with no latency. Presets: Reverse Swell, Rising Dead, Breath of the Dead, Stutter Swell.
+
+Doppelganger in detail (new in 1.5)
+
+  Control       What it does
+  ------------- -------------------------------------------------------------------------------------------------------
+  Delay         How far behind you the double is (20 to 400 ms)
+  Detune        0 to 50 cents sharp: a steady detune, like a second take
+  Drift         How much the detune and the delay drift over time
+  Wander        How far the double roams left and right
+  Late Answer   The chance, each beat, that the double answers 250 to 600 ms later; it crossfades, so it never clicks
+  Tone          The double's high cut
+  Feed, Mix     As every module
+
+The drift, the wandering and the late answers follow the Seed and your project's timeline, so a
+bounce matches what you heard. Presets: Doppelganger Vocal, Someone Behind You, Double Tracker.
 
 Banshee in detail (new in 1.3)
 
@@ -161,6 +205,20 @@ Every band can be modulated without zipper noise: route Ritual or a Wanderer ont
 wah. With every band at 0 dB, Grave leaves the sound untouched. Presets: Vocal Polish, Telephone
 From Beyond, Ritual Wah, Dusty Breaks, Grave Robber.
 
+Spectral Paint (new in 1.5)
+
+Click PAINT in Ectoplasm's panel to paint where it works. The view shows 32 bands from 20 Hz to 20
+kHz, with your input's spectrum live behind them:
+
+-   Drag across the bands: up for full Ectoplasm, down for none. A band painted down keeps your dry
+    sound there (at Ectoplasm's Mix).
+-   Double-click a band to reset it. RESET paints every band back to 100%; INVERT swaps painted and
+    unpainted.
+-   Click PAINT again to return to the knobs.
+
+The paint is saved in presets and projects. At 100% everywhere (the default), Ectoplasm sounds
+exactly as before. Presets: Painted Mist, Spectral Air.
+
 Revenant in detail
 
   Control     What it does
@@ -181,14 +239,14 @@ Revenant in detail
 
 ----------------------------------------------------------------------------------------------------
 
-Ritual (new in 1.3; Ritual 2 and Chance new in 1.4)
+Ritual (new in 1.3; Ritual 2 and Chance new in 1.4; ratchets new in 1.5)
 
 Ritual is a 16-step pattern that moves any knob in time with the beat. It is a mod source like the
 Wanderers, but rhythmic instead of drifting. 1.4 adds a second lane, Ritual 2, with its own pattern,
 rate and length. Open the RITUAL tab (Pro, next to Haunt):
 
--   RITUAL / RITUAL 2 at the top choose the lane you see and draw. Each lane has its own chip, Rate,
-    Steps, Glide and Swing.
+-   LANE 1 / LANE 2 at the top choose the lane you see and draw (Ritual or Ritual 2). Each lane has
+    its own chip, Rate, Steps, Glide and Swing.
 -   Draw the pattern. Click or drag across the steps. Double-click a step to reset it. RANDOM draws
     a new pattern; RESET goes back to the default.
 -   Drag the chip (RITUAL or RITUAL 2) onto any knob (a filter cutoff, a mix, Banshee's vowel,
@@ -201,6 +259,9 @@ rate and length. Open the RITUAL tab (Pro, next to Haunt):
 -   CHANCE switches the grid to each step's chance. At 100% (the default) a step always plays.
     Lower, it is sometimes skipped and the last value holds, so a pattern varies without you drawing
     it again. LEVEL switches back. A step that can skip shows a small ring in the Level view.
+-   RATCHET (new in 1.5) switches the grid to each step's ratchets: drag a step up for 2, 3 or 4
+    pulses within it, for rolls and stutters. A ratcheted step pulses between its value and zero,
+    and shows small ticks in the Level view.
 -   The playing step lights up (outlined while it is skipped), and a line shows where the source is
     right now.
 
@@ -335,6 +396,8 @@ Chain strip
 -   Drag a slot onto another to reorder. The dot bypasses the slot.
 -   Seance / Parallel (top right of the strip) chooses the routing.
 -   Style, CONJURE, MUTATE and UNDO sit next to them, in Easy and Pro. See Conjure above.
+-   A Casket slot shows its gain reduction as a small bar along its bottom edge (new in 1.5), in
+    Easy and Pro.
 
 Manifest and special FX
 
@@ -401,6 +464,11 @@ Presets are organised into these categories:
     Ghost's own input)
 -   Rituals (new in 1.3)
 
+New in 1.5: Reverse Swell, Double Tracker, Grit in the Middle (Everyday); Rising Dead (Demonic
+Possession); Breath of the Dead (Combos); Doppelganger Vocal (Electronic Voice Phenomena); Someone
+Behind You (Revenants); Haunted Highs, Painted Mist, Spectral Air (Ectoplasm); Ratchet Gate, Stutter
+Swell (Rituals).
+
 New in 1.4: Glue Bus, Kick Duck, Vocal Polish, Dusty Breaks (Everyday); Coffin Crush, Grave Robber
 (Combos); Telephone From Beyond, Choir in a Box (Electronic Voice Phenomena); Ritual Wah, Polyrhythm
 Seance, Broken Ritual, Random Throws (Rituals). Kick Duck expects a kick on the Key input; without
@@ -410,9 +478,13 @@ New in 1.3: Ritual Filter Gate, Ritual Vowels, Possessed Panning, Gliding Seance
 Choir, Whispering Walls (Electronic Voice Phenomena); Banshee Wail, Demon Throat (Demonic
 Possession); Punch Drums, Tight Room, Long Tails (Everyday); Rigor Mortis (Combos).
 
-Use the arrows or the preset menu to browse them. A preset holds the sound only: every parameter and
-the Spirit Board corners. The view, the MIDI map and the A/B slots stay with your project. Save
-stores your own presets as .ghostpreset files in:
+Finding a preset (new in 1.5). Click the preset name to open the search box. Type part of a name or
+a category (ritual, vocal, everyday reverse): every word must match. One click on a result plays it,
+so you can audition; Enter loads the selected one and closes; the arrow keys move through the
+results. Right-click the preset name for the category menu, as before. The arrows beside the name
+step through the list. A preset holds the sound only: every parameter and the Spirit Board corners.
+The view, the MIDI map and the A/B slots stay with your project. Save stores your own presets as
+.ghostpreset files in:
 
 %APPDATA%\LowKei Audio\Ghost\Presets
 
@@ -466,6 +538,14 @@ Host notes
     Ritual source were added at the end), so a host automation lane you drew on one of those choice
     parameters may point at a neighbouring choice. Sessions and presets store the choice itself, so
     they are unaffected.
+
+-   New in 1.5. Wraith, Doppelganger, Band Feed, Spectral Paint, Ritual ratchets, the Casket meter
+    on its tile and preset search, plus twelve presets. Projects and presets from 1.4 sound exactly
+    as before: every 1.4 preset and saved session was rendered by 1.4.0 and by 1.5 and compared,
+    sample for sample. A 1.4 project loads with the new controls at their defaults (paint at 100%,
+    no ratchets, splits at 250 Hz and 2.5 kHz). The Feed lists gained Lows, Mids and Highs at the
+    end, so a host automation lane drawn on a Feed parameter may point at a neighbouring choice;
+    sessions and presets are unaffected.
 
 -   New in 1.4. Casket, Grave, Ritual 2, step Chance, Conjure Styles and Mutate, plus twelve
     presets. Projects and presets from 1.3 sound exactly as before: every 1.3 preset and saved
@@ -547,6 +627,15 @@ GhostTests checks the DSP and presets:
     alone with GhostTests static [v].
 -   Functional checks that measure the effect itself: pitch shift, formant fundamental, delay time,
     filter slope, reverb T60, gate pattern, mono-bass and freeze pitch.
+-   1.5 (GhostTests 1.5 runs only these): Wraith (the swell rises over 12 dB through each beat and
+    is cut over 30 dB just after it; Hits opens after each hit and closes until the next; level
+    within 4 dB; bit-identical at any block size); Doppelganger (50 ct measured at 452.9 Hz from 440
+    Hz, Delay to the millisecond, Wander swinging the double, Late Answer, bit-identical); Band Feed
+    (the bands add back flat; a module fed one band leaves the others alone; aligned around
+    Ectoplasm's latency; bit-identical); ratchets (four pulses in a step, none on a skipped step,
+    bit-identical); Spectral Paint (100% everywhere is exactly the unpainted sound; painted-out
+    bands removed, the rest unchanged; the live view); preset search opening in the editor and
+    filtering; a 1.4 session at the 1.5 defaults; the twelve new presets level-matched.
 -   1.4 (GhostTests 1.4 runs only these): Casket's gain curve (4:1 at -18 dB takes 9 dB from -6 dBFS
     peaks; 20:1, the soft knee, untouched under the threshold and at 1:1), Attack timing, Auto
     Makeup within 1.5 dB at four settings, Key ducking under a kick and recovering (and falling back
@@ -572,11 +661,12 @@ GhostTests checks the DSP and presets:
     layouts, Detect Key fed the input = Detect Input sample for sample, no Key routed = Input,
     Afterlife opening in the Key's gaps); Breath Key ducking (and falling back to the beat with no
     Key); Manifest Mode; and a 1.1 session loading with the new controls at their defaults.
--   Release compatibility (run by hand, not in CI): GhostTests compat tests/data/compat_1_3_0.txt
-    renders every 1.3 preset and three saved 1.3 sessions and compares them with renders made by
-    1.3.0 (compatwrite). For 1.4: all 66 identical. (compat_1_2_0.txt and compat_1_1_3.txt hold the
-    references used for 1.3 and 1.2.) It runs on one machine only, because Ghost's feedback and
-    pitch detection can grow a last-bit rounding difference between compilers.
+-   Release compatibility (run by hand, not in CI): GhostTests compat tests/data/compat_1_4_0.txt
+    renders every 1.4 preset and three saved 1.4 sessions and compares them with renders made by
+    1.4.0 (compatwrite). For 1.5: all 78 identical. (compat_1_3_0.txt, compat_1_2_0.txt and
+    compat_1_1_3.txt hold the references used for 1.4, 1.3 and 1.2.) It runs on one machine only,
+    because Ghost's feedback and pitch detection can grow a last-bit rounding difference between
+    compilers.
 
 GhostHostCheck loads the built Ghost.vst3 through a VST3 host:
 
@@ -591,8 +681,11 @@ GhostHostCheck loads the built Ghost.vst3 through a VST3 host:
 -   Editor open, resize and close.
 -   8 simultaneous instances.
 
-Run GhostTests shot <preset> <file.png> [tab] [manifest] [slot] [standalone] [pro] [light] [lock] to
-render the editor to an image (tab 3 is Ritual; lock locks the selected slot). Diagnostics:
+Run
+GhostTests shot <preset> <file.png> [tab] [manifest] [slot] [standalone] [pro] [light] [lock] [lane2] [chance] [ratchet] [paint]
+to render the editor to an image (tab 3 is Ritual; lock locks the selected slot; lane2, chance and
+ratchet set the Ritual view; paint opens Ectoplasm's Spectral Paint).
+GhostTests browser <query> <file.png> [light] renders the preset search. Diagnostics:
 GhostTests hosts (odd host playheads), hostsblame, hum, extremes and ectodecay; new in 1.3:
 changeprobe <a> <b> (presets a to b in a row, as the static check plays them, with where each change
 is sharpest), steadymax <preset> <seconds> (a preset's sharpest moments with no change) and
@@ -604,7 +697,7 @@ Project layout
 
     Source/
       core/        parameters, parameter bank (modulation + morph), engine, presets, mod sources
-      dsp/         shared DSP, special FX, and dsp/modules/ (the 18 modules)
+      dsp/         shared DSP, special FX, and dsp/modules/ (the 20 modules)
       gui/         theme, widgets, the Room, Spirit Board, panels
       state/       MIDI learn
       standalone/  file player for the standalone app

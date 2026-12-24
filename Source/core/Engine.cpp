@@ -16,6 +16,8 @@
 #include "../dsp/modules/Rigor.h"
 #include "../dsp/modules/Casket.h"
 #include "../dsp/modules/Grave.h"
+#include "../dsp/modules/Wraith.h"
+#include "../dsp/modules/Doppelganger.h"
 
 namespace ghost
 {
@@ -40,6 +42,8 @@ Engine::Engine()
     modules[MT_Rigor]       = std::make_unique<Rigor>();
     modules[MT_Casket]      = std::make_unique<Casket>();
     modules[MT_Grave]       = std::make_unique<Grave>();
+    modules[MT_Wraith]      = std::make_unique<Wraith>();
+    modules[MT_Doppelganger] = std::make_unique<Doppelganger>();
 
     // Each module's Feed parameter (Full / Transients / Sustain).
     for (int t = 1; t < MT_Count; ++t)
@@ -77,6 +81,7 @@ void Engine::reset()
 {
     for (int t = 1; t < MT_Count; ++t)
         modules[(size_t) t]->reset();
+    for (auto& b : bandSplit) b.reset();
     grabEcto.reset();
     modSystem.reset();
     keySystem.reset();
@@ -122,6 +127,7 @@ void Engine::flushTails() noexcept
         modules[(size_t) t]->reset();
     grabEcto.reset();
     specialFx.reset();
+    for (auto& b : bandSplit) b.reset();
     for (int c = 0; c < 2; ++c)
     {
         parAccDelay[c].clear();
@@ -296,6 +302,8 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr, const 
         const auto* ck = static_cast<const Casket*> (modules[MT_Casket].get());
         GuiFeed::put (feed.casketGr, ck->gainReductionDb());
         feed.casketKey.store (bank.getInt (CK_KEY) == 0 ? 0 : (keyRouted ? 1 : 2), std::memory_order_relaxed);
+        const auto* ec = static_cast<const Ectoplasm*> (modules[MT_Ectoplasm].get());
+        for (int b = 0; b < kPaintBands; ++b) GuiFeed::put (feed.ectoBands[(size_t) b], ec->bandLevel (b));
     }
     GuiFeed::put (feed.evp, sources[MS_EVP]);
     GuiFeed::put (feed.spectral, sources[MS_Spectral]);
@@ -321,20 +329,44 @@ void Engine::runSlot (int slot, int type, float* l, float* r, int n, const Proce
         return;
     }
     const int feedMode = bank.getInt (feedPid[(size_t) type]);
-    if (feedMode == 0)
+    if (feedMode == FM_Full)
     {
+        splitFeed[(size_t) slot] = FM_Full;
         m.process (l, r, n, ctx);
         return;
     }
-    // Feed split: the module only receives the transient (or sustain) part of
-    // the signal; the rest passes around it (delayed to match its latency).
+    // Feed split: the module only receives the transient (or sustain) part of the
+    // signal, or (1.5) one band; the rest passes around it (delayed to match its latency).
     float restL[kChunk], restR[kChunk];
-    for (int i = 0; i < n; ++i)
+    if (splitType[(size_t) slot] != type || splitFeed[(size_t) slot] != feedMode)
     {
-        const float g = feedMode == 1 ? transient[i] : 1.0f - transient[i];
-        restL[i] = l[i] * (1.0f - g); restR[i] = r[i] * (1.0f - g);
-        l[i] *= g; r[i] *= g;
+        for (auto& d : splitDelay[(size_t) slot]) d.clear();
+        bandSplit[(size_t) slot].reset();
+        splitType[(size_t) slot] = type;
+        splitFeed[(size_t) slot] = feedMode;
     }
+    if (feedMode >= FM_Lows)
+    {
+        auto& bs = bandSplit[(size_t) slot];
+        const float f1 = bank.get (GL_XOVER_LOW), f2 = std::max (bank.get (GL_XOVER_HIGH), f1 * 1.5f);
+        if (std::abs (f1 - bs.f1) > 1.0e-3f || std::abs (f2 - bs.f2) > 1.0e-3f) { bs.set (f1, f2, sr); bs.f1 = f1; bs.f2 = f2; }
+        const int band = feedMode - FM_Lows;
+        for (int i = 0; i < n; ++i)
+        {
+            float b[3];
+            bs.split (l[i], 0, b[0], b[1], b[2]);
+            l[i] = b[band]; restL[i] = b[0] + b[1] + b[2] - b[band];
+            bs.split (r[i], 1, b[0], b[1], b[2]);
+            r[i] = b[band]; restR[i] = b[0] + b[1] + b[2] - b[band];
+        }
+    }
+    else
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = feedMode == FM_Transients ? transient[i] : 1.0f - transient[i];
+            restL[i] = l[i] * (1.0f - g); restR[i] = r[i] * (1.0f - g);
+            l[i] *= g; r[i] *= g;
+        }
     m.process (l, r, n, ctx);
     const int lat = m.latencySamples();
     auto& sd = splitDelay[(size_t) slot];

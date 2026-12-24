@@ -54,14 +54,16 @@ int chainRank (int type)
         case MT_Poltergeist: return 8;
         case MT_Phantasm:    return 9;
         case MT_Haze:        return 10;
-        case MT_Pulse:       return 11;
-        case MT_Breath:      return 12;
-        case MT_Echo:        return 13;
-        case MT_Veil:        return 14;
-        case MT_Ectoplasm:   return 15;
-        case MT_Crypt:       return 16;
-        case MT_Tether:      return 17;   // last: width of everything
-        default:             return 18;
+        case MT_Doppelganger:return 11;   // 1.5: the double of the coloured sound
+        case MT_Pulse:       return 12;
+        case MT_Breath:      return 13;
+        case MT_Echo:        return 14;
+        case MT_Veil:        return 15;
+        case MT_Wraith:      return 16;   // 1.5: the swell before the space
+        case MT_Ectoplasm:   return 17;
+        case MT_Crypt:       return 18;
+        case MT_Tether:      return 19;   // last: width of everything
+        default:             return 20;
     }
 }
 
@@ -84,16 +86,18 @@ float styleWeight (int style, int type)
     struct W { int type; float w; };
     static const std::vector<W> haunted { { MT_Ectoplasm, 4 }, { MT_Apparition, 3 }, { MT_Revenant, 3 }, { MT_Veil, 3 }, { MT_Banshee, 2 },
                                           { MT_Phantasm, 2 }, { MT_Crypt, 4 }, { MT_Echo, 2 }, { MT_Pulse, 0.3f }, { MT_Breath, 0.3f },
-                                          { MT_Rigor, 0.3f }, { MT_Casket, 0.3f }, { MT_Grave, 0.5f }, { MT_Tether, 0.5f }, { MT_Wither, 0.6f } };
+                                          { MT_Rigor, 0.3f }, { MT_Casket, 0.3f }, { MT_Grave, 0.5f }, { MT_Tether, 0.5f }, { MT_Wither, 0.6f },
+                                          { MT_Wraith, 3 }, { MT_Doppelganger, 2 } };
     static const std::vector<W> lofi { { MT_Wither, 8 }, { MT_Veil, 4 }, { MT_Poltergeist, 3 }, { MT_Shroud, 3 }, { MT_Haze, 3 }, { MT_Echo, 2 },
                                        { MT_Grave, 2 }, { MT_Casket, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.8f }, { MT_Banshee, 0.5f } };
     static const std::vector<W> ambient { { MT_Ectoplasm, 4 }, { MT_Apparition, 3 }, { MT_Crypt, 6 }, { MT_Echo, 4 }, { MT_Haze, 3 }, { MT_Phantasm, 2 },
                                           { MT_Poltergeist, 0.2f }, { MT_Pulse, 0.3f }, { MT_Rigor, 0.2f }, { MT_Casket, 0.3f }, { MT_Wither, 0.4f },
-                                          { MT_Breath, 0.3f } };
+                                          { MT_Breath, 0.3f }, { MT_Wraith, 2 } };
     static const std::vector<W> rhythmic { { MT_Pulse, 6 }, { MT_Breath, 4 }, { MT_Poltergeist, 4 }, { MT_Rigor, 5 }, { MT_Echo, 3 }, { MT_Revenant, 2 },
-                                           { MT_Casket, 2 }, { MT_Shroud, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.6f } };
-    static const std::vector<W> vocal { { MT_Banshee, 10 }, { MT_Apparition, 3 }, { MT_Haze, 3 }, { MT_Echo, 3 }, { MT_Crypt, 3 }, { MT_Casket, 3 },
-                                        { MT_Grave, 3 }, { MT_Veil, 1.5f }, { MT_Poltergeist, 0.3f }, { MT_Pulse, 0.3f }, { MT_Breath, 0.3f } };
+                                           { MT_Casket, 2 }, { MT_Shroud, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.6f }, { MT_Wraith, 2 } };
+    static const std::vector<W> vocal { { MT_Banshee, 14 }, { MT_Apparition, 3 }, { MT_Haze, 3 }, { MT_Echo, 3 }, { MT_Crypt, 3 }, { MT_Casket, 3 },
+                                        { MT_Grave, 3 }, { MT_Veil, 1.5f }, { MT_Poltergeist, 0.3f }, { MT_Pulse, 0.3f }, { MT_Breath, 0.3f },
+                                        { MT_Doppelganger, 3 } };
     const std::vector<W>* t = nullptr;
     switch (style)
     {
@@ -377,7 +381,7 @@ ConjureResult conjure (const ConjureRequest& req)
                     from.erase (from.begin() + (long) at);
                 }
             };
-            const float twoSpirits = style == CS_Haunted ? 0.75f : (style == CS_LoFi || style == CS_Rhythmic ? 0.25f : 0.45f);
+            const float twoSpirits = style == CS_Haunted || style == CS_Vocal ? 0.75f : (style == CS_LoFi || style == CS_Rhythmic ? 0.25f : 0.45f);
             const int minBody = style == CS_LoFi || style == CS_Rhythmic ? 2 : 1;
             std::vector<int> drawn;
             pick (spirit, 1 + (r.next01() < twoSpirits - calm ? 1 : 0), drawn);

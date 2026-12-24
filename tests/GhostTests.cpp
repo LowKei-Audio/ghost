@@ -393,6 +393,8 @@ int probeEcto (float decay, float smear, int quality, bool haunt)
 
 /** Renders the editor to a PNG while audio plays:
     GhostTests shot <preset> <file> [tab] [manifest] [slot] [standalone] [pro] [light] */
+juce::StringArray shotFlags;   // 1.5: extra screenshot flags (lane2, chance, ratchet, paint, bands)
+
 int screenshot (int preset, const juce::String& file, int tab, float manifestAmt, int slot, bool standalone, bool pro, bool light, bool lock = false)
 {
     if (standalone) juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
@@ -411,6 +413,10 @@ int screenshot (int preset, const juce::String& file, int tab, float manifestAmt
     ed->frameForTest();
     ed->setSize (GhostContent::kWidth, GhostContent::kHeight + (standalone ? GhostContent::kStandaloneBar : 0));
     ed->showTabForTest (tab);
+    if (shotFlags.contains ("lane2")) p->ui.ritualLane = 1;
+    if (shotFlags.contains ("chance")) ed->contentForTest().ritualViewForTest (1);
+    if (shotFlags.contains ("ratchet")) ed->contentForTest().ritualViewForTest (2);
+    if (shotFlags.contains ("paint")) ed->contentForTest().paintForTest (true);
     TestHead head;
     p->setPlayHead (&head);
     juce::AudioBuffer<float> buf (2, 1600);
@@ -734,6 +740,26 @@ int changeProbe (int a, int b)
         for (int i = at - 16; i < at + 8 * blk; ++i) if (run.d (i) > m) { m = run.d (i); where = i - at; }
         std::printf ("  -> %-24s ratio %.2f, sharpest %.5f at %+d samples\n", factoryPresets()[(size_t) (a + 1 + (int) c)].name.toRawUTF8(), ratio, m, where);
     }
+    return 0;
+}
+
+/** Diagnostic (1.5): where a preset's loop wrap is sharpest (GhostTests wrapprobe <preset>). */
+int wrapProbe (int k)
+{
+    auto p = makeProcessor (StaticRun::fs, StaticRun::block);
+    p->loadFactoryPreset (k);
+    StaticRun run (*p);
+    const int loopBlocks = (int) (4 * 0.5 * StaticRun::fs) / StaticRun::block;
+    run.play (loopBlocks);
+    const int at = (int) run.l.size();
+    run.head.pos = 0;
+    run.play (loopBlocks);
+    float m = 0; int where = 0;
+    for (int i = at - 16; i < at + 3 * StaticRun::block; ++i) if (run.d (i) > m) { m = run.d (i); where = i - at; }
+    float ref = 0; int refAt = 0;
+    for (int i = at - loopBlocks * StaticRun::block * 3 / 4; i < at - 2 * StaticRun::block; ++i) if (run.d (i) > ref) { ref = run.d (i); refAt = i - at; }
+    std::printf ("  sharpest %.6f at %+d; before it %.6f at %+d\n", m, where, ref, refAt);
+    for (int i = at + where - 6; i <= at + where + 6; ++i) std::printf ("    %+d: %.6f  d4 %.6f\n", i - at, run.l[(size_t) i], run.d (i));
     return 0;
 }
 
@@ -1329,8 +1355,8 @@ void tests14()
     std::printf ("\n== 1.4: the new presets (level-matched like the factory set) ==\n");
     {
         const auto& list = factoryPresets();
-        check (list.size() == 75, juce::String ((int) list.size()) + " factory presets (63 + 12 new)");
-        for (int k = 63; k < (int) list.size(); ++k)
+        check (list.size() >= 75, juce::String ((int) list.size()) + " factory presets (63 + 12 new in 1.4)");
+        for (int k = 63; k < 75; ++k)
         {
             auto p = makeProcessor();
             p->loadFactoryPreset (k);
@@ -1464,6 +1490,329 @@ void tests14()
 }
 
 
+// ---- 1.5 ------------------------------------------------------------------------------------
+void tests15()
+{
+    const double sr = 48000.0;
+    const auto sine = [] (float amp, float hz) { return [amp, hz] (int64_t i, int) -> float { return amp * (float) std::sin (2.0 * 3.14159265358979 * hz * (double) i / 48000.0); }; };
+    const auto noise = [] (int64_t i, int c) -> float { return (rng::unit (rng::hash64 (31u + (uint32_t) c, i)) * 2.0f - 1.0f) * 0.25f; };
+    auto win = [] (const Render& r, size_t a, size_t b) { return r.rms (a, b); };
+
+    std::printf ("\n== 1.5: Wraith (reverse swell) ==\n");
+    {
+        auto wraith = [&] (std::function<void (GhostProcessor&)> setup, double seconds, std::function<float (int64_t, int)> in, int block = 512)
+        {
+            auto p = makeProcessor (sr, block);
+            setOnly (*p, { MT_Wraith });
+            p->setParamValue (WR_MIX, 1.0f);
+            setup (*p);
+            return render (*p, seconds, block, {}, in);
+        };
+        {
+            // Beat, 1/4 at 120 BPM: 24000-sample segments on the grid (plus 32 samples of latency).
+            const auto r = wraith ([] (GhostProcessor&) {}, 4.0, noise);
+            float riseDb = 0, cutDb = 0;
+            int n = 0;
+            for (int seg = 2; seg < 7; ++seg, ++n)
+            {
+                const size_t s0 = (size_t) seg * 24000 + 32;
+                const float early = win (r, s0 + 600, s0 + 6000), late = win (r, s0 + 18000, s0 + 23700);
+                const float after = win (r, s0 + 24000 + 24, s0 + 24000 + 144);   // 0.5 to 3 ms into the next segment
+                riseDb += dbOf (late / early); cutDb += dbOf (after / late);
+            }
+            riseDb /= (float) n; cutDb /= (float) n;
+            check (riseDb > 12.0f, "Wraith Beat: the swell rises through each beat (" + juce::String (riseDb, 1) + " dB from the first to the last quarter)");
+            check (cutDb < -30.0f, "Wraith Beat: cut off on the beat (" + juce::String (cutDb, 1) + " dB just after it)");
+        }
+        {
+            // Hits, 1/8 (12000 samples): opens at each hit (every 0.5 s), closed after.
+            const auto hits = [] (int64_t i, int c) -> float
+            {
+                const double t = std::fmod ((double) i / 48000.0, 0.5);
+                const float hit = t < 0.03 ? (float) std::exp (-t * 80.0) : 0.0f;
+                return (hit + 0.05f) * (rng::unit (rng::hash64 (5u + (uint32_t) c, i)) * 2.0f - 1.0f);
+            };
+            const auto r = wraith ([] (GhostProcessor& p) { p.setParamValue (WR_TRIGGER, 1.0f); p.setParamValue (WR_LENGTH, 0.0f); }, 4.0, hits);
+            float open = 0, closed = 0;
+            for (int k = 2; k < 7; ++k)
+            {
+                const size_t h = (size_t) k * 24000 + 32;
+                open += win (r, h + 8000, h + 11800);
+                closed += win (r, h + 13000, h + 23000);
+            }
+            check (dbOf (closed / open) < -30.0f, "Wraith Hits: open for the Length after each hit, closed until the next ("
+                       + juce::String (dbOf (closed / open), 1) + " dB)");
+        }
+        {
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, sr)); dry.r.push_back (signal (i, 1, sr)); }
+            const auto r = wraith ([] (GhostProcessor&) {}, 4.0, {});
+            const float lvl = dbOf (r.rms (24000, 48000 * 4) / dry.rms (24000, dry.l.size()));
+            check (std::abs (lvl) < 4.0f, "Wraith: the wet swell within 4 dB of the input's level (" + juce::String (lvl, 1) + " dB)");
+            auto set = [] (GhostProcessor& p) { p.setParamValue (WR_SIZE, 1.0f); p.setParamValue (WR_RISE, 0.9f); };
+            const auto a = wraith (set, 3.0, {}, 512), b = wraith (set, 3.0, {}, 37);
+            auto setH = [] (GhostProcessor& p) { p.setParamValue (WR_TRIGGER, 1.0f); };
+            const auto c = wraith (setH, 3.0, {}, 512), d = wraith (setH, 3.0, {}, 61);
+            check (a.finite && a.peak <= 1.0f && maxDiff (a, b) == 0.0f && maxDiff (c, d) == 0.0f,
+                   "Wraith: finite, under 0 dBFS, bit-identical at block sizes 512/37 (Beat) and 512/61 (Hits)");
+        }
+    }
+
+    std::printf ("\n== 1.5: Doppelganger (your double) ==\n");
+    {
+        auto dopp = [&] (std::function<void (GhostProcessor&)> setup, double seconds, std::function<float (int64_t, int)> in, int block = 512)
+        {
+            auto p = makeProcessor (sr, block);
+            setOnly (*p, { MT_Doppelganger });
+            p->setParamValue (DG_MIX, 1.0f); p->setParamValue (DG_DRIFT, 0.0f); p->setParamValue (DG_WANDER, 0.0f); p->setParamValue (DG_LATE, 0.0f);
+            setup (*p);
+            return render (*p, seconds, block, {}, in);
+        };
+        {
+            const auto r = dopp ([] (GhostProcessor& p) { p.setParamValue (DG_DETUNE, 50.0f); }, 3.0, sine (0.3f, 440.0f));
+            const float hz = dominantHz (r.l, 48000, sr, 300.0f, 700.0f), want = 440.0f * std::pow (2.0f, 50.0f / 1200.0f);
+            check (std::abs (hz - want) < 1.5f, "Doppelganger Detune 50 ct: 440 Hz in, " + juce::String (hz, 1) + " Hz out (" + juce::String (want, 1) + ")");
+            const auto z = dopp ([] (GhostProcessor& p) { p.setParamValue (DG_DETUNE, 0.0f); }, 3.0, sine (0.3f, 440.0f));
+            check (std::abs (dominantHz (z.l, 48000, sr, 300.0f, 700.0f) - 440.0f) < 1.0f, "Doppelganger Detune 0: the double stays at the input's pitch");
+        }
+        {
+            // Delay: a click comes back Delay later.
+            const auto click = [] (int64_t i, int) -> float { return i == 4800 ? 1.0f : 0.0f; };
+            const auto r = dopp ([] (GhostProcessor& p) { p.setParamValue (DG_DETUNE, 0.0f); p.setParamValue (DG_DELAY, 200.0f); }, 1.0, click);
+            size_t at = 0; float pk = 0;
+            for (size_t i = 0; i < r.l.size(); ++i) if (std::abs (r.l[i]) > pk) { pk = std::abs (r.l[i]); at = i; }
+            const float ms = (float) ((double) ((int64_t) at - 4800 - 32) / 48.0);
+            check (std::abs (ms - 200.0f) <= 1.0f, "Doppelganger Delay 200 ms: the double answers " + juce::String (ms, 1) + " ms later");
+        }
+        {
+            // Wander: the double roams; at 0 it stays in the centre.
+            auto balanceRange = [&] (const Render& r)
+            {
+                float lo = 1e9f, hi = -1e9f;
+                for (size_t s0 = 48000; s0 + 24000 <= r.l.size(); s0 += 24000)
+                {
+                    double el = 0, er = 0;
+                    for (size_t i = s0; i < s0 + 24000; ++i) { el += r.l[i] * r.l[i]; er += r.r[i] * r.r[i]; }
+                    const float b = (float) (10.0 * std::log10 ((el + 1e-12) / (er + 1e-12)));
+                    lo = std::min (lo, b); hi = std::max (hi, b);
+                }
+                return hi - lo;
+            };
+            const auto mono = [] (int64_t i, int) -> float { return (rng::unit (rng::hash64 (9u, i)) * 2.0f - 1.0f) * 0.2f; };
+            const auto still = dopp ([] (GhostProcessor&) {}, 20.0, mono), roam = dopp ([] (GhostProcessor& p) { p.setParamValue (DG_WANDER, 1.0f); }, 20.0, mono);
+            check (balanceRange (still) < 0.5f && balanceRange (roam) > 6.0f, "Doppelganger Wander: the double roams left and right ("
+                       + juce::String (balanceRange (roam), 1) + " dB of swing; " + juce::String (balanceRange (still), 2) + " dB at 0)");
+        }
+        {
+            auto set = [] (GhostProcessor& p) { p.setParamValue (DG_DRIFT, 1.0f); p.setParamValue (DG_WANDER, 1.0f); p.setParamValue (DG_LATE, 1.0f); };
+            const auto a = dopp (set, 4.0, {}, 512), b = dopp (set, 4.0, {}, 37), none = dopp ([] (GhostProcessor&) {}, 4.0, {}, 512);
+            check (a.finite && a.peak <= 1.0f && maxDiff (a, b) == 0.0f, "Doppelganger with Drift, Wander and Late Answer: finite, bit-identical at block sizes 512 and 37");
+            check (maxDiff (a, none) > 0.01f, "Doppelganger Late Answer: some beats answer later");
+        }
+    }
+
+    std::printf ("\n== 1.5: Band Feed (Lows, Mids, Highs) ==\n");
+    {
+        const float tones[3] = { 100.0f, 1000.0f, 8000.0f };
+        const auto three = [] (int64_t i, int) -> float
+        {
+            const double t = (double) i / 48000.0;
+            return (float) (0.1 * (std::sin (2.0 * 3.14159265 * 100.0 * t) + std::sin (2.0 * 3.14159265 * 1000.0 * t) + std::sin (2.0 * 3.14159265 * 8000.0 * t)));
+        };
+        auto levels = [&] (const Render& r) { std::array<float, 3> d {}; for (int k = 0; k < 3; ++k) d[(size_t) k] = dbOf (toneLevel (r.l, 48000, 48000, sr, tones[k]) / 0.1f); return d; };
+        {
+            // A transparent module on one band: the three bands add back flat.
+            float worst = 0;
+            for (int band = FM_Lows; band <= FM_Highs; ++band)
+            {
+                auto p = makeProcessor();
+                setOnly (*p, { MT_Grave });
+                p->setParamValue (GV_FEED, (float) band);
+                const auto r = render (*p, 2.0, 512, {}, three);
+                for (float d : levels (r)) worst = std::max (worst, std::abs (d));
+            }
+            check (worst < 0.2f, "Band Feed: the bands add back flat at 100 Hz, 1 kHz and 8 kHz (worst " + juce::String (worst, 3) + " dB)");
+        }
+        {
+            // A +12 dB high shelf fed only the Lows leaves 8 kHz alone; fed the Highs, it lifts it.
+            auto run = [&] (int feed) { auto p = makeProcessor(); setOnly (*p, { MT_Grave }); p->setParamValue (GV_HIGH_GAIN, 12.0f); p->setParamValue (GV_HIGH_FREQ, 4000.0f);
+                                        p->setParamValue (GV_FEED, (float) feed); return levels (render (*p, 2.0, 512, {}, three)); };
+            const auto lows = run (FM_Lows), highs = run (FM_Highs);
+            check (std::abs (lows[2]) < 0.3f && highs[2] > 10.0f && std::abs (highs[0]) < 0.3f,
+                   "Band Feed: a module fed the Lows does not touch 8 kHz (" + juce::String (lows[2], 2) + " dB); fed the Highs, 8 kHz rises "
+                       + juce::String (highs[2], 1) + " dB and 100 Hz stays (" + juce::String (highs[0], 2) + " dB)");
+            auto p = makeProcessor(); setOnly (*p, { MT_Grave }); p->setParamValue (GV_LOW_GAIN, 12.0f); p->setParamValue (GV_LOW_FREQ, 1000.0f);
+            p->setParamValue (GV_FEED, (float) FM_Mids); p->setParamValue (GL_XOVER_LOW, 300.0f); p->setParamValue (GL_XOVER_HIGH, 3000.0f);
+            const auto m = levels (render (*p, 2.0, 512, {}, three));
+            // 100 Hz is 1.6 octaves under the 300 Hz split: the LR4 slopes (24 dB/oct) leave about -38 dB of it in the Mids, boosted 12 dB here.
+            check (m[1] > 5.0f && std::abs (m[0]) < 0.5f && std::abs (m[2]) < 0.3f, "Band Feed Mids (300 Hz - 3 kHz): only 1 kHz changes ("
+                       + juce::String (m[0], 2) + " / " + juce::String (m[1], 1) + " / " + juce::String (m[2], 2) + " dB)");
+        }
+        {
+            // With latency (Ectoplasm, mix 0): the bands around it are delayed to match (no comb).
+            float worst = 0;
+            auto p = makeProcessor(); setOnly (*p, { MT_Ectoplasm }); p->setParamValue (EC_MIX, 0.0f); p->setParamValue (EC_FEED, (float) FM_Mids);
+            const auto r = render (*p, 2.0, 512, {}, three);
+            for (int k = 0; k < 3; ++k) worst = std::max (worst, std::abs (dbOf (toneLevel (r.l, 50000, 40000, sr, tones[k]) / 0.1f)));
+            check (worst < 0.3f, "Band Feed around Ectoplasm (2048 samples of latency): flat, no comb (worst " + juce::String (worst, 3) + " dB)");
+            auto a = makeProcessor (sr, 512), b = makeProcessor (sr, 37);
+            for (auto* q : { a.get(), b.get() }) { setOnly (*q, { MT_Wither, MT_Crypt }); q->setParamValue (WI_FEED, (float) FM_Highs); q->setParamValue (CR_FEED, (float) FM_Lows); }
+            check (maxDiff (render (*a, 3.0, 512), render (*b, 3.0, 37)) == 0.0f, "Band Feed: bit-identical at block sizes 512 and 37");
+        }
+    }
+
+    std::printf ("\n== 1.5: Ritual ratchets ==\n");
+    {
+        // Step 1 of 1/16 (6000 samples) with 4 ratchets: on for 750 samples, off for 750, four times.
+        auto p = makeProcessor (sr, 250);
+        p->setParamValue (RT_STEPS, 2.0f);
+        p->setParamValue (ritualStepPid (0), 0.9f); p->setParamValue (ritualStepPid (1), 0.4f);
+        p->setParamValue (ritualLaneRatchetPid (0, 0), 4.0f);
+        int wrong = 0, probes = 0;
+        render (*p, 1.0, 250, [&] (GhostProcessor& q, int64_t pos)
+        {
+            const int64_t inBar = pos % 12000;
+            if (pos < 12000 || inBar >= 6000) return;
+            const int64_t inSub = inBar % 1500;
+            const float v = q.engine.feed.ritual.load();
+            if (inSub == 500) { ++probes; wrong += std::abs (v - 0.9f) > 0.05f; }
+            if (inSub == 1250) { ++probes; wrong += v > 0.1f; }
+        });
+        check (probes >= 8 && wrong == 0, "Ritual ratchet x4: the step pulses four times (" + juce::String (probes - wrong) + " of " + juce::String (probes) + " probes right)");
+        auto q = makeProcessor (sr, 250);
+        q->setParamValue (RT_STEPS, 2.0f);
+        q->setParamValue (ritualStepPid (0), 0.9f); q->setParamValue (ritualStepPid (1), 0.4f);
+        q->setParamValue (ritualLaneRatchetPid (0, 1), 3.0f); q->setParamValue (ritualLaneChancePid (0, 1), 0.0f);
+        int pulsed = 0;
+        render (*q, 1.0, 250, [&] (GhostProcessor& r, int64_t pos) { if (pos > 12000 && pos % 12000 > 6500 && r.engine.feed.ritual.load() < 0.5f) ++pulsed; });
+        check (pulsed == 0, "Ritual ratchet on a skipped step: no pulses, the last value holds");
+        auto set = [] (GhostProcessor& g) { setOnly (g, { MT_Shroud }); g.setParamValue (SH_MIX, 1.0f); for (int k = 0; k < 16; ++k) g.setParamValue (ritualLaneRatchetPid (1, k), (float) (1 + k % 4));
+                                            g.addModRoute (MS_Ritual2, SH_CUTOFF, 0.7f); };
+        auto a = makeProcessor (sr, 512), b = makeProcessor (sr, 37);
+        set (*a); set (*b);
+        check (maxDiff (render (*a, 3.0, 512), render (*b, 3.0, 37)) == 0.0f, "Ritual 2 ratchets on a route: bit-identical at block sizes 512 and 37");
+    }
+
+    std::printf ("\n== 1.5: Spectral Paint (Ectoplasm) ==\n");
+    {
+        const auto two = [] (int64_t i, int) -> float
+        {
+            const double t = (double) i / 48000.0;
+            return i < 48000 * 2 ? (float) (0.15 * (std::sin (2.0 * 3.14159265 * 200.0 * t) + std::sin (2.0 * 3.14159265 * 4000.0 * t))) : 0.0f;
+        };
+        auto ecto = [&] (std::function<void (GhostProcessor&)> setup)
+        {
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Ectoplasm });
+            p->setParamValue (EC_MIX, 1.0f); p->setParamValue (EC_AUTOCAP, 0.0f); p->setParamValue (EC_DECAY, 0.8f);
+            setup (*p);
+            return std::make_pair (render (*p, 3.0, 512, {}, two), std::move (p));
+        };
+        auto [plain, pp] = ecto ([] (GhostProcessor&) {});
+        auto [same, ps] = ecto ([] (GhostProcessor& p) { for (int b = 0; b < kPaintBands; ++b) p.setParamValue (paintBandPid (b), 1.0f); });
+        check (maxDiff (plain, same) == 0.0f, "Spectral Paint at 100% everywhere: exactly the unpainted sound");
+        // Paint out everything below 1 kHz.
+        auto [lowOut, pl] = ecto ([] (GhostProcessor& p) { for (int b = 0; b < kPaintBands; ++b) if (paintBandEdgeHz ((float) b + 1.0f) < 1000.0f) p.setParamValue (paintBandPid (b), 0.0f); });
+        const size_t from = 48000 + 2048, len = 24000;
+        const float d200 = dbOf (toneLevel (lowOut.l, from, len, sr, 200.0f) / toneLevel (plain.l, from, len, sr, 200.0f));
+        const float d4k = dbOf (toneLevel (lowOut.l, from, len, sr, 4000.0f) / toneLevel (plain.l, from, len, sr, 4000.0f));
+        check (d200 < -20.0f && std::abs (d4k) < 1.0f, "Spectral Paint: bands below 1 kHz painted out take 200 Hz down " + juce::String (-d200, 1)
+                   + " dB; 4 kHz unchanged (" + juce::String (d4k, 2) + " dB)");
+        int b200 = 0, b4k = 0, b50 = 0;
+        for (int b = 0; b < kPaintBands; ++b)
+        {
+            if (paintBandEdgeHz ((float) b) <= 200.0f && paintBandEdgeHz ((float) b + 1) > 200.0f) b200 = b;
+            if (paintBandEdgeHz ((float) b) <= 4000.0f && paintBandEdgeHz ((float) b + 1) > 4000.0f) b4k = b;
+            if (paintBandEdgeHz ((float) b) <= 50.0f && paintBandEdgeHz ((float) b + 1) > 50.0f) b50 = b;
+        }
+        juce::ignoreUnused (b200);
+        // The live spectrogram (the input seen by Ectoplasm), read after a fresh second of tones.
+        auto q = makeProcessor(); setOnly (*q, { MT_Ectoplasm });
+        render (*q, 1.0, 512, {}, two);
+        const float at4k = q->engine.feed.ectoBands[(size_t) b4k].load(), at50 = q->engine.feed.ectoBands[(size_t) b50].load();
+        check (at4k > 0.6f && at50 < at4k - 0.3f, "Spectral Paint view: the 4 kHz band lit (" + juce::String (at4k, 2) + "), 50 Hz dark (" + juce::String (at50, 2) + ")");
+    }
+
+    {
+        // A 1.4 session loads with the 1.5 controls at their defaults.
+        auto src = makeProcessor();
+        juce::MemoryBlock blob;
+        src->getStateInformation (blob);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (blob.getData(), (int) blob.getSize());
+        for (int i = WR_TRIGGER; i < NUM_PARAMS; ++i)
+            if (auto* e = xml->getChildByAttribute ("id", spec (i).id)) xml->removeChildElement (e, true);
+        juce::MemoryBlock old;
+        juce::AudioProcessor::copyXmlToBinary (*xml, old);
+        auto dst = makeProcessor();
+        dst->setParamValue (WR_SIZE, 0.1f); dst->setParamValue (GL_XOVER_LOW, 900.0f); dst->setParamValue (paintBandPid (5), 0.0f);
+        dst->setParamValue (ritualLaneRatchetPid (1, 2), 4.0f);
+        dst->setStateInformation (old.getData(), (int) old.getSize());
+        check (std::abs (dst->paramValue (WR_SIZE) - 0.6f) < 1.0e-4f && std::abs (dst->paramValue (GL_XOVER_LOW) - 250.0f) < 0.01f && dst->paramValue (paintBandPid (5)) == 1.0f
+                   && dst->paramValue (ritualLaneRatchetPid (1, 2)) == 1.0f,
+               "a 1.4 session loads with the 1.5 controls at their defaults");
+    }
+
+    std::printf ("\n== 1.5: preset search, Spectral Paint and Ratchet views (editor) ==\n");
+    {
+        auto p = makeProcessor();
+        p->ui.proMode = true;
+        std::unique_ptr<GhostEditor> ed (dynamic_cast<GhostEditor*> (p->createEditor()));
+        ed->setSize (GhostContent::kWidth, GhostContent::kHeight);
+        std::function<juce::Component* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& id) -> juce::Component*
+        {
+            if (c.getComponentID() == id) return &c;
+            for (auto* k : c.getChildren()) if (auto* f = find (*k, id)) return f;
+            return nullptr;
+        };
+        auto* button = dynamic_cast<juce::Button*> (find (*ed, "presetButton"));
+        if (button != nullptr) button->triggerClick();
+        for (int k = 0; k < 20; ++k) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        std::function<juce::CallOutBox* (juce::Component&)> findBox = [&] (juce::Component& c) -> juce::CallOutBox*
+        {
+            if (auto* b = dynamic_cast<juce::CallOutBox*> (&c)) return b;
+            for (auto* k : c.getChildren()) if (auto* f = findBox (*k)) return f;
+            return nullptr;
+        };
+        auto* box = findBox (*ed);
+        check (button != nullptr && box != nullptr, "clicking the preset name opens the search browser inside the editor");
+        if (box != nullptr) box->dismiss();
+        for (int k = 0; k < 10; ++k) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        // The browser filters: "ritual" finds the Rituals (by name or category); nonsense finds none.
+        auto countFor = [&] (const juce::String& q) { auto b = makePresetBrowser (*p, q); return dynamic_cast<juce::ListBox*> (b->getChildren()[1])->getListBoxModel()->getNumRows(); };
+        int rituals = 0;
+        for (auto& pr : factoryPresets()) rituals += pr.category == "Rituals" || pr.name.containsIgnoreCase ("ritual") ? 1 : 0;
+        check (countFor ("ritual") == rituals && countFor ("zzqx") == 0 && countFor ("") == (int) factoryPresets().size() + p->userPresets().size()
+                   && countFor ("everyday reverse") == 1,
+               "preset search: by name or category, every word must match (" + juce::String (countFor ("ritual")) + " for \"ritual\")");
+        // The editor survives the new views being shown and hidden.
+        ed->contentForTest().paintForTest (true);
+        ed->contentForTest().ritualViewForTest (2);
+        ed->tickForTest (0.05f);
+        ed->contentForTest().paintForTest (false);
+        ed->contentForTest().ritualViewForTest (0);
+        ed->tickForTest (0.05f);
+        check (true, "the Paint and Ratchet views open and close cleanly");
+    }
+
+    std::printf ("\n== 1.5: the new presets (level-matched like the factory set) ==\n");
+    {
+        const auto& list = factoryPresets();
+        check (list.size() == 87, juce::String ((int) list.size()) + " factory presets (75 + 12 new)");
+        for (int k = 75; k < (int) list.size(); ++k)
+        {
+            auto p = makeProcessor();
+            p->loadFactoryPreset (k);
+            auto in = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+            const auto r = render (*p, 12.0, 512, {}, in);
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, 48000.0)); dry.r.push_back (signal (i, 1, 48000.0)); }
+            const float gainDb = 20.0f * std::log10 (r.rms (0, 48000 * 4) / dry.rms (0, dry.l.size()));
+            const float tail = 20.0f * std::log10 (r.rms (r.l.size() - 48000, r.l.size()) + 1.0e-9f);
+            check (r.finite && r.peak <= 1.0f && std::abs (gainDb) <= 2.0f && tail < -45.0f,
+                   (list[(size_t) k].category + " / " + list[(size_t) k].name).paddedRight (' ', 46) + " level " + juce::String (gainDb, 1)
+                       + " dB  peak " + juce::String (r.peak, 2) + "  tail " + juce::String (tail, 1) + " dB");
+        }
+    }
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI init;
@@ -1471,9 +1820,20 @@ int main (int argc, char** argv)
     {
         juce::StringArray flags;
         for (int i = 7; i < argc; ++i) flags.add (argv[i]);
+        shotFlags = flags;
         return screenshot (juce::String (argv[2]).getIntValue(), argv[3], argc > 4 ? juce::String (argv[4]).getIntValue() : 0,
                            argc > 5 ? juce::String (argv[5]).getFloatValue() : -1.0f, argc > 6 ? juce::String (argv[6]).getIntValue() : 0,
                            flags.contains ("standalone"), flags.contains ("pro"), flags.contains ("light"), flags.contains ("lock"));
+    }
+    if (argc > 3 && juce::String (argv[1]) == "browser")   // 1.5: GhostTests browser <query> <file.png> [light]
+    {
+        auto p = makeProcessor();
+        theme::apply (! (argc > 4 && juce::String (argv[4]) == "light"));
+        auto b = makePresetBrowser (*p, argv[2]);
+        auto img = b->createComponentSnapshot (b->getLocalBounds());
+        juce::File out (argv[3]); out.deleteFile();
+        juce::FileOutputStream os (out); juce::PNGImageFormat png;
+        return os.openedOk() && png.writeImageToStream (img, os) ? 0 : 1;
     }
     if (argc > 4 && juce::String (argv[1]) == "ecto")
         return probeEcto (juce::String (argv[2]).getFloatValue(), juce::String (argv[3]).getFloatValue(), juce::String (argv[4]).getIntValue(), argc > 5);
@@ -1582,7 +1942,14 @@ int main (int argc, char** argv)
     }
     if (argc > 2 && juce::String (argv[1]) == "conjuresave") return conjureSave (juce::String (argv[2]).getIntValue(), argc > 3);
     if (argc > 3 && juce::String (argv[1]) == "steadymax") return steadyMax (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 2 && juce::String (argv[1]) == "wrapprobe") return wrapProbe (juce::String (argv[2]).getIntValue());
     if (argc > 3 && juce::String (argv[1]) == "changeprobe") return changeProbe (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 1 && juce::String (argv[1]) == "1.5")
+    {
+        tests15();
+        std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "1.4")
     {
         tests14();
@@ -2457,6 +2824,7 @@ int main (int argc, char** argv)
 
     tests13();
     tests14();
+    tests15();
 
     std::printf ("\n== Mono input / stopped transport / other sample rates ==\n");
     {

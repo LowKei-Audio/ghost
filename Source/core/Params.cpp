@@ -32,6 +32,8 @@ const ModuleInfo kModules[MT_Count] = {
     { "Rigor",       false, "Transient shaper: punch or soften the hits, lengthen or tighten the tails." },
     { "Casket",      false, "Compressor: glue, punch or duck to the Key input (sidechain)." },
     { "Grave",       false, "3-band EQ: low shelf, a sweepable mid and a high shelf." },
+    { "Wraith",      true,  "A reverse swell: a reverb that rises into the beat (or after each hit) and cuts off." },
+    { "Doppelganger",true,  "Your double: a detuned, drifting copy that wanders the room and sometimes answers late." },
 };
 
 juce::String trimFloat (float v, int decimals)
@@ -206,6 +208,7 @@ juce::String formatValue (int pid, float v, int)
                                  : juce::String (names[a]) + "-" + names[juce::jlimit (0, 4, a + 1)];
         return trimFloat (v, 2) + " " + label;
     }
+    if (unit == "ct")    return trimFloat (v, 1) + " ct";
     if (unit == "ratio") return trimFloat (v, 1) + ":1";
     if (unit == "q")     return trimFloat (v, 2);
     if (unit == "bit") return trimFloat (v, 1) + " bit";

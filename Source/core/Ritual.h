@@ -15,6 +15,9 @@
 //          of the last step that played. Whether a step plays is a hash of the
 //          Seed, the lane and the absolute step number on the timeline, so the
 //          skips are the same on every pass of a bounce, from any start point.
+//   Ratchet (1.5) 2 to 4 pulses within a step: the step's value for the first half
+//          of each pulse, 0 for the second (Glide still smooths each edge). A held
+//          value repeated would change nothing, so a ratchet is a pulse.
 
 #include "ParamBank.h"
 #include "../dsp/Rng.h"
@@ -53,6 +56,9 @@ public:
         const int second = inPair >= 1.0 + swing * 0.5 ? 1 : 0;  // the swung step starts late
         const int64_t absStep = (int64_t) pair * 2 + second;
         step = (int) (absStep % steps);
+        // Where in its step the chunk is (0..1), for the ratchets.
+        const double firstLen = 1.0 + swing * 0.5;
+        const double inStep = second == 0 ? inPair / firstLen : (inPair - firstLen) / std::max (1.0e-9, 2.0 - firstLen);
 
         // Chance: walk back to the last step that played (a few steps at most, unless the
         // chances are very low; capped, and the walk is only redone when the step moves).
@@ -64,7 +70,16 @@ public:
             playing = a == absStep;
             cachedAbs = absStep; cachedSteps = steps; cachedSeed = seed;
         }
-        const float target = std::clamp (p.get (ritualLaneStepPid (lane, sourceStep)), 0.0f, 1.0f);
+        float target = std::clamp (p.get (ritualLaneStepPid (lane, sourceStep)), 0.0f, 1.0f);
+        if (playing)
+        {
+            const int ratchets = std::clamp (p.getInt (ritualLaneRatchetPid (lane, step)), 1, 4);
+            if (ratchets > 1)
+            {
+                const double sub = std::clamp (inStep, 0.0, 0.999999) * ratchets;
+                if (sub - std::floor (sub) >= 0.5) target = 0.0f;
+            }
+        }
 
         // Glide: 3 ms minimum (a hard step on a filter or a mix is a click), up to a whole step.
         const double stepSeconds = stepBeats * 60.0 / std::max (1.0, bpm);

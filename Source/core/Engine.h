@@ -128,6 +128,40 @@ private:
     int dryTapLat = -1, dryTapOld = 0, dryTapLeft = 0;
     static constexpr int kDryTapFade = 256;
 
+    // 1.5: Band Feed. A 3-band Linkwitz-Riley split (LR4) per slot and channel; the low
+    // band also passes the high crossover's all-pass, so the three add back to an
+    // all-pass (flat in level).
+    struct BandSplit
+    {
+        dsp::Svf a1[2], lo1[2], hi1[2], a2[2], lo2[2], hi2[2], ap2[2];
+        void set (float lowHz, float highHz, double sampleRate) noexcept
+        {
+            constexpr float q = 0.70710678f;
+            for (int c = 0; c < 2; ++c)
+            {
+                for (auto* s : { &a1[c], &lo1[c], &hi1[c] }) s->set (lowHz, q, sampleRate);
+                for (auto* s : { &a2[c], &lo2[c], &hi2[c], &ap2[c] }) s->set (highHz, q, sampleRate);
+            }
+        }
+        void reset() noexcept { for (auto* arr : { a1, lo1, hi1, a2, lo2, hi2, ap2 }) for (int c = 0; c < 2; ++c) arr[c].reset(); }
+        /** Splits x (channel c) into low, mid and high. */
+        void split (float x, int c, float& low, float& mid, float& high) noexcept
+        {
+            const auto s1 = a1[c].tick (x);
+            const float l = lo1[c].lp (s1.lp), h = hi1[c].hp (s1.hp);
+            const auto ap = ap2[c].tick (l);
+            low = ap.lp - ap2[c].k * ap.bp + ap.hp;            // all-pass at f2
+            const auto s2 = a2[c].tick (h);
+            mid = lo2[c].lp (s2.lp);
+            high = hi2[c].hp (s2.hp);
+        }
+        float f1 = -1.0f, f2 = -1.0f;
+    };
+    std::array<BandSplit, kNumSlots> bandSplit;
+    // 1.5: what each slot's split paths last carried; a new module or Feed starts them clean
+    // (their delay held whatever the slot last split, perhaps long ago, at another latency).
+    std::array<int, kNumSlots> splitType {}, splitFeed {};
+
     // Compensation delays (latency of Ectoplasm).
     dsp::DelayLine dryDelay[2], parInDelay[2], parAccDelay[2];
     std::array<std::array<dsp::DelayLine, 2>, kNumSlots> splitDelay;

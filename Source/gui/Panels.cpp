@@ -253,9 +253,184 @@ void MatrixPanel::refresh()
 }
 
 // =============================================================================
+// SpectralPaintView (1.5)
+// =============================================================================
+SpectralPaintView::SpectralPaintView (GhostProcessor& p) : proc (p)
+{
+    setTooltip ("Spectral Paint: drag across the bands to choose where Ectoplasm freezes and smears (top: fully, bottom: not at all). "
+                "The live input shows behind. Double-click a band to reset it.");
+    reset.setTooltip ("Paint every band back to 100% (Ectoplasm everywhere).");
+    invert.setTooltip ("Swap painted and unpainted bands.");
+    reset.onClick = [this] { for (int b = 0; b < kPaintBands; ++b) proc.setParamValue (paintBandPid (b), 1.0f); repaint(); };
+    invert.onClick = [this] { for (int b = 0; b < kPaintBands; ++b) proc.setParamValue (paintBandPid (b), 1.0f - proc.paramValue (paintBandPid (b))); repaint(); };
+    addAndMakeVisible (reset);
+    addAndMakeVisible (invert);
+}
+
+void SpectralPaintView::resized()
+{
+    auto r = getLocalBounds();
+    auto buttons = r.removeFromRight (78);
+    reset.setBounds (buttons.removeFromTop (buttons.getHeight() / 2).reduced (4, 6));
+    invert.setBounds (buttons.reduced (4, 6));
+    area = r.reduced (2, 2).withTrimmedBottom (14);
+}
+
+int SpectralPaintView::bandAt (float x) const
+{
+    const float w = (float) area.getWidth() / (float) kPaintBands;
+    return juce::jlimit (0, kPaintBands - 1, (int) ((x - (float) area.getX()) / w));
+}
+
+void SpectralPaintView::setBand (int b, float v)
+{
+    if (auto* prm = proc.state.getParameter (spec (paintBandPid (b)).id))
+    {
+        if (touched.insert (b).second) prm->beginChangeGesture();
+        prm->setValueNotifyingHost (prm->convertTo0to1 (juce::jlimit (0.0f, 1.0f, v)));
+    }
+}
+
+void SpectralPaintView::paintAt (juce::Point<float> pos)
+{
+    const int b = bandAt (pos.x);
+    const float v = std::round ((1.0f - (pos.y - (float) area.getY()) / (float) std::max (1, area.getHeight())) * 20.0f) / 20.0f;
+    if (lastBand >= 0 && std::abs (b - lastBand) > 1)
+    {
+        const int dir = b > lastBand ? 1 : -1;
+        for (int k = lastBand + dir; k != b; k += dir)
+            setBand (k, juce::jmap ((float) (k - lastBand), 0.0f, (float) (b - lastBand), lastValue, v));
+    }
+    setBand (b, v);
+    lastBand = b; lastValue = v;
+    repaint (area);
+}
+
+void SpectralPaintView::mouseDown (const juce::MouseEvent& e) { if (area.contains (e.getPosition())) { lastBand = -1; paintAt (e.position); } }
+void SpectralPaintView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (lastBand < 0 && ! area.contains (e.getMouseDownPosition())) return;
+    paintAt (e.position.withY (juce::jlimit ((float) area.getY(), (float) area.getBottom(), e.position.y)));
+}
+void SpectralPaintView::mouseUp (const juce::MouseEvent&)
+{
+    for (int b : touched) if (auto* prm = proc.state.getParameter (spec (paintBandPid (b)).id)) prm->endChangeGesture();
+    touched.clear();
+    lastBand = -1;
+}
+void SpectralPaintView::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    if (! area.contains (e.getPosition())) return;
+    const int b = bandAt (e.position.x);
+    if (auto* prm = proc.state.getParameter (spec (paintBandPid (b)).id)) { prm->beginChangeGesture(); prm->setValueNotifyingHost (1.0f); prm->endChangeGesture(); }
+    repaint (area);
+}
+
+void SpectralPaintView::paint (juce::Graphics& g)
+{
+    g.setColour (theme::panelHi);
+    g.fillRoundedRectangle (area.toFloat(), 5.0f);
+    const auto colour = theme::familyColour (MT_Ectoplasm);
+    const float w = (float) area.getWidth() / (float) kPaintBands;
+    for (int b = 0; b < kPaintBands; ++b)
+    {
+        auto bar = juce::Rectangle<float> ((float) area.getX() + w * (float) b, (float) area.getY(), w, (float) area.getHeight()).reduced (1.5f, 3.0f);
+        // The live input level behind (dim), the paint over it.
+        const float lvl = proc.engine.feed.ectoBands[(size_t) b].load();
+        g.setColour (theme::text.withAlpha (0.16f));
+        g.fillRoundedRectangle (bar.withTop (bar.getBottom() - bar.getHeight() * lvl), 2.0f);
+        const float v = proc.paramValue (paintBandPid (b));
+        g.setColour (colour.withAlpha (0.75f));
+        g.fillRoundedRectangle (bar.withTop (bar.getBottom() - bar.getHeight() * v).reduced (bar.getWidth() * 0.18f, 0.0f), 2.0f);
+    }
+    // Frequency labels under the bands.
+    g.setColour (theme::textDim);
+    g.setFont (theme::font (9.5f));
+    for (float hz : { 50.0f, 200.0f, 1000.0f, 5000.0f, 15000.0f })
+    {
+        const float pos = std::log (hz / 20.0f) / std::log (1000.0f) * (float) kPaintBands;
+        const int x = area.getX() + (int) (pos * w);
+        g.drawText (hz >= 1000.0f ? juce::String (hz / 1000.0f, 0) + "k" : juce::String ((int) hz), x - 20, area.getBottom() + 1, 40, 12, juce::Justification::centred);
+    }
+}
+
+void SpectralPaintView::refresh()
+{
+    bool changed = false;
+    for (int b = 0; b < kPaintBands; ++b)
+    {
+        const float l = proc.engine.feed.ectoBands[(size_t) b].load(), v = proc.paramValue (paintBandPid (b));
+        changed |= std::abs (l - shownLevel[(size_t) b]) > 0.01f || std::abs (v - shownPaint[(size_t) b]) > 1.0e-4f;
+        shownLevel[(size_t) b] = l; shownPaint[(size_t) b] = v;
+    }
+    if (changed) repaint (area.expanded (0, 14));
+}
+
+// =============================================================================
+// BandSplitBox (1.5)
+// =============================================================================
+BandSplitBox::BandSplitBox (GhostProcessor& p)
+{
+    for (auto [slider, pid] : { std::pair<juce::Slider*, int> { &low, GL_XOVER_LOW }, { &high, GL_XOVER_HIGH } })
+    {
+        slider->setSliderStyle (juce::Slider::LinearHorizontal);
+        slider->setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        slider->setDoubleClickReturnValue (true, (double) spec (pid).def);
+        slider->setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+        slider->textFromValueFunction = [pid] (double v) { return formatValue (pid, (float) v); };
+        slider->valueFromTextFunction = [pid] (const juce::String& t) { return (double) parseValue (pid, t); };
+        slider->setTooltip (pid == GL_XOVER_LOW ? "Band Feed: where the Lows end and the Mids begin (every slot on a band uses it). Drag left or right; double-click for 250 Hz."
+                                                : "Band Feed: where the Mids end and the Highs begin (every slot on a band uses it). Drag left or right; double-click for 2.5 kHz.");
+        addAndMakeVisible (*slider);
+    }
+    lowAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.state, spec (GL_XOVER_LOW).id, low);
+    highAtt = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (p.state, spec (GL_XOVER_HIGH).id, high);
+}
+
+void BandSplitBox::resized()
+{
+    auto r = getLocalBounds();
+    r.removeFromLeft (44);
+    low.setBounds (r.removeFromLeft (r.getWidth() / 2).reduced (2, 3));
+    high.setBounds (r.reduced (2, 3));
+}
+
+void BandSplitBox::ValueBox::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (theme::panelHi);
+    g.fillRoundedRectangle (r, 4.0f);
+    g.setColour (isMouseOverOrDragging() ? theme::ecto : theme::line);
+    g.drawRoundedRectangle (r, 4.0f, 1.0f);
+    g.setColour (theme::text);
+    g.setFont (theme::font (12.0f, true));
+    g.drawText (getTextFromValue (getValue()), getLocalBounds(), juce::Justification::centred);
+}
+
+void BandSplitBox::paint (juce::Graphics& g)
+{
+    theme::drawLabel (g, "Bands", getLocalBounds().removeFromLeft (44), juce::Justification::centredLeft);
+}
+
+// =============================================================================
 // ModulePanel
 // =============================================================================
-ModulePanel::ModulePanel (GhostProcessor& p) : proc (p) {}
+ModulePanel::ModulePanel (GhostProcessor& p) : proc (p)
+{
+    paintButton.setClickingTogglesState (true);
+    paintButton.setTooltip ("Spectral Paint: choose which frequencies Ectoplasm freezes and smears.");
+    paintButton.getProperties().set ("accent", (juce::int64) theme::familyColour (MT_Ectoplasm).getARGB());
+    paintButton.onClick = [this] { painting = paintButton.getToggleState(); rebuild(); };
+    addChildComponent (paintButton);
+}
+
+bool ModulePanel::feedIsBand() const
+{
+    if (shownType <= MT_None) return false;
+    for (int pid : paramsForModule (shownType))
+        if (juce::String (spec (pid).id).endsWith ("_feed")) return (int) proc.paramValue (pid) >= FM_Lows;
+    return false;
+}
 
 void ModulePanel::rebuild()
 {
@@ -263,6 +438,9 @@ void ModulePanel::rebuild()
     knobs.clear();
     pickers.clear();
     bypass.reset();
+    split.reset();
+    paintView.reset();
+    paintButton.setVisible (false);
     shownSlot = proc.ui.selectedSlot;
     shownType = (int) proc.paramValue (slotTypePid (shownSlot));
 
@@ -290,13 +468,30 @@ void ModulePanel::rebuild()
         bypass = std::make_unique<ParamToggle> (proc, slotBypassPid (shownSlot), "BYPASS");
         bypass->getProperties().set ("accent", (juce::int64) theme::danger.getARGB());
         addAndMakeVisible (*bypass);
+        split = std::make_unique<BandSplitBox> (proc);
+        addChildComponent (*split);
+        shownSplit = feedIsBand();
+        split->setVisible (shownSplit);
+        paintButton.setVisible (shownType == MT_Ectoplasm);
+        if (shownType != MT_Ectoplasm) painting = false;
+        paintButton.setToggleState (painting, juce::dontSendNotification);
+        if (painting)
+        {
+            paintView = std::make_unique<SpectralPaintView> (proc);
+            addAndMakeVisible (*paintView);
+            resized();
+            repaint();
+            return;
+        }
+        paintView.reset();
         for (int pid : paramsForModule (shownType))
         {
             const auto& sp = spec (pid);
             if (juce::String (sp.id).endsWith ("_feed"))
             {
                 auto* c = new ParamCombo (proc, pid, "Feed");
-                c->box.setTooltip ("Full: the whole signal. Transients: only the hits. Sustain: everything except the hits.");
+                c->box.setTooltip ("Full: the whole signal. Transients: only the hits. Sustain: everything except the hits. "
+                                   "Lows, Mids, Highs: one band (the split is set beside the module name).");
                 c->setComponentID ("feed");
                 addAndMakeVisible (controls.add (c));
             }
@@ -345,6 +540,8 @@ void ModulePanel::resized()
         return;
     }
     if (bypass) bypass->setBounds (head.removeFromRight (78).reduced (0, 2));
+    layoutHeader (head);
+    if (paintView != nullptr) { paintView->setBounds (r.withTrimmedTop (4)); return; }
 
     // Left column(s): Feed, choices and toggles. Right: knobs (one or two rows).
     juce::Array<juce::Component*> side;
@@ -371,6 +568,12 @@ void ModulePanel::resized()
         knobs[i]->setBounds (r.getX() + (i % perRow) * kw, r.getY() + (i / perRow) * kh, kw, kh);
 }
 
+void ModulePanel::layoutHeader (juce::Rectangle<int>& head)
+{
+    if (paintButton.isVisible()) { head.removeFromRight (4); paintButton.setBounds (head.removeFromRight (70).reduced (0, 2)); }
+    if (split != nullptr && split->isVisible()) { head.removeFromRight (6); split->setBounds (head.removeFromRight (210)); }
+}
+
 void ModulePanel::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().reduced (12, 8);
@@ -385,7 +588,8 @@ void ModulePanel::paint (juce::Graphics& g)
     const auto status = statusLine();
     g.drawText (t > 0 ? (status.isNotEmpty() ? status : juce::String (moduleInfo (t).tagline))
                       : juce::String ("Choose a module. Spirit modules haunt; Body modules are everyday tools."),
-                head.withTrimmedRight (t > 0 ? 90 : 0), juce::Justification::centredLeft, true);
+                head.withTrimmedRight (t > 0 ? 90 + (paintButton.isVisible() ? 74 : 0) + (split != nullptr && split->isVisible() ? 216 : 0) : 0),
+                juce::Justification::centredLeft, true);
     if (t <= 0)
     {
         r.removeFromTop (6);
@@ -410,6 +614,14 @@ void ModulePanel::refresh()
     if (proc.ui.selectedSlot != shownSlot || (int) proc.paramValue (slotTypePid (proc.ui.selectedSlot)) != shownType)
         rebuild();
     for (auto* k : knobs) k->refresh();
+    if (paintView != nullptr) paintView->refresh();
+    if (split != nullptr && feedIsBand() != shownSplit)
+    {
+        shownSplit = feedIsBand();
+        split->setVisible (shownSplit);
+        resized();
+        repaint();
+    }
     if (shownType == MT_Casket)
     {
         const int gr = (int) std::lround (GuiFeed::get (proc.engine.feed.casketGr) * 10.0f), key = proc.engine.feed.casketKey.load();
@@ -477,6 +689,21 @@ public:
             g.setFont (theme::font (10.5f));
             g.setColour (theme::textDim);
             g.drawText (bypassed ? "BYPASSED" : (moduleInfo (type).spirit ? "SPIRIT" : "BODY"), inner, juce::Justification::centredTop);
+        }
+        // 1.5: Casket's gain reduction, a bar in the top row between the slot number and the
+        // power dot, filling from the right (0 to 18 dB).
+        if (type == MT_Casket && ! bypassed)
+        {
+            const float x0 = proc.isSlotLocked (slot) ? 42.0f : 24.0f;   // clear of the padlock
+            auto meter = juce::Rectangle<float> (r.getX() + x0, r.getY() + 10.0f, r.getWidth() - x0 - 24.0f, 4.0f);
+            g.setColour (theme::line.withAlpha (0.8f));
+            g.fillRoundedRectangle (meter, 2.0f);
+            const float frac = juce::jlimit (0.0f, 1.0f, gr / 18.0f);
+            if (frac > 0.005f)
+            {
+                g.setColour (fam);
+                g.fillRoundedRectangle (meter.withTrimmedLeft (meter.getWidth() * (1.0f - frac)), 2.0f);
+            }
         }
     }
 
@@ -554,9 +781,10 @@ public:
         const float l = proc.engine.feed.slotLevel[(size_t) slot].load();
         const int type = (int) proc.paramValue (slotTypePid (slot));
         const bool byp = proc.paramValue (slotBypassPid (slot)) >= 0.5f;
-        if (std::abs (l - level) > 0.02f || type != shownType || byp != shownBypass)
+        const float g = type == MT_Casket ? GuiFeed::get (proc.engine.feed.casketGr) : 0.0f;
+        if (std::abs (l - level) > 0.02f || type != shownType || byp != shownBypass || std::abs (g - gr) > 0.25f)
         {
-            level = l; shownType = type; shownBypass = byp;
+            level = l; shownType = type; shownBypass = byp; gr = g;
             repaint();
         }
     }
@@ -566,7 +794,7 @@ private:
     ChainStrip& owner;
     const int slot;
     juce::Rectangle<float> power;
-    float level = 0;
+    float level = 0, gr = 0;
     int shownType = -1;
     bool shownBypass = false, dropHover = false;
 };
@@ -725,24 +953,28 @@ RitualPanel::RitualPanel (GhostProcessor& p)
     chip.setTooltip ("Ritual: drag onto any knob to move it with the pattern, step by step, locked to the beat.");
     chip2.setTooltip ("Ritual 2: a second pattern with its own rate and length. Give it 12 steps against Ritual's 16 for a polyrhythm.");
     for (auto* c : std::initializer_list<juce::Component*> { &chip, &chip2, &rate, &rate2, &steps, &glide, &swing, &steps2, &glide2, &swing2,
-                                                             &random, &reset, &laneA, &laneB, &levelView, &chanceViewButton })
+                                                             &random, &reset, &laneA, &laneB, &levelView, &chanceViewButton, &ratchetViewButton })
         addAndMakeVisible (c);
-    laneA.setTooltip ("Show and draw Ritual.");
-    laneB.setTooltip ("Show and draw Ritual 2.");
+    laneA.setTooltip ("Show and draw Ritual (lane 1).");
+    laneB.setTooltip ("Show and draw Ritual 2 (lane 2).");
+    ratchetViewButton.setTooltip ("Draw each step's ratchets: 1 to 4 pulses within the step, for rolls and stutters (higher is more).");
+    ratchetViewButton.onClick = [this] { setView (ViewRatchet); };
     levelView.setTooltip ("Draw each step's value.");
     chanceViewButton.setTooltip ("Draw each step's chance: at 100% it always plays; lower, it is sometimes skipped and the last value holds. "
                                  "The same steps are skipped on every pass (they follow the Seed), so a bounce matches playback.");
     laneA.onClick = [this] { showLane (0); };
     laneB.onClick = [this] { showLane (1); };
-    levelView.onClick = [this] { setChanceView (false); };
-    chanceViewButton.onClick = [this] { setChanceView (true); };
-    random.setTooltip ("Draw a new pattern for this lane (in the Chance view: new chances).");
-    reset.setTooltip ("Back to this lane's default pattern (in the Chance view: every step at 100%).");
+    levelView.onClick = [this] { setView (ViewLevel); };
+    chanceViewButton.onClick = [this] { setView (ViewChance); };
+    random.setTooltip ("Draw a new pattern for this lane (in the Chance view: new chances; in the Ratchet view: a few rolls).");
+    reset.setTooltip ("Back to this lane's default pattern (in the Chance view: every step at 100%; in the Ratchet view: no ratchets).");
     random.onClick = [this]
     {
         juce::Random r;
         for (int s = 0; s < kRitualSteps; ++s)
-            proc.setParamValue (drawnPid (s), chanceView ? (r.nextFloat() < 0.5f ? 1.0f : 0.4f + 0.6f * r.nextFloat()) : r.nextFloat());
+            proc.setParamValue (drawnPid (s), view == ViewChance ? (r.nextFloat() < 0.5f ? 1.0f : 0.4f + 0.6f * r.nextFloat())
+                                            : view == ViewRatchet ? (r.nextFloat() < 0.75f ? 1.0f : (float) (2 + r.nextInt (3)))
+                                                                  : r.nextFloat());
         repaint();
     };
     reset.onClick = [this]
@@ -768,8 +1000,9 @@ void RitualPanel::showLane (int l)
 
 void RitualPanel::updateModeButtons()
 {
-    levelView.setToggleState (! chanceView, juce::dontSendNotification);
-    chanceViewButton.setToggleState (chanceView, juce::dontSendNotification);
+    levelView.setToggleState (view == ViewLevel, juce::dontSendNotification);
+    chanceViewButton.setToggleState (view == ViewChance, juce::dontSendNotification);
+    ratchetViewButton.setToggleState (view == ViewRatchet, juce::dontSendNotification);
 }
 
 void RitualPanel::resized()
@@ -779,13 +1012,15 @@ void RitualPanel::resized()
     const auto chipBox = head.removeFromRight (96).reduced (3, 2);
     chip.setBounds (chipBox);
     chip2.setBounds (chipBox);
-    laneA.setBounds (head.removeFromLeft (70).reduced (0, 3));
-    head.removeFromLeft (4);
-    laneB.setBounds (head.removeFromLeft (78).reduced (0, 3));
-    head.removeFromLeft (16);
-    levelView.setBounds (head.removeFromLeft (62).reduced (0, 3));
-    head.removeFromLeft (4);
-    chanceViewButton.setBounds (head.removeFromLeft (70).reduced (0, 3));
+    laneA.setBounds (head.removeFromLeft (58).reduced (0, 3));
+    head.removeFromLeft (3);
+    laneB.setBounds (head.removeFromLeft (58).reduced (0, 3));
+    head.removeFromLeft (10);
+    levelView.setBounds (head.removeFromLeft (52).reduced (0, 3));
+    head.removeFromLeft (3);
+    chanceViewButton.setBounds (head.removeFromLeft (60).reduced (0, 3));
+    head.removeFromLeft (3);
+    ratchetViewButton.setBounds (head.removeFromLeft (head.getWidth() - 4).reduced (0, 3));
     r.removeFromTop (6);
     auto controls = r.removeFromBottom (92);
     const auto rateBox = controls.removeFromLeft (96).withSizeKeepingCentre (96, 48);
@@ -818,7 +1053,7 @@ void RitualPanel::setStep (int step, float value)
     if (auto* prm = proc.state.getParameter (spec (pid).id))
     {
         if (touched.insert (pid).second) prm->beginChangeGesture();
-        prm->setValueNotifyingHost (prm->convertTo0to1 (juce::jlimit (0.0f, 1.0f, value)));
+        prm->setValueNotifyingHost (prm->convertTo0to1 (view == ViewRatchet ? juce::jlimit (1.0f, 4.0f, value) : juce::jlimit (0.0f, 1.0f, value)));
     }
 }
 
@@ -826,7 +1061,8 @@ void RitualPanel::drawAt (juce::Point<float> pos)
 {
     const int s = stepAt (pos.x);
     float v = 1.0f - (pos.y - (float) grid.getY()) / (float) std::max (1, grid.getHeight());
-    if (chanceView) v = std::round (v * 20.0f) / 20.0f;   // chances in 5% steps: 100% is easy to hit
+    if (view == ViewChance) v = std::round (v * 20.0f) / 20.0f;   // chances in 5% steps: 100% is easy to hit
+    if (view == ViewRatchet) v = 1.0f + std::round (juce::jlimit (0.0f, 1.0f, v) * 3.0f);   // 1 to 4
     // Fill the steps crossed between two mouse events, so a fast drag leaves no gaps.
     if (lastDrawStep >= 0 && std::abs (s - lastDrawStep) > 1)
     {
@@ -886,10 +1122,21 @@ void RitualPanel::paint (juce::Graphics& g)
     {
         auto bar = juce::Rectangle<float> ((float) grid.getX() + w * (float) s, (float) grid.getY(), w, (float) grid.getHeight()).reduced (2.0f, 4.0f);
         const float v = proc.paramValue (ritualLaneStepPid (ln, s)), ch = proc.paramValue (ritualLaneChancePid (ln, s));
+        const int rat = (int) proc.paramValue (ritualLaneRatchetPid (ln, s));
         const bool active = s < count, playing = active && s == shownStep;
         g.setColour (theme::line.withAlpha (active ? 0.9f : 0.35f));
         g.drawRoundedRectangle (bar, 3.0f, 1.0f);
-        if (chanceView)
+        if (view == ViewRatchet)
+        {
+            // The level faintly behind; the ratchets as stacked blocks (1 to 4).
+            g.setColour (colour.withAlpha (active ? 0.22f : 0.08f));
+            g.fillRoundedRectangle (bar.withTop (bar.getBottom() - bar.getHeight() * v), 3.0f);
+            const float bh = bar.getHeight() / 4.0f;
+            g.setColour (theme::text.withAlpha (! active ? 0.15f : (playing ? 0.95f : 0.6f)));
+            for (int k = 0; k < rat; ++k)
+                g.fillRoundedRectangle (juce::Rectangle<float> (bar.getX(), bar.getBottom() - bh * (float) (k + 1), bar.getWidth(), bh).reduced (bar.getWidth() * 0.2f, 2.0f), 2.0f);
+        }
+        else if (view == ViewChance)
         {
             // The level stays faintly behind; the chance is drawn over it.
             g.setColour (colour.withAlpha (active ? 0.22f : 0.08f));
@@ -909,6 +1156,14 @@ void RitualPanel::paint (juce::Graphics& g)
             g.setColour (colour.withAlpha (! active ? 0.18f : (playing && ! skipped ? 1.0f : 0.6f)));
             g.fillRoundedRectangle (bar.withTop (bar.getBottom() - bar.getHeight() * v), 3.0f);
             if (skipped) { g.setColour (theme::text.withAlpha (0.8f)); g.drawRoundedRectangle (bar.reduced (1.0f), 3.0f, 1.5f); }
+            // A ratcheted step: small ticks at the bottom, one per pulse.
+            if (active && rat > 1)
+            {
+                g.setColour (theme::text.withAlpha (0.75f));
+                const float tw = bar.getWidth() / (float) (rat * 2 + 1);
+                for (int k = 0; k < rat; ++k)
+                    g.fillRect (juce::Rectangle<float> (bar.getX() + tw * (float) (2 * k + 1), bar.getBottom() - 6.0f, tw, 3.0f));
+            }
             // A step that can be skipped: a small ring at the top, fuller the likelier it plays.
             if (active && ch < 0.995f)
             {
@@ -926,7 +1181,7 @@ void RitualPanel::paint (juce::Graphics& g)
         }
     }
     // The live source value (with Glide) as a line across the grid.
-    if (! chanceView)
+    if (view == ViewLevel)
     {
         const float live = ln == 0 ? proc.engine.feed.ritual.load() : proc.engine.feed.ritual2.load();
         g.setColour (theme::text.withAlpha (0.55f));
@@ -949,9 +1204,12 @@ void RitualPanel::refresh()
     for (int s = 0; s < kRitualSteps; ++s)
     {
         const float v = proc.paramValue (ritualLaneStepPid (ln, s)), c = proc.paramValue (ritualLaneChancePid (ln, s));
-        changed |= std::abs (v - shownValue[(size_t) s]) > 1.0e-4f || std::abs (c - shownChance[(size_t) s]) > 1.0e-4f;
+        const float rt = proc.paramValue (ritualLaneRatchetPid (ln, s));
+        changed |= std::abs (v - shownValue[(size_t) s]) > 1.0e-4f || std::abs (c - shownChance[(size_t) s]) > 1.0e-4f
+                   || std::abs (rt - shownRatchet[(size_t) s]) > 1.0e-4f;
         shownValue[(size_t) s] = v;
         shownChance[(size_t) s] = c;
+        shownRatchet[(size_t) s] = rt;
     }
     shownStep = step; shownSteps = count; shownPlays = plays;
     const float live = ln == 0 ? proc.engine.feed.ritual.load() : proc.engine.feed.ritual2.load();
@@ -1185,6 +1443,139 @@ void OutputPanel::refresh()
 // =============================================================================
 // TopBar
 // =============================================================================
+// =============================================================================
+// PresetBrowser (1.5): type to filter every preset by name and category
+// =============================================================================
+namespace
+{
+class PresetBrowser final : public juce::Component, private juce::ListBoxModel, private juce::TextEditor::Listener
+{
+public:
+    explicit PresetBrowser (GhostProcessor& p, const juce::String& query = {}) : proc (p)
+    {
+        search.setText (query, false);
+        const auto& list = factoryPresets();
+        for (int i = 0; i < (int) list.size(); ++i) all.push_back ({ list[(size_t) i].name, list[(size_t) i].category, i, {} });
+        for (auto& f : proc.userPresets()) all.push_back ({ f.getFileNameWithoutExtension(), "User", -1, f });
+        search.setTextToShowWhenEmpty ("Search presets (name or category)", theme::textDim);
+        search.setColour (juce::TextEditor::backgroundColourId, theme::panelHi);
+        search.setColour (juce::TextEditor::textColourId, theme::text);
+        search.setColour (juce::TextEditor::outlineColourId, theme::line);
+        search.setColour (juce::TextEditor::focusedOutlineColourId, theme::ecto);
+        search.addListener (this);
+        list_.setModel (this);
+        list_.setRowHeight (24);
+        list_.setColour (juce::ListBox::backgroundColourId, theme::panel);
+        folder.setTooltip ("Open the folder where your own presets are saved.");
+        folder.onClick = [] { userPresetFolder().createDirectory(); userPresetFolder().startAsProcess(); };
+        for (auto* c : std::initializer_list<juce::Component*> { &search, &list_, &folder }) addAndMakeVisible (c);
+        filter();
+        setSize (400, 440);
+    }
+
+    void visibilityChanged() override
+    {
+        if (isShowing()) juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<juce::TextEditor> (&search)] { if (safe) safe->grabKeyboardFocus(); });
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (8);
+        search.setBounds (r.removeFromTop (28));
+        r.removeFromTop (6);
+        folder.setBounds (r.removeFromBottom (26).removeFromRight (190));
+        r.removeFromBottom (6);
+        list_.setBounds (r);
+    }
+
+    void paint (juce::Graphics& g) override { g.fillAll (theme::panel); }
+
+private:
+    struct Entry { juce::String name, category; int factory; juce::File file; };
+
+    void filter()
+    {
+        shown.clear();
+        const auto words = juce::StringArray::fromTokens (search.getText().trim(), " ", "");
+        for (int i = 0; i < (int) all.size(); ++i)
+        {
+            bool ok = true;
+            for (auto& w : words)
+                ok &= all[(size_t) i].name.containsIgnoreCase (w) || all[(size_t) i].category.containsIgnoreCase (w);
+            if (ok) shown.push_back (i);
+        }
+        list_.updateContent();
+        list_.repaint();
+        const auto current = proc.getPresetName();
+        for (int r = 0; r < (int) shown.size(); ++r)
+            if (all[(size_t) shown[(size_t) r]].name == current) { list_.selectRow (r, false, true); return; }
+        if (! shown.empty() && words.size() > 0) list_.selectRow (0, false, true);
+    }
+
+    void load (int row, bool close)
+    {
+        if (! juce::isPositiveAndBelow (row, (int) shown.size())) return;
+        const auto& e = all[(size_t) shown[(size_t) row]];
+        if (e.factory >= 0) proc.loadFactoryPreset (e.factory);
+        else proc.loadUserPreset (e.file);
+        list_.repaint();
+        if (close)
+            if (auto* box = findParentComponentOfClass<juce::CallOutBox>()) box->dismiss();
+    }
+
+    // ListBoxModel
+    int getNumRows() override { return (int) shown.size(); }
+    void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool selected) override
+    {
+        if (! juce::isPositiveAndBelow (row, (int) shown.size())) return;
+        const auto& e = all[(size_t) shown[(size_t) row]];
+        if (selected) { g.setColour (theme::panelHi); g.fillRect (0, 0, w, h); }
+        const bool current = e.name == proc.getPresetName();
+        g.setColour (current ? theme::ecto : theme::text);
+        g.setFont (theme::font (13.0f, current));
+        g.drawText (e.name, 10, 0, w - 160, h, juce::Justification::centredLeft, true);
+        g.setColour (theme::textDim);
+        g.setFont (theme::font (11.0f));
+        g.drawText (e.category, w - 150, 0, 142, h, juce::Justification::centredRight, true);
+    }
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override { load (row, false); }   // one click: hear it
+    void returnKeyPressed (int row) override { load (row, true); }
+
+    // TextEditor::Listener
+    void textEditorTextChanged (juce::TextEditor&) override { filter(); }
+    void textEditorReturnKeyPressed (juce::TextEditor&) override { load (list_.getSelectedRow(), true); }
+    void textEditorEscapeKeyPressed (juce::TextEditor&) override
+    {
+        if (auto* box = findParentComponentOfClass<juce::CallOutBox>()) box->dismiss();
+    }
+    bool keyPressed (const juce::KeyPress& k) override
+    {
+        // Up and Down move through the results while typing.
+        if (k == juce::KeyPress::upKey || k == juce::KeyPress::downKey)
+        {
+            const int next = juce::jlimit (0, (int) shown.size() - 1, list_.getSelectedRow() + (k == juce::KeyPress::upKey ? -1 : 1));
+            list_.selectRow (next);
+            return true;
+        }
+        return false;
+    }
+
+    GhostProcessor& proc;
+    juce::TextEditor search;
+    juce::ListBox list_;
+    juce::TextButton folder { "OPEN USER PRESET FOLDER" };
+    std::vector<Entry> all;
+    std::vector<int> shown;
+public:
+    int resultCount() const { return (int) shown.size(); }
+};
+} // namespace
+
+std::unique_ptr<juce::Component> makePresetBrowser (GhostProcessor& p, const juce::String& query)
+{
+    return std::make_unique<PresetBrowser> (p, query);
+}
+
 TopBar::TopBar (GhostProcessor& p) : proc (p), afterlife (p, GL_AFTERLIFE, "AFTERLIFE")
 {
     for (auto* b : { &prev, &next, &presetButton, &save, &slotA, &slotB, &copy, &reseed, &settings, &easyButton, &proButton })
@@ -1192,7 +1583,17 @@ TopBar::TopBar (GhostProcessor& p) : proc (p), afterlife (p, GL_AFTERLIFE, "AFTE
     addAndMakeVisible (afterlife);
     prev.onClick = [this] { step (-1); };
     next.onClick = [this] { step (1); };
-    presetButton.onClick = [this] { showPresetMenu(); };
+    // 1.5: a click opens the search browser; a right-click opens the category menu, as before.
+    presetButton.onClick = [this]
+    {
+        // Inside the editor: it takes the editor's look (and theme) and closes with it.
+        auto* top = getTopLevelComponent();
+        juce::CallOutBox::launchAsynchronously (makePresetBrowser (proc), top->getLocalArea (&presetButton, presetButton.getLocalBounds()), top);
+    };
+    presetButton.setComponentID ("presetButton");
+    presetButton.setTooltip ("Presets: click to search by name or category (one click on a result plays it, Enter closes). Right-click for the category menu.");
+    presetButton.addMouseListener (&presetRightClick, false);
+    presetRightClick.onRightClick = [this] { showPresetMenu(); };
     save.onClick = [this] { savePreset(); };
 
     // A/B compare + morph. The slots and the morph position are session state

@@ -13,6 +13,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <vector>
+#include <cmath>
 
 namespace ghost
 {
@@ -35,12 +36,14 @@ enum ModuleType : int
     MT_Rigor,                                                                // Body (1.3)
     MT_Casket,                                                               // Body (1.4)
     MT_Grave,                                                                // Body (1.4)
+    MT_Wraith,                                                               // Spirit (1.5)
+    MT_Doppelganger,                                                         // Spirit (1.5)
     MT_Count
 };
 
 constexpr int G = -1; // global (not owned by a module)
 
-#define GHOST_FEED  "Full|Transients|Sustain"
+#define GHOST_FEED  "Full|Transients|Sustain|Lows|Mids|Highs"   /* 1.5: the bands appended */
 #define GHOST_NOTES "Free|1/32|1/16T|1/16|1/16D|1/8T|1/8|1/8D|1/4T|1/4|1/4D|1/2|1/1"
 #define GHOST_LFOSYNC "Free|4 Bars|2 Bars|1 Bar|1/2|1/4|1/8|1/16"
 
@@ -401,7 +404,95 @@ constexpr int G = -1; // global (not owned by a module)
     X(R2_C13, "r2_c13", "Ritual 2 Chance 13", Float, 0, 1, 1, 0, "%", G, F0, "") \
     X(R2_C14, "r2_c14", "Ritual 2 Chance 14", Float, 0, 1, 1, 0, "%", G, F0, "") \
     X(R2_C15, "r2_c15", "Ritual 2 Chance 15", Float, 0, 1, 1, 0, "%", G, F0, "") \
-    X(R2_C16, "r2_c16", "Ritual 2 Chance 16", Float, 0, 1, 1, 0, "%", G, F0, "")
+    X(R2_C16, "r2_c16", "Ritual 2 Chance 16", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    /* ======== Added in 1.5 (appended) ======== */ \
+    /* ---- Wraith (reverse swell) ---- */ \
+    X(WR_TRIGGER, "wr_trigger",   "Trigger",      Choice, 0, 1, 0, 0, "", MT_Wraith, F0, "Beat|Hits") \
+    X(WR_LENGTH,  "wr_length",    "Length",       Choice, 0, 1, 1, 0, "", MT_Wraith, F0, "1/8|1/4|1/2|1 Bar") \
+    X(WR_SIZE,    "wr_size",      "Size",         Float, 0, 1, 0.6f, 0, "%", MT_Wraith, FM, "") \
+    X(WR_RISE,    "wr_rise",      "Rise",         Float, 0, 1, 0.5f, 0, "%", MT_Wraith, FM, "") \
+    X(WR_TONE,    "wr_tone",      "Tone",         Float, 400, 20000, 6000, 3000, "Hz", MT_Wraith, FM, "") \
+    X(WR_SENS,    "wr_sens",      "Sensitivity",  Float, 0, 1, 0.5f, 0, "%", MT_Wraith, FM, "") \
+    X(WR_FEED,    "wr_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Wraith, F0, GHOST_FEED) \
+    X(WR_MIX,     "wr_mix",       "Mix",          Float, 0, 1, 0.5f, 0, "%", MT_Wraith, FM, "") \
+    /* ---- Doppelganger (a drifting double) ---- */ \
+    X(DG_DELAY,   "dg_delay",     "Delay",        Float, 20, 400, 90, 100, "ms", MT_Doppelganger, FM, "") \
+    X(DG_DETUNE,  "dg_detune",    "Detune",       Float, 0, 50, 12, 0, "ct", MT_Doppelganger, FM, "") \
+    X(DG_DRIFT,   "dg_drift",     "Drift",        Float, 0, 1, 0.4f, 0, "%", MT_Doppelganger, FM, "") \
+    X(DG_WANDER,  "dg_wander",    "Wander",       Float, 0, 1, 0.6f, 0, "%", MT_Doppelganger, FM, "") \
+    X(DG_LATE,    "dg_late",      "Late Answer",  Float, 0, 1, 0.2f, 0, "%", MT_Doppelganger, FM, "") \
+    X(DG_TONE,    "dg_tone",      "Tone",         Float, 400, 20000, 9000, 3000, "Hz", MT_Doppelganger, FM, "") \
+    X(DG_FEED,    "dg_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Doppelganger, F0, GHOST_FEED) \
+    X(DG_MIX,     "dg_mix",       "Mix",          Float, 0, 1, 0.4f, 0, "%", MT_Doppelganger, FM, "") \
+    /* ---- Band Feed crossovers (every slot) ---- */ \
+    X(GL_XOVER_LOW,  "xover_low",  "Band Split Low",  Float, 40, 1000, 250, 200, "Hz", G, F0, "") \
+    X(GL_XOVER_HIGH, "xover_high", "Band Split High", Float, 1000, 12000, 2500, 3000, "Hz", G, F0, "") \
+    /* ---- Spectral Paint (Ectoplasm, 32 bands 20 Hz - 20 kHz; 100% = as 1.4) ---- */ \
+    X(EP_B1, "ecto_paint1", "Paint Band 1", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B2, "ecto_paint2", "Paint Band 2", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B3, "ecto_paint3", "Paint Band 3", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B4, "ecto_paint4", "Paint Band 4", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B5, "ecto_paint5", "Paint Band 5", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B6, "ecto_paint6", "Paint Band 6", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B7, "ecto_paint7", "Paint Band 7", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B8, "ecto_paint8", "Paint Band 8", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B9, "ecto_paint9", "Paint Band 9", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B10, "ecto_paint10", "Paint Band 10", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B11, "ecto_paint11", "Paint Band 11", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B12, "ecto_paint12", "Paint Band 12", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B13, "ecto_paint13", "Paint Band 13", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B14, "ecto_paint14", "Paint Band 14", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B15, "ecto_paint15", "Paint Band 15", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B16, "ecto_paint16", "Paint Band 16", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B17, "ecto_paint17", "Paint Band 17", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B18, "ecto_paint18", "Paint Band 18", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B19, "ecto_paint19", "Paint Band 19", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B20, "ecto_paint20", "Paint Band 20", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B21, "ecto_paint21", "Paint Band 21", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B22, "ecto_paint22", "Paint Band 22", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B23, "ecto_paint23", "Paint Band 23", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B24, "ecto_paint24", "Paint Band 24", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B25, "ecto_paint25", "Paint Band 25", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B26, "ecto_paint26", "Paint Band 26", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B27, "ecto_paint27", "Paint Band 27", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B28, "ecto_paint28", "Paint Band 28", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B29, "ecto_paint29", "Paint Band 29", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B30, "ecto_paint30", "Paint Band 30", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B31, "ecto_paint31", "Paint Band 31", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    X(EP_B32, "ecto_paint32", "Paint Band 32", Float, 0, 1, 1, 0, "%", G, F0, "") \
+    /* ---- Ritual ratchets (1 = a plain step; 2-4 pulses within the step) ---- */ \
+    X(RT_R1, "rt_r1", "Ritual Ratchet 1", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R2, "rt_r2", "Ritual Ratchet 2", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R3, "rt_r3", "Ritual Ratchet 3", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R4, "rt_r4", "Ritual Ratchet 4", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R5, "rt_r5", "Ritual Ratchet 5", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R6, "rt_r6", "Ritual Ratchet 6", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R7, "rt_r7", "Ritual Ratchet 7", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R8, "rt_r8", "Ritual Ratchet 8", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R9, "rt_r9", "Ritual Ratchet 9", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R10, "rt_r10", "Ritual Ratchet 10", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R11, "rt_r11", "Ritual Ratchet 11", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R12, "rt_r12", "Ritual Ratchet 12", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R13, "rt_r13", "Ritual Ratchet 13", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R14, "rt_r14", "Ritual Ratchet 14", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R15, "rt_r15", "Ritual Ratchet 15", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(RT_R16, "rt_r16", "Ritual Ratchet 16", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R1, "r2_r1", "Ritual 2 Ratchet 1", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R2, "r2_r2", "Ritual 2 Ratchet 2", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R3, "r2_r3", "Ritual 2 Ratchet 3", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R4, "r2_r4", "Ritual 2 Ratchet 4", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R5, "r2_r5", "Ritual 2 Ratchet 5", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R6, "r2_r6", "Ritual 2 Ratchet 6", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R7, "r2_r7", "Ritual 2 Ratchet 7", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R8, "r2_r8", "Ritual 2 Ratchet 8", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R9, "r2_r9", "Ritual 2 Ratchet 9", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R10, "r2_r10", "Ritual 2 Ratchet 10", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R11, "r2_r11", "Ritual 2 Ratchet 11", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R12, "r2_r12", "Ritual 2 Ratchet 12", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R13, "r2_r13", "Ritual 2 Ratchet 13", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R14, "r2_r14", "Ritual 2 Ratchet 14", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R15, "r2_r15", "Ritual 2 Ratchet 15", Int, 1, 4, 1, 0, "", G, F0, "") \
+    X(R2_R16, "r2_r16", "Ritual 2 Ratchet 16", Int, 1, 4, 1, 0, "", G, F0, "")
 
 enum Pid : int
 {
@@ -495,4 +586,12 @@ inline int ritualLaneStepsPid (int lane) { return lane == 0 ? RT_STEPS : R2_STEP
 inline int ritualLaneGlidePid (int lane) { return lane == 0 ? RT_GLIDE : R2_GLIDE; }
 inline int ritualLaneSwingPid (int lane) { return lane == 0 ? RT_SWING : R2_SWING; }
 inline int ritualLaneSource (int lane)   { return lane == 0 ? MS_Ritual : MS_Ritual2; }
+inline int ritualLaneRatchetPid (int lane, int step) { return (lane == 0 ? RT_R1 : R2_R1) + step; }   // 1.5
+// 1.5: Spectral Paint.
+constexpr int kPaintBands = 32;
+inline int paintBandPid (int b) { return EP_B1 + b; }
+/** Lower edge (Hz) of paint band b (b = kPaintBands gives the top, 20 kHz). */
+inline float paintBandEdgeHz (float b) { return 20.0f * std::pow (1000.0f, b / (float) kPaintBands); }
+// 1.5: Feed modes.
+enum FeedMode : int { FM_Full = 0, FM_Transients, FM_Sustain, FM_Lows, FM_Mids, FM_Highs };
 } // namespace ghost
