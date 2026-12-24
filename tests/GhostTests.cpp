@@ -9,6 +9,7 @@
 #include "PluginEditor.h"
 #include "Compat.h"
 #include "dsp/modules/Grave.h"
+#include "dsp/modules/Hollow.h"
 #include <map>
 #include <juce_events/juce_events.h>
 #include <chrono>
@@ -399,6 +400,12 @@ int screenshot (int preset, const juce::String& file, int tab, float manifestAmt
 {
     if (standalone) juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
     auto p = makeProcessor();
+    if (shotFlags.contains ("scenes"))   // 1.6: three stored Scenes, the second one active
+    {
+        for (int k : { 0, 1, 2 }) { p->loadFactoryPreset (preset + k); p->storeScene (k); }
+        p->storeScene (5);
+        p->loadFactoryPreset (preset + 1); p->storeScene (1);
+    }
     p->loadFactoryPreset (preset);
     if (manifestAmt >= 0) p->setParamValue (GL_MANIFEST, manifestAmt);
     p->ui.selectedSlot = slot;
@@ -739,6 +746,9 @@ int changeProbe (int a, int b)
         float m = 0; int where = 0;
         for (int i = at - 16; i < at + 8 * blk; ++i) if (run.d (i) > m) { m = run.d (i); where = i - at; }
         std::printf ("  -> %-24s ratio %.2f, sharpest %.5f at %+d samples\n", factoryPresets()[(size_t) (a + 1 + (int) c)].name.toRawUTF8(), ratio, m, where);
+        if (std::getenv ("GHOST_PROBE_DUMP"))
+            for (int i = at + where - 400; i <= at + where + 40; i += (i < at + where - 20 ? 20 : 1))
+                std::printf ("    %+d: %.6f  d %.6f\n", i - at, run.l[(size_t) i], run.d (i));
     }
     return 0;
 }
@@ -1765,19 +1775,30 @@ void tests15()
         };
         auto* button = dynamic_cast<juce::Button*> (find (*ed, "presetButton"));
         if (button != nullptr) button->triggerClick();
-        for (int k = 0; k < 20; ++k) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
         std::function<juce::CallOutBox* (juce::Component&)> findBox = [&] (juce::Component& c) -> juce::CallOutBox*
         {
             if (auto* b = dynamic_cast<juce::CallOutBox*> (&c)) return b;
             for (auto* k : c.getChildren()) if (auto* f = findBox (*k)) return f;
             return nullptr;
         };
-        auto* box = findBox (*ed);
+        // The box opens asynchronously: wait for it (up to 2 s; a busy machine can take a while).
+        juce::CallOutBox* box = nullptr;
+        for (int k = 0; k < 200 && box == nullptr; ++k)
+        {
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            box = findBox (*ed);
+        }
+        for (int k = 0; k < 5; ++k) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
         check (button != nullptr && box != nullptr, "clicking the preset name opens the search browser inside the editor");
         if (box != nullptr) box->dismiss();
         for (int k = 0; k < 10; ++k) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
         // The browser filters: "ritual" finds the Rituals (by name or category); nonsense finds none.
-        auto countFor = [&] (const juce::String& q) { auto b = makePresetBrowser (*p, q); return dynamic_cast<juce::ListBox*> (b->getChildren()[1])->getListBoxModel()->getNumRows(); };
+        auto countFor = [&] (const juce::String& q)
+        {
+            auto b = makePresetBrowser (*p, q);
+            for (auto* c : b->getChildren()) if (auto* lb = dynamic_cast<juce::ListBox*> (c)) return lb->getListBoxModel()->getNumRows();
+            return -1;
+        };
         int rituals = 0;
         for (auto& pr : factoryPresets()) rituals += pr.category == "Rituals" || pr.name.containsIgnoreCase ("ritual") ? 1 : 0;
         check (countFor ("ritual") == rituals && countFor ("zzqx") == 0 && countFor ("") == (int) factoryPresets().size() + p->userPresets().size()
@@ -1796,8 +1817,341 @@ void tests15()
     std::printf ("\n== 1.5: the new presets (level-matched like the factory set) ==\n");
     {
         const auto& list = factoryPresets();
-        check (list.size() == 87, juce::String ((int) list.size()) + " factory presets (75 + 12 new)");
-        for (int k = 75; k < (int) list.size(); ++k)
+        check (list.size() >= 87, juce::String ((int) list.size()) + " factory presets (75 + 12 new in 1.5)");
+        for (int k = 75; k < 87; ++k)
+        {
+            auto p = makeProcessor();
+            p->loadFactoryPreset (k);
+            auto in = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+            const auto r = render (*p, 12.0, 512, {}, in);
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, 48000.0)); dry.r.push_back (signal (i, 1, 48000.0)); }
+            const float gainDb = 20.0f * std::log10 (r.rms (0, 48000 * 4) / dry.rms (0, dry.l.size()));
+            const float tail = 20.0f * std::log10 (r.rms (r.l.size() - 48000, r.l.size()) + 1.0e-9f);
+            check (r.finite && r.peak <= 1.0f && std::abs (gainDb) <= 2.0f && tail < -45.0f,
+                   (list[(size_t) k].category + " / " + list[(size_t) k].name).paddedRight (' ', 46) + " level " + juce::String (gainDb, 1)
+                       + " dB  peak " + juce::String (r.peak, 2) + "  tail " + juce::String (tail, 1) + " dB");
+        }
+    }
+}
+
+// ---- 1.6 ------------------------------------------------------------------------------------
+namespace
+{
+/** Renders with MIDI: `midiAt (pos)` fills the block's MIDI before it is processed. */
+Render renderMidi (GhostProcessor& p, double seconds, std::function<float (int64_t, int)> in, std::function<void (juce::MidiBuffer&, int64_t)> midiAt, int block = 512)
+{
+    TestHead head; head.sr = 48000.0;
+    p.setPlayHead (&head);
+    Render out;
+    const auto total = (int64_t) (seconds * 48000.0);
+    juce::AudioBuffer<float> buf (2, block);
+    for (int64_t pos = 0; pos < total; pos += block)
+    {
+        const int n = (int) std::min<int64_t> (block, total - pos);
+        buf.setSize (2, n, false, false, true);
+        for (int c = 0; c < 2; ++c) for (int i = 0; i < n; ++i) buf.setSample (c, i, in ? in (pos + i, c) : 0.0f);
+        juce::MidiBuffer midi;
+        if (midiAt) midiAt (midi, pos);
+        head.pos = pos;
+        p.processBlock (buf, midi);
+        for (int i = 0; i < n; ++i)
+        {
+            const float a = buf.getSample (0, i), b = buf.getSample (1, i);
+            out.l.push_back (a); out.r.push_back (b);
+            out.finite &= std::isfinite (a) && std::isfinite (b);
+            out.peak = std::max (out.peak, std::max (std::abs (a), std::abs (b)));
+        }
+    }
+    p.setPlayHead (nullptr);
+    return out;
+}
+float midiHz (float note) { return 440.0f * std::pow (2.0f, (note - 69.0f) / 12.0f); }
+} // namespace
+
+void tests16()
+{
+    const double sr = 48000.0;
+    const auto sine = [] (float amp, float hz) { return [amp, hz] (int64_t i, int) -> float { return amp * (float) std::sin (2.0 * 3.14159265358979 * hz * (double) i / 48000.0); }; };
+    const auto burst = [] (int64_t i, int c) -> float { return i < 4800 ? (rng::unit (rng::hash64 (3u + (uint32_t) c, i)) * 2.0f - 1.0f) * 0.5f : 0.0f; };
+
+    std::printf ("\n== 1.6: Hollow (tuned resonator) ==\n");
+    {
+        auto hollow = [&] (std::function<void (GhostProcessor&)> setup, double seconds, std::function<float (int64_t, int)> in,
+                           std::function<void (juce::MidiBuffer&, int64_t)> midi = {}, int block = 512)
+        {
+            auto p = makeProcessor (sr, block);
+            setOnly (*p, { MT_Hollow });
+            p->setParamValue (HL_MIX, 1.0f);
+            setup (*p);
+            auto r = renderMidi (*p, seconds, in, midi, block);
+            return std::make_pair (std::move (r), std::move (p));
+        };
+        {
+            auto [r, p] = hollow ([] (GhostProcessor& q) { q.setParamValue (HL_SCALE, 0.0f); }, 1.0, burst);   // C major, Mid
+            auto* h = dynamic_cast<Hollow*> (p->engine.moduleForTest (MT_Hollow));
+            const float want[6] { 48, 52, 55, 59, 60, 64 };
+            float worst = 0;
+            for (int k = 0; k < 6; ++k) worst = std::max (worst, std::abs (h->combHz (k) / midiHz (want[k]) - 1.0f));
+            check (worst < 0.003f, "Hollow C Major (Mid): combs at C3 E3 G3 B3 C4 E4 (worst " + juce::String (worst * 100.0f, 2) + "% off)");
+            // A noise burst rings at the chord: G3 (196 Hz) stands well above 180 Hz in the tail.
+            const float g3 = toneLevel (r.l, 9600, 19200, sr, 196.0f), off = toneLevel (r.l, 9600, 19200, sr, 180.0f);
+            check (dbOf (g3 / off) > 10.0f, "Hollow rings in tune: 196 Hz " + juce::String (dbOf (g3 / off), 1) + " dB above 180 Hz in the tail");
+            // High register, octaves of A: the ring really is at A4 (440 Hz), not flat (the loop's
+            // damping is taken into account).
+            auto [rh, ph] = hollow ([] (GhostProcessor& q) { q.setParamValue (HL_SCALE, 4.0f); q.setParamValue (HL_KEY, 9.0f); q.setParamValue (HL_REGISTER, 2.0f);
+                                                             q.setParamValue (HL_BRIGHT, 0.3f); q.setParamValue (HL_DECAY, 3.0f); }, 1.0, burst);
+            const float hz = dominantHz (rh.l, 9600, sr, 400.0f, 480.0f);
+            check (std::abs (hz / 440.0f - 1.0f) < 0.003f, "Hollow High register: rings at " + juce::String (hz, 1) + " Hz for A4 (440)");
+            juce::ignoreUnused (ph);
+        }
+        {
+            // Decay 1.2 s: about 30 dB down 0.6 s later.
+            auto [r, p] = hollow ([] (GhostProcessor& q) { q.setParamValue (HL_DECAY, 1.2f); q.setParamValue (HL_BRIGHT, 1.0f); }, 2.0, burst);
+            const float a = r.rms (9600, 14400), b = r.rms (9600 + 28800, 14400 + 28800);
+            check (std::abs (dbOf (b / a) + 30.0f) < 8.0f, "Hollow Decay 1.2 s: " + juce::String (dbOf (b / a), 1) + " dB 0.6 s later (about -30)");
+            juce::ignoreUnused (p);
+        }
+        {
+            // MIDI: notes 60 and 67 tune it (the rest an octave up, then two); note 38 is a pad, not a note.
+            auto midi = [] (juce::MidiBuffer& m, int64_t pos) { if (pos == 0) { m.addEvent (juce::MidiMessage::noteOn (1, 38, 0.8f), 0); m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0); m.addEvent (juce::MidiMessage::noteOn (1, 67, 0.8f), 0); } };
+            auto [r, p] = hollow ([] (GhostProcessor& q) { q.setParamValue (HL_MODE, 1.0f); }, 0.5, burst, midi);
+            auto* h = dynamic_cast<Hollow*> (p->engine.moduleForTest (MT_Hollow));
+            const float want[6] { 60, 67, 72, 79, 84, 91 };
+            float worst = 0;
+            for (int k = 0; k < 6; ++k) worst = std::max (worst, std::abs (h->combHz (k) / midiHz (want[k]) - 1.0f));
+            check (worst < 0.003f && p->engine.midiPads[2].load(), "Hollow MIDI: tuned to the notes played (C4, G4, then octaves up); note 38 still holds Grave Grab");
+            // Before any note, MIDI mode rings in the Key.
+            auto [r2, p2] = hollow ([] (GhostProcessor& q) { q.setParamValue (HL_MODE, 1.0f); q.setParamValue (HL_KEY, 9.0f); }, 0.3, burst);
+            check (std::abs (dynamic_cast<Hollow*> (p2->engine.moduleForTest (MT_Hollow))->combHz (0) / midiHz (57) - 1.0f) < 0.003f,
+                   "Hollow MIDI with no note yet: rings in the Key (A)");
+            juce::ignoreUnused (r, r2);
+        }
+        {
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, sr)); dry.r.push_back (signal (i, 1, sr)); }
+            auto [r, p] = hollow ([] (GhostProcessor&) {}, 4.0, [sr] (int64_t i, int c) { return signal (i, c, sr); });
+            const float lvl = dbOf (r.rms (24000, 48000 * 4) / dry.rms (24000, dry.l.size()));
+            check (std::abs (lvl) < 4.0f && r.finite && r.peak <= 1.0f, "Hollow: wet level within 4 dB of the input (" + juce::String (lvl, 1) + " dB), under 0 dBFS");
+            auto set = [] (GhostProcessor& q) { q.setParamValue (HL_DECAY, 4.0f); q.setParamValue (HL_SCALE, 5.0f); q.addModRoute (MS_W1, HL_BRIGHT, 0.5f); };
+            auto [a, pa] = hollow (set, 3.0, {}, {}, 512);
+            auto [b, pb] = hollow (set, 3.0, {}, {}, 37);
+            juce::ignoreUnused (pa, pb);
+            // (no input: render() would feed the test signal; renderMidi with no input is silence, so use the signal)
+            auto [c, pc] = hollow (set, 3.0, [sr] (int64_t i, int ch) { return signal (i, ch, sr); }, {}, 512);
+            auto [d, pd] = hollow (set, 3.0, [sr] (int64_t i, int ch) { return signal (i, ch, sr); }, {}, 37);
+            juce::ignoreUnused (a, b, pc, pd);
+            check (maxDiff (c, d) == 0.0f, "Hollow: bit-identical at block sizes 512 and 37");
+        }
+    }
+
+    std::printf ("\n== 1.6: Paint Sweep and the Band sources ==\n");
+    {
+        const auto two = [] (int64_t i, int) -> float
+        {
+            const double t = (double) i / 48000.0;
+            return i < 48000 * 2 ? (float) (0.15 * (std::sin (2.0 * 3.14159265 * 700.0 * t) + std::sin (2.0 * 3.14159265 * 2800.0 * t))) : 0.0f;
+        };
+        auto ecto = [&] (float sweep)
+        {
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Ectoplasm });
+            p->setParamValue (EC_MIX, 1.0f); p->setParamValue (EC_AUTOCAP, 0.0f); p->setParamValue (EC_DECAY, 0.5f);
+            for (int b = 0; b < kPaintBands; ++b)
+            {
+                const float c = paintBandEdgeHz ((float) b + 0.5f);
+                p->setParamValue (paintBandPid (b), c > 500.0f && c < 1000.0f ? 1.0f : 0.0f);
+            }
+            p->setParamValue (EP_SWEEP, sweep);
+            return render (*p, 2.0, 512, {}, two);
+        };
+        const auto still = ecto (0.0f), up = ecto (2.0f);
+        const size_t from = 48000 + 2048, len = 24000;
+        const float a700 = dbOf (toneLevel (still.l, from, len, sr, 700.0f) / 0.15f), a2800 = dbOf (toneLevel (still.l, from, len, sr, 2800.0f) / 0.15f);
+        const float b700 = dbOf (toneLevel (up.l, from, len, sr, 700.0f) / 0.15f), b2800 = dbOf (toneLevel (up.l, from, len, sr, 2800.0f) / 0.15f);
+        check (a700 - a2800 > 30.0f && b2800 - b700 > 30.0f, "Paint Sweep +2 oct: the painted region moves from 700 Hz to 2.8 kHz ("
+                   + juce::String (a700 - a2800, 0) + " dB, then " + juce::String (b2800 - b700, 0) + " dB the other way)");
+        check (destIndexForParam (EP_SWEEP) > 0, "Paint Sweep is a mod target (Ritual or a Wanderer can sweep it)");
+
+        auto bands = [&] (float hz)
+        {
+            auto p = makeProcessor(); setOnly (*p, {});
+            render (*p, 1.0, 512, {}, sine (0.3f, hz));
+            return std::array<float, 3> { p->engine.feed.bandSources[0].load(), p->engine.feed.bandSources[1].load(), p->engine.feed.bandSources[2].load() };
+        };
+        const auto lo = bands (60.0f), hi = bands (8000.0f), mid = bands (1000.0f);
+        check (lo[0] > lo[2] + 0.3f && hi[2] > hi[0] + 0.3f && mid[1] > mid[0] + 0.2f && mid[1] > mid[2] + 0.2f,
+               "Band sources: 60 Hz lights Lows (" + juce::String (lo[0], 2) + "), 1 kHz Mids (" + juce::String (mid[1], 2) + "), 8 kHz Highs (" + juce::String (hi[2], 2) + ")");
+        auto set = [] (GhostProcessor& q) { setOnly (q, { MT_Shroud }); q.setParamValue (SH_MIX, 1.0f); q.addModRoute (MS_Lows, SH_CUTOFF, 0.6f); q.addModRoute (MS_Highs, SH_RESO, 0.4f); };
+        auto a = makeProcessor (sr, 512), b = makeProcessor (sr, 37);
+        set (*a); set (*b);
+        const auto ra = render (*a, 3.0, 512), rb = render (*b, 3.0, 37);
+        auto flat = makeProcessor(); setOnly (*flat, { MT_Shroud }); flat->setParamValue (SH_MIX, 1.0f);
+        check (maxDiff (ra, rb) == 0.0f && maxDiff (ra, render (*flat, 3.0, 512)) > 0.01f, "Band source routes: move their targets, bit-identical at block sizes 512 and 37");
+    }
+
+    std::printf ("\n== 1.6: Scenes ==\n");
+    {
+        const auto tone = sine (0.2f, 1500.0f);   // 32 samples a cycle: one cycle per window
+        // Output gain per 32-sample window (output over input), in dB.
+        auto gainAt = [] (const Render& r, size_t at) { return dbOf (r.rms (at, at + 32) / (0.2f * 0.70710678f)); };
+        {
+            // Quantised to the beat: recalled at beat 1.25 (30000), it switches at beat 2 (48000 + 32 of latency).
+            auto p = makeProcessor (sr, 500);
+            setOnly (*p, {});
+            p->storeScene (0);                            // Output 0 dB
+            p->setParamValue (GL_OUTPUT, -12.0f);         // live: -12 dB
+            p->ui.sceneQuant = 1; p->ui.sceneMorph = 0;
+            const auto r = render (*p, 1.5, 500, [&] (GhostProcessor& q, int64_t pos) { if (pos == 30000) q.recallScene (0); }, tone);
+            const float before = gainAt (r, 47000), after = gainAt (r, 48032 + 600);
+            int crossing = -1;
+            for (size_t i = 40000; i + 32 < r.l.size(); i += 16) if (gainAt (r, i) > -6.0f) { crossing = (int) i; break; }
+            check (std::abs (before + 12.0f) < 0.5f && std::abs (after) < 0.5f && crossing >= 48032 - 32 && crossing <= 48032 + 480,
+                   "Scene on the next beat: -12 dB until beat 2, 0 dB from it (half way at sample " + juce::String (crossing) + ", the beat is 48032)");
+            check (std::abs (p->paramValue (GL_OUTPUT) + 12.0f) < 1.0e-3f && p->engine.bank.overlayActive(), "while the Scene is taken, Ghost plays it; the host still shows the old value");
+            p->commitScene();
+            check (std::abs (p->paramValue (GL_OUTPUT)) < 1.0e-4f && (int) p->paramValue (GL_SCENE) == 1, "the timer writes the Scene to the host parameters (Scene parameter: 1)");
+            render (*p, 0.05, 500, {}, tone);
+            check (! p->engine.bank.overlayActive() && p->activeScene() == 0, "then the engine lets go of the Scene (nothing changes)");
+        }
+        {
+            // On the bar, a module change goes through the fade, landing on the bar (beat 4: 96000).
+            auto p = makeProcessor (sr, 512);
+            setOnly (*p, { MT_Shroud });
+            p->setParamValue (SH_TYPE, 1.0f); p->setParamValue (SH_CUTOFF, 9000.0f); p->setParamValue (SH_MIX, 1.0f);   // a high-pass: 1.5 kHz falls
+            p->storeScene (2);
+            setOnly (*p, {});
+            p->ui.sceneQuant = 2; p->ui.sceneMorph = 0;
+            const auto r = render (*p, 2.5, 512, [&] (GhostProcessor& q, int64_t pos) { if (pos == 30208) q.recallScene (2); }, tone);
+            const float pre = gainAt (r, 94000), post = gainAt (r, 96032 + 3000);
+            // Sharpest moment around the switch against the steady tone (fourth difference).
+            auto d4 = [&] (size_t i) { return std::abs (r.l[i] - 4 * r.l[i - 1] + 6 * r.l[i - 2] - 4 * r.l[i - 3] + r.l[i - 4]); };
+            float steady = 1.0e-4f, change = 0.0f;
+            for (size_t i = 50000; i < 90000; ++i) steady = std::max (steady, d4 (i));
+            for (size_t i = 93000; i < 100000; ++i) change = std::max (change, d4 (i));
+            int cross = -1;
+            for (size_t i = 90000; i + 32 < r.l.size(); i += 16) if (gainAt (r, i) < -6.0f) { cross = (int) i; break; }
+            check (std::abs (pre) < 0.5f && post < -20.0f && cross >= 96032 && cross <= 96032 + 1500,
+                   "Scene with a module change: on the bar (" + juce::String (pre, 1) + " dB before, " + juce::String (post, 1)
+                       + " dB after; the new sound fades in from the bar, half way at " + juce::String (cross) + ", the bar is 96032)");
+            check (change / steady < 1.25f, "Scene with a module change: no click (" + juce::String (change / steady, 2) + " x the steady tone)");
+        }
+        {
+            // Morph over 1 beat from the switch: half way there half way through (0 to -12 dB: about -6).
+            auto p = makeProcessor (sr, 500);
+            setOnly (*p, {});
+            p->setParamValue (GL_OUTPUT, -12.0f);
+            p->storeScene (1);
+            p->setParamValue (GL_OUTPUT, 0.0f);
+            p->ui.sceneQuant = 0; p->ui.sceneMorph = 1;
+            const auto r = render (*p, 1.0, 500, [&] (GhostProcessor& q, int64_t pos) { if (pos == 10000) q.recallScene (1); }, tone);
+            const float mid = gainAt (r, 10000 + 32 + 12000), end = gainAt (r, 10000 + 32 + 26000);
+            check (std::abs (mid + 6.0f) < 1.5f && std::abs (end + 12.0f) < 0.5f, "Scene morph over a beat: " + juce::String (mid, 1) + " dB half way, " + juce::String (end, 1) + " dB at the end");
+        }
+        {
+            // Transport stopped: the switch is taken at once, whatever the quantise.
+            auto p = makeProcessor (sr, 500);
+            setOnly (*p, {});
+            p->storeScene (0);
+            p->setParamValue (GL_OUTPUT, -12.0f);
+            p->ui.sceneQuant = 2;
+            const auto r = render (*p, 0.5, 500, [&] (GhostProcessor& q, int64_t pos) { if (pos == 5000) q.recallScene (0); }, tone, false);
+            check (std::abs (gainAt (r, 5000 + 1200)) < 0.5f, "Scene with the transport stopped: taken at once");
+        }
+        {
+            // The host recalls Scenes through the Scene parameter (automation, a program list).
+            auto p = makeProcessor (sr, 500);
+            setOnly (*p, {});
+            p->storeScene (4);
+            p->setParamValue (GL_OUTPUT, -12.0f);
+            p->ui.sceneQuant = 0;
+            if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (p->getParameters()[GL_SCENE])) prm->setValueNotifyingHost (prm->convertTo0to1 (5.0f));
+            for (int k = 0; k < 6; ++k) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);   // the timer takes the request
+            render (*p, 0.2, 500, {}, tone);
+            p->commitScene();
+            check (std::abs (p->paramValue (GL_OUTPUT)) < 1.0e-4f, "the host's Scene parameter recalls Scene 5");
+            // Saved with the project.
+            juce::MemoryBlock mb;
+            p->getStateInformation (mb);
+            auto q = makeProcessor();
+            q->setStateInformation (mb.getData(), (int) mb.getSize());
+            check (q->sceneUsed (4) && ! q->sceneUsed (3) && q->sceneName (4) == p->sceneName (4), "Scenes are saved with the project");
+            check (p->canUndo(), "a Scene recall is an undo step");
+        }
+    }
+
+    std::printf ("\n== 1.6: Undo / Redo, Dice, favourites ==\n");
+    {
+        {
+            auto p = makeProcessor();
+            check (! p->canUndo(), "a new instance has nothing to undo");
+            // Host automation (no gesture) is not an edit.
+            if (auto* prm = p->getParameters()[CR_MIX]) prm->setValueNotifyingHost (0.7f);
+            check (! p->canUndo(), "host automation is not recorded");
+            // A knob move by hand (a gesture), then Undo and Redo.
+            const float before = p->paramValue (EO_FEEDBACK);
+            p->setParamValue (EO_FEEDBACK, 0.7f);
+            check (p->canUndo() && p->undo() && std::abs (p->paramValue (EO_FEEDBACK) - before) < 1.0e-5f, "Undo takes a knob back");
+            check (p->canRedo() && p->redo() && std::abs (p->paramValue (EO_FEEDBACK) - 0.7f) < 1.0e-5f, "Redo puts it back again");
+            // Changes in one tick are one step.
+            const float t0 = p->paramValue (CR_DECAY), s0 = p->paramValue (SH_CUTOFF);
+            p->setParamValue (CR_DECAY, 6.0f); p->setParamValue (SH_CUTOFF, 300.0f);
+            p->undo();
+            check (std::abs (p->paramValue (CR_DECAY) - t0) < 1.0e-4f && std::abs (p->paramValue (SH_CUTOFF) - s0) < 1.0e-3f, "edits in the same moment are one undo step");
+            // A preset load.
+            p->loadFactoryPreset (5);
+            const auto name = p->getPresetName();
+            p->loadFactoryPreset (9);
+            p->undo();
+            check (p->getPresetName() == name, "Undo goes back to the previous preset (" + name + ")");
+            // A new edit clears Redo.
+            p->setParamValue (EO_MIX, 0.1f);
+            check (! p->canRedo(), "a new edit clears Redo");
+        }
+        {
+            // Dice: one module's settings, the level kept, the rest untouched; Undo exact.
+            auto p = makeProcessor();
+            p->loadFactoryPreset (20);
+            int slot = -1;
+            for (int s = 0; s < kNumSlots && slot < 0; ++s) if (p->paramValue (slotTypePid (s)) > 0.5f) slot = s;
+            std::vector<float> before;
+            for (int i = 0; i < NUM_PARAMS; ++i) before.push_back (p->paramValue (i));
+            const int type = (int) before[(size_t) slotTypePid (slot)];
+            const auto lvl = measureSound (before, false).levelDb;
+            const auto r = p->diceNow (slot, 4242u);
+            int moved = 0, strays = 0;
+            const auto& own = paramsForModule (type);
+            for (int i = 0; i < NUM_PARAMS; ++i)
+            {
+                if (i == GL_OUTPUT || (i >= FX_BANISH && i <= FX_REWIND)) continue;
+                const bool mine = std::find (own.begin(), own.end(), i) != own.end();
+                const bool changed = std::abs (before[(size_t) i] - p->paramValue (i)) > 1.0e-5f;
+                moved += mine && changed; strays += ! mine && changed;
+            }
+            std::vector<float> after;
+            for (int i = 0; i < NUM_PARAMS; ++i) after.push_back (p->paramValue (i));
+            const float d = measureSound (after, false).levelDb - lvl;
+            check (r.ok && moved > 0 && strays == 0 && std::abs (d) <= 2.0f, "Dice: " + juce::String (moved) + " of " + moduleInfo (type).name
+                       + "'s controls re-rolled, nothing else, level within 2 dB (" + juce::String (d, 2) + ")");
+            p->undo();
+            bool exact = true;
+            for (int i = 0; i < NUM_PARAMS; ++i) if (i < FX_BANISH || i > FX_REWIND) exact &= std::abs (before[(size_t) i] - p->paramValue (i)) < 1.0e-5f;
+            check (exact, "Undo after Dice is exact");
+        }
+        {
+            // Favourites: per user, by name (this machine's settings are restored afterwards).
+            const auto saved = favouritePresets();
+            setFavouritePreset ("Hall Bloom", true);
+            const bool on = isFavouritePreset ("Hall Bloom");
+            setFavouritePreset ("Hall Bloom", false);
+            const bool off = ! isFavouritePreset ("Hall Bloom");
+            for (auto& n : saved) if (n.isNotEmpty()) setFavouritePreset (n, true);
+            check (on && off, "preset favourites are stored and removed");
+        }
+    }
+    std::printf ("\n== 1.6: the new presets (level-matched like the factory set) ==\n");
+    {
+        const auto& list = factoryPresets();
+        check (list.size() == 99, juce::String ((int) list.size()) + " factory presets (87 + 12 new)");
+        for (int k = 87; k < (int) list.size(); ++k)
         {
             auto p = makeProcessor();
             p->loadFactoryPreset (k);
@@ -1944,6 +2298,12 @@ int main (int argc, char** argv)
     if (argc > 3 && juce::String (argv[1]) == "steadymax") return steadyMax (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
     if (argc > 2 && juce::String (argv[1]) == "wrapprobe") return wrapProbe (juce::String (argv[2]).getIntValue());
     if (argc > 3 && juce::String (argv[1]) == "changeprobe") return changeProbe (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 1 && juce::String (argv[1]) == "1.6")
+    {
+        tests16();
+        std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "1.5")
     {
         tests15();
@@ -2825,6 +3185,7 @@ int main (int argc, char** argv)
     tests13();
     tests14();
     tests15();
+    tests16();
 
     std::printf ("\n== Mono input / stopped transport / other sample rates ==\n");
     {

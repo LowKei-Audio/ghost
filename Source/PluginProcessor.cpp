@@ -18,6 +18,8 @@ GhostProcessor::GhostProcessor()
     for (int s = 0; s < kNumSlots; ++s)
         state.addParameterListener (spec (slotTypePid (s)).id, this);
     state.addParameterListener (spec (EC_QUALITY).id, this);
+    state.addParameterListener (spec (GL_SCENE).id, this);   // 1.6: the host recalls Scenes
+    for (auto* prm : getParameters()) prm->addListener (&gestureWatcher);   // 1.6: undo
 }
 
 GhostProcessor::~GhostProcessor()
@@ -27,10 +29,19 @@ GhostProcessor::~GhostProcessor()
     for (int s = 0; s < kNumSlots; ++s)
         state.removeParameterListener (spec (slotTypePid (s)).id, this);
     state.removeParameterListener (spec (EC_QUALITY).id, this);
+    state.removeParameterListener (spec (GL_SCENE).id, this);
+    for (auto* prm : getParameters()) prm->removeListener (&gestureWatcher);
 }
 
-void GhostProcessor::parameterChanged (const juce::String&, float)
+void GhostProcessor::parameterChanged (const juce::String& id, float value)
 {
+    if (id == spec (GL_SCENE).id)
+    {
+        // From the host (automation, a program change) or the GUI: recall it on the message
+        // thread. Ghost setting it after a recall is not a request.
+        if (! settingSceneParam.load() && value >= 0.5f) hostSceneRequest.store ((int) std::lround (value));
+        return;
+    }
     reportLatency (engine.latencyForCurrentParams());
 }
 
@@ -176,6 +187,8 @@ void GhostProcessor::handleMidi (const juce::MidiBuffer& midi, bool playPads)
             const int pad = m.getNoteNumber() - kFirstPadNote;
             if (juce::isPositiveAndBelow (pad, (int) Engine::kNumMidiPads))
                 engine.midiPads[(size_t) pad].store (m.isNoteOn(), std::memory_order_relaxed);
+            else
+                engine.hollowNote (m.getNoteNumber(), m.isNoteOn());   // 1.6: every other note tunes Hollow (MIDI)
         }
         else if (m.isAllNotesOff() || m.isAllSoundOff())
             for (auto& p : engine.midiPads) p.store (false, std::memory_order_relaxed);
@@ -184,8 +197,13 @@ void GhostProcessor::handleMidi (const juce::MidiBuffer& midi, bool playPads)
 
 void GhostProcessor::timerCallback()
 {
+    ++suppressUndo;                 // a learned CC moves a control like automation, not an edit
     midiLearn.applyPending();
+    --suppressUndo;
     applyPendingConjure();
+    commitScene();                  // 1.6
+    if (const int hs = hostSceneRequest.exchange (0); hs > 0) recallScene (hs - 1);   // the Scene parameter
+    commitTransaction();            // 1.6: this tick's gestures are one undo step
 }
 
 // --- Conjure (1.3), Styles and Mutate (1.4) ---------------------------------------------
@@ -203,28 +221,27 @@ ConjureRequest GhostProcessor::makeConjureRequest (bool newChain, uint32_t seed,
     return req;
 }
 
-void GhostProcessor::applyConjured (const ConjureResult& r, bool mutated)
+void GhostProcessor::applyConjured (const ConjureResult& r, int kind)
 {
     if (! r.ok) return;
-    juce::String previousName;
+    const juce::String previousName = getPresetName();
+    pushUndo (captureValues(), previousName);
+    // A whole new sound, like a preset: through the gate. A mutation or a dice keeps the
+    // corners (it is the same sound, moved a little); a new sound clears them.
+    ++suppressUndo;
     {
-        const juce::ScopedLock sl (sessionLock);
-        previousName = presetName;
-        conjureUndo.push_back ({ captureValues(), presetName });
-        if (conjureUndo.size() > 16) conjureUndo.erase (conjureUndo.begin());
+        lowkei::SoundChangeGate::Scope change (engine.soundGate);
+        for (int i = 0; i < NUM_PARAMS; ++i)
+        {
+            if (! isSoundParameter (i)) continue;
+            if (std::abs (paramValue (i) - r.plain[(size_t) i]) > 1.0e-6f) setParamValue (i, r.plain[(size_t) i]);
+        }
     }
-    // A whole new sound, like a preset: through the gate. A mutation keeps the corners
-    // (it is the same sound, moved a little); a new sound clears them.
-    lowkei::SoundChangeGate::Scope change (engine.soundGate);
-    for (int i = 0; i < NUM_PARAMS; ++i)
-    {
-        if (! isSoundParameter (i)) continue;
-        if (std::abs (paramValue (i) - r.plain[(size_t) i]) > 1.0e-6f) setParamValue (i, r.plain[(size_t) i]);
-    }
+    --suppressUndo;
     conjureLevel.store (r.levelDb);
-    if (mutated)
+    if (kind == 1)
         setPresetName (previousName.endsWith (" (Mutated)") ? previousName : previousName + " (Mutated)");
-    else
+    else if (kind == 0)
     {
         for (int c = 0; c < 4; ++c) clearCorner (c);
         setPresetName ("Conjured " + juce::String (++conjureCount));
@@ -232,72 +249,301 @@ void GhostProcessor::applyConjured (const ConjureResult& r, bool mutated)
     updateHostDisplay (ChangeDetails().withParameterInfoChanged (true));
 }
 
-void GhostProcessor::startConjure (ConjureRequest req, bool mutated)
+void GhostProcessor::startConjure (ConjureRequest req, int kind)
 {
     if (conjuring.exchange (true)) return;
     if (conjureThread.joinable()) conjureThread.join();
-    conjureThread = std::thread ([this, req = std::move (req), mutated]
+    conjureThread = std::thread ([this, req = std::move (req), kind]
     {
         auto result = std::make_unique<ConjureResult> (ghost::conjure (req));
         const juce::ScopedLock sl (sessionLock);
         conjureReady = std::move (result);
-        pendingIsMutate = mutated;
+        pendingKind = kind;
     });
 }
 
 void GhostProcessor::conjure (bool newChain)
 {
     if (conjuring.load()) return;
-    startConjure (makeConjureRequest (newChain, static_cast<uint32_t> (juce::Random::getSystemRandom().nextInt()) | 1u), false);
+    startConjure (makeConjureRequest (newChain, static_cast<uint32_t> (juce::Random::getSystemRandom().nextInt()) | 1u), 0);
 }
 
 void GhostProcessor::mutate()
 {
     if (conjuring.load()) return;
-    startConjure (makeConjureRequest (false, static_cast<uint32_t> (juce::Random::getSystemRandom().nextInt()) | 1u, true), true);
+    startConjure (makeConjureRequest (false, static_cast<uint32_t> (juce::Random::getSystemRandom().nextInt()) | 1u, true), 1);
+}
+
+void GhostProcessor::dice (int slot)
+{
+    if (conjuring.load() || ! juce::isPositiveAndBelow (slot, kNumSlots) || paramValue (slotTypePid (slot)) < 0.5f) return;
+    auto req = makeConjureRequest (false, static_cast<uint32_t> (juce::Random::getSystemRandom().nextInt()) | 1u);
+    req.diceSlot = slot;
+    startConjure (std::move (req), 2);
 }
 
 void GhostProcessor::applyPendingConjure()
 {
     std::unique_ptr<ConjureResult> ready;
-    bool mutated = false;
+    int kind = 0;
     {
         const juce::ScopedLock sl (sessionLock);
         ready = std::move (conjureReady);
-        mutated = pendingIsMutate;
+        kind = pendingKind;
     }
     if (ready == nullptr) return;
-    applyConjured (*ready, mutated);
+    applyConjured (*ready, kind);
     conjuring.store (false);
 }
 
 ConjureResult GhostProcessor::conjureNow (bool newChain, uint32_t seed)
 {
     const auto r = ghost::conjure (makeConjureRequest (newChain, seed));
-    applyConjured (r, false);
+    applyConjured (r, 0);
     return r;
 }
 
 ConjureResult GhostProcessor::mutateNow (uint32_t seed)
 {
     const auto r = ghost::conjure (makeConjureRequest (false, seed, true));
-    applyConjured (r, true);
+    applyConjured (r, 1);
     return r;
 }
 
-bool GhostProcessor::undoConjure()
+ConjureResult GhostProcessor::diceNow (int slot, uint32_t seed)
 {
+    auto req = makeConjureRequest (false, seed);
+    req.diceSlot = slot;
+    const auto r = ghost::conjure (req);
+    applyConjured (r, 2);
+    return r;
+}
+
+// --- Undo / Redo (1.6) -------------------------------------------------------------------
+void GhostProcessor::onGesture (bool starting)
+{
+    if (suppressUndo.load() > 0) return;
+    const juce::ScopedLock sl (sessionLock);
+    if (starting)
+    {
+        if (openGestures++ == 0 && ! txOpen)
+        {
+            txBefore = { captureValues(), presetName };
+            txOpen = true;
+            redoStack.clear();   // a new edit: what Undo took back is gone
+        }
+    }
+    else openGestures = std::max (0, openGestures - 1);
+}
+
+void GhostProcessor::commitTransaction()
+{
+    const juce::ScopedLock sl (sessionLock);
+    if (! txOpen) return;
+    txOpen = false;
+    openGestures = 0;
+    const auto now = captureValues();
+    bool changed = false;
+    for (int i = 0; i < NUM_PARAMS && ! changed; ++i)
+        changed = isSoundParameter (i) && std::abs (now[(size_t) i] - txBefore.values[(size_t) i]) > 1.0e-6f;
+    if (! changed) return;
+    undoStack.push_back (std::move (txBefore));
+    if (undoStack.size() > 64) undoStack.erase (undoStack.begin());
+    redoStack.clear();
+}
+
+void GhostProcessor::pushUndo (const std::vector<float>& before, const juce::String& name)
+{
+    commitTransaction();
+    const juce::ScopedLock sl (sessionLock);
+    undoStack.push_back ({ before, name });
+    if (undoStack.size() > 64) undoStack.erase (undoStack.begin());
+    redoStack.clear();
+}
+
+void GhostProcessor::applySnapshot (const UndoEntry& e)
+{
+    // Through the sound-change gate when a module or a switch changes (as a preset would);
+    // knobs alone are set directly (their own smoothing keeps them click-free).
+    bool stepped = false;
+    const auto& params = getParameters();
+    for (int i = 0; i < params.size() && i < (int) e.values.size() && ! stepped; ++i)
+        stepped = isSoundParameter (i) && spec (i).kind != Kind::Float && std::abs (params[i]->getValue() - e.values[(size_t) i]) > 1.0e-6f;
+    ++suppressUndo;
+    if (stepped)
+    {
+        lowkei::SoundChangeGate::Scope change (engine.soundGate);
+        applyValues (e.values);
+    }
+    else applyValues (e.values);
+    --suppressUndo;
+    setPresetName (e.name);
+    updateHostDisplay (ChangeDetails().withParameterInfoChanged (true));
+}
+
+bool GhostProcessor::undo()
+{
+    commitTransaction();
     UndoEntry previous;
     {
         const juce::ScopedLock sl (sessionLock);
-        if (conjureUndo.empty()) return false;
-        previous = std::move (conjureUndo.back());
-        conjureUndo.pop_back();
+        if (undoStack.empty()) return false;
+        previous = std::move (undoStack.back());
+        undoStack.pop_back();
+        redoStack.push_back ({ captureValues(), presetName });
     }
-    lowkei::SoundChangeGate::Scope change (engine.soundGate);
-    applyValues (previous.values);
-    setPresetName (previous.name);
+    applySnapshot (previous);
     return true;
+}
+
+bool GhostProcessor::redo()
+{
+    commitTransaction();
+    UndoEntry next;
+    {
+        const juce::ScopedLock sl (sessionLock);
+        if (redoStack.empty()) return false;
+        next = std::move (redoStack.back());
+        redoStack.pop_back();
+        undoStack.push_back ({ captureValues(), presetName });
+    }
+    applySnapshot (next);
+    return true;
+}
+
+bool GhostProcessor::canUndo() const
+{
+    const juce::ScopedLock sl (sessionLock);
+    return ! undoStack.empty() || txOpen;
+}
+
+bool GhostProcessor::canRedo() const
+{
+    const juce::ScopedLock sl (sessionLock);
+    return ! redoStack.empty();
+}
+
+// --- Scenes (1.6) ------------------------------------------------------------------------
+bool GhostProcessor::sceneUsed (int k) const
+{
+    const juce::ScopedLock sl (sessionLock);
+    return juce::isPositiveAndBelow (k, kNumScenes) && ! scenes[(size_t) k].empty();
+}
+
+juce::String GhostProcessor::sceneName (int k) const
+{
+    const juce::ScopedLock sl (sessionLock);
+    return juce::isPositiveAndBelow (k, kNumScenes) ? sceneNames[(size_t) k] : juce::String();
+}
+
+void GhostProcessor::storeScene (int k)
+{
+    if (! juce::isPositiveAndBelow (k, kNumScenes)) return;
+    const auto values = captureValues();
+    const juce::ScopedLock sl (sessionLock);
+    scenes[(size_t) k] = values;
+    sceneNames[(size_t) k] = presetName;
+    activeSceneIdx = k;
+}
+
+void GhostProcessor::clearScene (int k)
+{
+    if (! juce::isPositiveAndBelow (k, kNumScenes)) return;
+    const juce::ScopedLock sl (sessionLock);
+    scenes[(size_t) k].clear();
+    sceneNames[(size_t) k] = {};
+    if (activeSceneIdx.load() == k) activeSceneIdx = -1;
+}
+
+bool GhostProcessor::recallScene (int k)
+{
+    std::vector<float> norm;
+    {
+        const juce::ScopedLock sl (sessionLock);
+        if (! juce::isPositiveAndBelow (k, kNumScenes) || scenes[(size_t) k].empty()) return false;
+        norm = scenes[(size_t) k];
+    }
+    pushUndo (captureValues(), getPresetName());
+    // Plain values for the engine, which takes them itself on the beat or bar.
+    std::vector<float> plain ((size_t) NUM_PARAMS);
+    const auto& params = getParameters();
+    for (int i = 0; i < NUM_PARAMS; ++i)
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (params[i]))
+            plain[(size_t) i] = isSoundParameter (i) && i < (int) norm.size() ? rp->convertFrom0to1 (norm[(size_t) i]) : paramValue (i);
+    static const double kMorphBeats[] = { 0.0, 1.0, 2.0, 4.0, 8.0 };
+    pendingSceneIdx = k;
+    sceneRequest = engine.requestScene (plain, juce::jlimit (0, 2, ui.sceneQuant.load()), kMorphBeats[juce::jlimit (0, 4, ui.sceneMorph.load())]);
+    return true;
+}
+
+void GhostProcessor::commitScene()
+{
+    const int taken = engine.sceneTaken();
+    if (taken == 0 || taken == sceneCommitted.load() || taken != sceneRequest.load()) return;
+    const int k = pendingSceneIdx.load();
+    std::vector<float> norm;
+    juce::String name;
+    {
+        const juce::ScopedLock sl (sessionLock);
+        if (! juce::isPositiveAndBelow (k, kNumScenes) || scenes[(size_t) k].empty()) return;
+        norm = scenes[(size_t) k];
+        name = sceneNames[(size_t) k];
+    }
+    // The engine already plays the Scene; the host's parameters now catch up, then the
+    // engine lets go of its overlay (which then changes nothing).
+    ++suppressUndo;
+    applyValues (norm);
+    settingSceneParam = true;
+    setParamValue (GL_SCENE, (float) (k + 1));
+    settingSceneParam = false;
+    --suppressUndo;
+    engine.releaseScene (taken);
+    sceneCommitted = taken;
+    activeSceneIdx = k;
+    setPresetName (name);
+    updateHostDisplay (ChangeDetails().withParameterInfoChanged (true));
+}
+
+void GhostProcessor::writeScenes (juce::ValueTree& root) const
+{
+    juce::ValueTree t ("SCENES");
+    t.setProperty ("active", activeSceneIdx.load(), nullptr);
+    const juce::ScopedLock sl (sessionLock);
+    for (int k = 0; k < kNumScenes; ++k)
+    {
+        if (scenes[(size_t) k].empty()) continue;
+        juce::ValueTree sc ("SCENE");
+        sc.setProperty ("index", k, nullptr);
+        sc.setProperty ("name", sceneNames[(size_t) k], nullptr);
+        for (int i = 0; i < NUM_PARAMS && i < (int) scenes[(size_t) k].size(); ++i)
+            if (isSoundParameter (i)) sc.setProperty (spec (i).id, scenes[(size_t) k][(size_t) i], nullptr);
+        t.appendChild (sc, nullptr);
+    }
+    root.appendChild (t, nullptr);
+}
+
+void GhostProcessor::readScenes (const juce::ValueTree& root)
+{
+    const auto t = root.getChildWithName ("SCENES");
+    const auto live = captureValues();
+    const juce::ScopedLock sl (sessionLock);
+    for (auto& sc : scenes) sc.clear();
+    for (auto& n : sceneNames) n = {};
+    activeSceneIdx = -1;
+    if (! t.isValid()) return;
+    const auto& params = getParameters();
+    for (const auto& sc : t)
+    {
+        const int k = sc.getProperty ("index", -1);
+        if (! juce::isPositiveAndBelow (k, kNumScenes)) continue;
+        // A parameter a Scene does not have (a newer version's) takes its default.
+        std::vector<float> v = live;
+        for (int i = 0; i < NUM_PARAMS; ++i)
+            if (isSoundParameter (i)) v[(size_t) i] = (float) sc.getProperty (spec (i).id, params[i]->getDefaultValue());
+        scenes[(size_t) k] = std::move (v);
+        sceneNames[(size_t) k] = sc.getProperty ("name").toString();
+    }
+    activeSceneIdx = juce::jlimit (-1, kNumScenes - 1, (int) t.getProperty ("active", -1));
 }
 
 void GhostProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -378,8 +624,13 @@ void GhostProcessor::loadFactoryPreset (int index)
     if (! juce::isPositiveAndBelow (index, (int) list.size())) return;
     // A whole new sound: the engine fades to dry, swaps every setting at once and
     // fades back in, so a preset never clicks or plays half of each sound.
-    lowkei::SoundChangeGate::Scope change (engine.soundGate);
-    applyPreset (state, list[(size_t) index]);
+    pushUndo (captureValues(), getPresetName());   // 1.6: a preset is one undo step
+    ++suppressUndo;
+    {
+        lowkei::SoundChangeGate::Scope change (engine.soundGate);
+        applyPreset (state, list[(size_t) index]);
+    }
+    --suppressUndo;
     for (int c = 0; c < 4; ++c) clearCorner (c);
     currentProgram = index;
     setPresetName (list[(size_t) index].name);
@@ -476,8 +727,11 @@ void GhostProcessor::getStateInformation (juce::MemoryBlock& destData)
     uiTree.setProperty ("mutateAmount", ui.mutateAmount.load(), nullptr);
     uiTree.setProperty ("ritualLane", ui.ritualLane.load(), nullptr);
     tree.appendChild (uiTree, nullptr);
+    uiTree.setProperty ("sceneQuant", ui.sceneQuant.load(), nullptr);   // 1.6
+    uiTree.setProperty ("sceneMorph", ui.sceneMorph.load(), nullptr);
     midiLearn.writeState (tree);
     writeCompare (tree);
+    writeScenes (tree);
     if (auto xml = tree.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -492,6 +746,7 @@ void GhostProcessor::setStateInformation (const void* data, int sizeInBytes)
     applySoundTree (tree, false);
     midiLearn.readState (tree);
     readCompare (tree);
+    readScenes (tree);
     const auto uiTree = tree.getChildWithName ("UI");
     if (uiTree.isValid())
     {
@@ -505,6 +760,9 @@ void GhostProcessor::setStateInformation (const void* data, int sizeInBytes)
         ui.conjureStyle = juce::jlimit (0, (int) CS_Count - 1, (int) uiTree.getProperty ("conjureStyle", 0));
         ui.mutateAmount = juce::jlimit (0, 2, (int) uiTree.getProperty ("mutateAmount", 1));
         ui.ritualLane = juce::jlimit (0, 1, (int) uiTree.getProperty ("ritualLane", 0));
+        ui.sceneQuant = juce::jlimit (0, 2, (int) uiTree.getProperty ("sceneQuant", 2));
+        ui.sceneMorph = juce::jlimit (0, 4, (int) uiTree.getProperty ("sceneMorph", 0));
+        ui.rightTab = juce::jlimit (0, 4, (int) uiTree.getProperty ("tab", 0));   // 1.6: 4 is Scenes
     }
     // Every parameter may have changed: tell the host to re-read them all
     // (CLAP hosts rescan values on this; clap-validator checks it).
@@ -532,7 +790,10 @@ bool GhostProcessor::loadUserPreset (const juce::File& file)
     auto xml = juce::XmlDocument::parse (file);
     if (xml == nullptr || ! xml->hasTagName (state.state.getType())) return false;
     // Presets saved by v1.0 also carried the view settings; only the sound is applied.
+    pushUndo (captureValues(), getPresetName());   // 1.6
+    ++suppressUndo;
     applySoundTree (juce::ValueTree::fromXml (*xml), true);
+    --suppressUndo;
     setPresetName (file.getFileNameWithoutExtension());
     updateHostDisplay (ChangeDetails().withProgramChanged (true));
     return true;
@@ -652,7 +913,7 @@ bool GhostProcessor::isSoundParameter (int index) const
 {
     // Everything except the momentary pads: compare and morph never press a pad.
     if (! juce::isPositiveAndBelow (index, NUM_PARAMS)) return false;
-    return index < FX_BANISH || index > FX_REWIND;
+    return (index < FX_BANISH || index > FX_REWIND) && index != GL_SCENE;   // 1.6: the Scene number is not a sound
 }
 
 std::vector<float> GhostProcessor::captureValues() const

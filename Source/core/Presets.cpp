@@ -363,6 +363,48 @@ std::vector<FactoryPreset> build()
         + ratchets (1, { 1, 2, 1, 3, 1, 2, 1, 4 })
         + route (0, MS_Ritual2, WR_MIX, 0.5f));
 
+    // ---- Added in 1.6 (appended) ----
+    // Hollow: the sound rings in tune.
+    add (everyday, "Hollow Body", chain ({ MT_Hollow, MT_Crypt }) + V {
+        { HL_SCALE, 0 }, { HL_DECAY, 1.2f }, { HL_BRIGHT, 0.4f }, { HL_MIX, 0.3f }, { CR_TYPE, 0 }, { CR_MIX, 0.15f } });
+    add (everyday, "Tuned Drums", chain ({ MT_Hollow, MT_Casket }) + V {
+        { HL_SCALE, 2 }, { HL_REGISTER, 0 }, { HL_DECAY, 0.6f }, { HL_BRIGHT, 0.5f }, { HL_MIX, 0.35f },
+        { CK_THRESH, -24 }, { CK_RATIO, 3 }, { CK_ATTACK, 10 }, { CK_RELEASE, 100 } });
+    add (evp, "Haunted Strings", chain ({ MT_Hollow, MT_Haze, MT_Crypt }) + V {
+        { HL_SCALE, 1 }, { HL_DECAY, 2.5f }, { HL_BRIGHT, 0.55f }, { HL_SPREAD, 0.9f }, { HL_MIX, 0.45f }, { HZ_MODE, 1 }, { HZ_MIX, 0.3f },
+        { CR_TYPE, 2 }, { CR_MIX, 0.25f } });
+    add (perf, "Played Resonance", chain ({ MT_Hollow, MT_Crypt }) + V {
+        { HL_MODE, 1 }, { HL_DECAY, 3.0f }, { HL_BRIGHT, 0.6f }, { HL_MIX, 0.5f }, { CR_TYPE, 1 }, { CR_MIX, 0.2f } });
+    add (dp, "Grave Resonance", chain ({ MT_Hollow, MT_Wither, MT_Crypt }) + V {
+        { HL_SCALE, 5 }, { HL_REGISTER, 0 }, { HL_DECAY, 2.0f }, { HL_BRIGHT, 0.35f }, { HL_MIX, 0.5f }, { WI_MODE, 1 }, { WI_DRIVE, 0.4f },
+        { CR_TYPE, 3 }, { CR_MIX, 0.25f } });
+    add (evp, "Phantom Sitar", chain ({ MT_Hollow, MT_Doppelganger, MT_Crypt }) + V {
+        { HL_SCALE, 5 }, { HL_REGISTER, 1 }, { HL_DECAY, 1.8f }, { HL_BRIGHT, 0.8f }, { HL_MIX, 0.45f },
+        { DG_DELAY, 35 }, { DG_DETUNE, 18 }, { DG_MIX, 0.35f }, { CR_TYPE, 1 }, { CR_MIX, 0.18f } });
+    // Paint Sweep: the painted region moves.
+    add (ecto, "Sweeping Mist", chain ({ MT_Ectoplasm }) + V {
+        { EC_DECAY, 0.6f }, { EC_SMEAR, 0.6f }, { EC_MIX, 0.6f } }
+        + paintBands (500, 1000, 1.0f, 0.05f)
+        + route (0, MS_W1, EP_SWEEP, 0.6f, true));
+    add (rituals, "Ritual Spectrum", chain ({ MT_Ectoplasm, MT_Echo }) + V {
+        { EC_DECAY, 0.55f }, { EC_MIX, 0.55f }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.3f }, { EO_MIX, 0.15f } }
+        + paintBands (400, 900, 1.0f, 0.05f)
+        + ritual (2, { 0.5f, 1.0f, 0.2f, 0.8f, 0.4f, 0.9f, 0.1f, 0.7f }, 0.2f)
+        + route (0, MS_Ritual, EP_SWEEP, 0.7f, true));
+    // Band sources: the kick moves one thing, the hats another.
+    add (everyday, "Kick Ducks the Verb", chain ({ MT_Crypt }) + V {
+        { CR_TYPE, 2 }, { CR_DECAY, 2.5f }, { CR_MIX, 0.35f } }
+        + route (0, MS_Lows, CR_MIX, -0.6f));
+    add (everyday, "Hats Open the Filter", chain ({ MT_Shroud }) + V {
+        { SH_TYPE, 0 }, { SH_CUTOFF, 1200 }, { SH_RESO, 0.3f } }
+        + route (0, MS_Highs, SH_CUTOFF, 0.6f));
+    add (combos, "Band Possession", chain ({ MT_Wither, MT_Echo, MT_Crypt }) + V {
+        { WI_MODE, 1 }, { WI_DRIVE, 0.2f }, { WI_MIX, 0.8f }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.35f }, { EO_MIX, 0.1f }, { CR_MIX, 0.2f } }
+        + route (0, MS_Lows, WI_DRIVE, 0.5f) + route (1, MS_Highs, EO_MIX, 0.4f) + route (2, MS_Mids, CR_MIX, -0.3f));
+    add (combos, "Bell Tower", chain ({ MT_Hollow, MT_Echo, MT_Crypt }) + V {
+        { HL_SCALE, 4 }, { HL_REGISTER, 2 }, { HL_DECAY, 2.5f }, { HL_BRIGHT, 0.7f }, { HL_MIX, 0.4f },
+        { EO_SYNC, 9 }, { EO_FEEDBACK, 0.3f }, { EO_MIX, 0.15f }, { CR_TYPE, 2 }, { CR_MIX, 0.25f } });
+
     // Output trims so presets land within a couple of dB of the input
     // (measured with the test runner's reference material).
     const std::pair<const char*, float> trims[] = {
@@ -381,6 +423,9 @@ std::vector<FactoryPreset> build()
         // 1.5
         { "Rising Dead", 1.5f }, { "Reverse Swell", 0.5f }, { "Someone Behind You", 2.5f }, { "Grit in the Middle", -1.5f },
         { "Painted Mist", 2.5f }, { "Stutter Swell", 2.0f },
+        // 1.6
+        { "Tuned Drums", -2.5f }, { "Sweeping Mist", 4.0f }, { "Ritual Spectrum", 3.0f }, { "Hollow Body", -1.0f },
+        { "Played Resonance", -1.0f }, { "Grave Resonance", -1.0f }, { "Band Possession", -1.0f },
     };
     for (auto& [name, db] : trims)
         for (auto& preset : p)

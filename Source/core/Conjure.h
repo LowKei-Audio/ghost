@@ -37,6 +37,7 @@ struct ConjureRequest
     int style = 0;                              // 1.4: ConjureStyle
     bool mutate = false;                        // 1.4: nudge the current sound instead of drawing a new one
     int mutateAmount = 1;                       // 1.4: 0 Subtle, 1 Medium, 2 Wild
+    int diceSlot = -1;                          // 1.6: re-roll only this slot's module (level kept)
 };
 
 /** 1.4: what Conjure leans towards. Saved with the session (not a parameter). */

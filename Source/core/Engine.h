@@ -53,6 +53,21 @@ public:
     void process (float* L, float* R, int n, const TransportInfo& transport,
                   const float* keyL = nullptr, const float* keyR = nullptr) noexcept;
 
+    // ---- 1.6: Scenes -----------------------------------------------------------------
+    /** Message thread: the Scene to take (plain values of every parameter; sound parameters
+        only are used), when (0 now, 1 next beat, 2 next bar) and how (morph in beats, 0 =
+        a 10 ms glide, or the gated swap when a module or a switch changes). Returns its id. */
+    int requestScene (const std::vector<float>& plainValues, int quantise, double morphBeats) noexcept;
+    /** The id of the Scene now fully taken (overlay at its values), or 0. */
+    int sceneTaken() const noexcept { return sceneTakenId.load (std::memory_order_acquire); }
+    /** Message thread, after writing the Scene's values to the host parameters. */
+    void releaseScene (int id) noexcept { sceneReleaseId.store (id, std::memory_order_release); }
+    /** True from the request until the switch starts (the GUI blinks the pad). */
+    bool scenePending() const noexcept { return scenePendingFlag.load (std::memory_order_relaxed); }
+
+    /** 1.6: MIDI notes for Hollow (audio thread). Notes 36-40 are the pads and never reach here. */
+    void hollowNote (int note, bool on) noexcept;
+
     /** Latency the host should compensate: the 32-sample chunk FIFO plus
         Ectoplasm's frame when it is slotted. */
     int latency() const noexcept { return kChunk + chainLatency; }
@@ -78,6 +93,8 @@ public:
 private:
     void processChunk (float* L, float* R, int n, int64_t pos, double beat, bool discontinuity, bool jumped) noexcept;
     void beginBlockSoundChange() noexcept;
+    void runScene (double beat, int n) noexcept;    // 1.6
+    void takeSceneSwap() noexcept;                  // 1.6: at the gated swap
     void flushTails() noexcept;
     void runSlot (int slot, int type, float* l, float* r, int n, const ProcessContext& ctx, const float* transient) noexcept;
     int computeLatency() const noexcept;
@@ -93,6 +110,10 @@ private:
     ModSystem keySystem;            // 1.2: the same detectors on the Key input (Detect From: Key)
     Ritual ritual { 0 };            // 1.3: the 16-step source
     Ritual ritual2 { 1 };           // 1.4: its second lane
+    // 1.6: Hollow's MIDI chord. The notes held now, and the chord they made (it rings on after release).
+    std::array<int, 6> heldNotes {}, chord {};
+    int heldCount = 0, chordCount = 0;
+    bool chordChanged = false;
     bool keyRouted = false;         // the host routed a Key this block
     float keyPeakBlock = 0;
     float chunkKeyPeak[32] {};      // per-sample max |Key| for the chunk being processed
@@ -158,6 +179,20 @@ private:
         float f1 = -1.0f, f2 = -1.0f;
     };
     std::array<BandSplit, kNumSlots> bandSplit;
+    // 1.6: Scenes. Staged values (message thread writes, then bumps sceneRequestId).
+    std::array<std::atomic<float>, NUM_PARAMS> sceneStaged {};
+    std::atomic<int> sceneRequestId { 0 }, sceneTakenId { 0 }, sceneReleaseId { 0 }, sceneQuant { 0 };
+    std::atomic<double> sceneMorphBeats { 0.0 };
+    std::atomic<bool> scenePendingFlag { false };
+    enum class SceneState { Idle, Waiting, Gating, Morphing, Holding };
+    SceneState sceneState = SceneState::Idle;
+    int sceneSeen = 0, sceneId = 0;
+    std::array<float, NUM_PARAMS> sceneFrom {}, sceneTo {};
+    bool sceneStepped = false, sceneSwapOurs = false, hostPlayingNow = false;
+    double sceneSwitchBeat = 0.0, sceneLeadBeats = 0.0, sceneMorphLen = 0.0, sceneMorphPos = 0.0;
+    BandSplit sourceSplit;          // 1.6: the input's bands, for the Lows, Mids and Highs sources
+    float bandEnv[3] {};
+    float bandAtt = 0.0f, bandRel = 0.0f;
     // 1.5: what each slot's split paths last carried; a new module or Feed starts them clean
     // (their delay held whatever the slot last split, perhaps long ago, at another latency).
     std::array<int, kNumSlots> splitType {}, splitFeed {};

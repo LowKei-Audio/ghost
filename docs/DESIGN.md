@@ -1,7 +1,7 @@
-# Ghost: Design Specification (v1.5)
+# Ghost: Design Specification (v1.6)
 
 LowKei Audio. VST3 and CLAP plugin plus a Windows standalone.
-Phase 1 (design) approved 2026-10-26. Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline: Easy/Pro views, CLAP, MIDI learn, A/B morph, an OS-following theme, the shared vendor code and three validators in CI. v1.2.0 adds Revenant (the backlog's "Echo of the Dead"), a Key (sidechain) input for the detectors and Breath, and Manifest Mode (the backlog's editable Manifest). v1.3.0 adds Banshee (vowel formants), Rigor (transient shaper), Ritual (a 16-step Haunt source) and Conjure (one-click, level-matched new sounds). v1.4.0 adds Casket (compressor, Self or Key detection), Grave (3-band EQ), a second Ritual lane with per-step Chance, and Conjure Styles and Mutate (the 1.3 backlog). v1.5.0 adds Wraith (reverse swell), Doppelganger (a drifting double), Band Feed (Lows, Mids, Highs), Spectral Paint for Ectoplasm (the backlog's spectral paint), Ritual ratchets, a gain-reduction bar on Casket's tile and preset search.
+Phase 1 (design) approved 2026-10-26. Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline: Easy/Pro views, CLAP, MIDI learn, A/B morph, an OS-following theme, the shared vendor code and three validators in CI. v1.2.0 adds Revenant (the backlog's "Echo of the Dead"), a Key (sidechain) input for the detectors and Breath, and Manifest Mode (the backlog's editable Manifest). v1.3.0 adds Banshee (vowel formants), Rigor (transient shaper), Ritual (a 16-step Haunt source) and Conjure (one-click, level-matched new sounds). v1.4.0 adds Casket (compressor, Self or Key detection), Grave (3-band EQ), a second Ritual lane with per-step Chance, and Conjure Styles and Mutate (the 1.3 backlog). v1.5.0 adds Wraith (reverse swell), Doppelganger (a drifting double), Band Feed (Lows, Mids, Highs), Spectral Paint for Ectoplasm (the backlog's spectral paint), Ritual ratchets, a gain-reduction bar on Casket's tile and preset search. v1.6.0 adds Hollow (a tuned resonator), Scenes (eight sounds switched on the beat or bar), Paint Sweep, the Lows, Mids and Highs mod sources, Undo and Redo for every edit, Dice per module and preset favourites.
 
 ---
 
@@ -61,6 +61,7 @@ key   -> [same grid FIFO] ----------^   (and Breath's Key mode)
 | Tether | Mid/side width, mid and side gain, Linkwitz-Riley mono-below, balance | Width, Mid, Side, Mono Below, Balance |
 | Casket (1.4) | Feed-forward compressor on the linked peak (Self: max of |L|, |R|; Key: the Key's per-sample peak, falling back to Self when no Key is routed). Soft-knee gain computer in dB, branching attack/release ballistics on the reduction itself. Auto Makeup: input energy and compressed energy followed alike (one-pole, 2 s), makeup = 10 log10 of their ratio, 0 to +18 dB, so it matches the programme's own level (deterministic; reset on a sound change, like the reduction). No latency; exact at 1:1. | Threshold, Ratio, Attack, Release, Knee, Makeup, Auto Makeup, Detect (Self / Key) |
 | Grave (1.4) | Three Simper (trapezoidal) SVFs per channel with mixed outputs: low shelf and high shelf (Q 0.707, g scaled by sqrt A), bell (k = 1 / (Q A)). Frequencies (in log2) and gains smoothed per 32-sample chunk over 15 ms, coefficients recomputed when they move: modulation is zipper-free and stable. Exact pass-through at 0 dB. | Low, Low Freq, Mid, Mid Freq, Mid Width, High, High Freq, Output |
+| Hollow (1.6) | Six feedback combs on the mono input, y = x sqrt(1 - g^2) + g LP(y[n - D]), D = sr / f minus the damping one-pole's low-frequency delay a / (1 - a) (otherwise the high notes ring flat, 35 cents at C4), g = 10^(-3 D / (T60 sr)) (at most 0.9995), cubic reads, D gliding 20 ms per chunk. Key: root = 36 + 12 x Register + Key, chord tones per Scale (Major 0 4 7 11 12 16, Minor 0 3 7 10 12 15, Pentatonic 0 2 4 7 9 12, Minor Pentatonic 0 3 5 7 10 12, Octaves 0 12 24 -12 12 24 with the doubles 3 cents sharp, Fifths 0 7 12 19 24 31). MIDI: the latest six notes (not 36-40, the pads), a chord kept after release, fewer doubled by octaves; the Key until a note. Combs panned alternately, wider with the comb number (Spread); output x 0.4, equal-power Mix. | Tuning, Key, Scale, Register, Decay, Brightness, Spread |
 | Rigor (1.3) | Transient shaper on the linked (stereo max) level. Onset = (fast-attack env - Speed-attack env) / fast; tail = (slow-release env (20 x Speed) - fast-release env (2 x Speed)) / slow. Gain (dB) = Attack x 15 x onset + Sustain x 15 x tail, clamped to -30..+18, smoothed over 0.5 ms. Clip: transparent below 0.5, tanh-rounded into +-1. No latency; exact at 0 / 0. | Attack, Sustain, Speed, Clip |
 
 **Common to every module:**
@@ -85,11 +86,12 @@ A module can sit in only one slot. Choosing it for another slot moves it.
 | Detect From (1.2) | Input or Key. With Key, EVP, EVP Inverted, Spectral, Silence and Transient come from a second, identical detector on the Key (run whenever a Key is routed, so it is settled when you switch), and so do Afterlife, Haunt Silence and Revenant. Wanderers and the Feed splits stay on the input. No Key routed: Input. |
 | Manifest, Planchette X/Y | The macro and the board position. |
 | Ritual (1.3) | A 16-step sequencer read from the beat position: step = floor(beat / step length), with every second step delayed by Swing x half a step, modulo Steps, so it is locked to the timeline (bounces match, any block size). Glide: a one-pole at the chunk rate with a time constant of 3 ms (a hard step on a mix or a filter would click) up to the whole step. Rate 1/32 to 1 Bar. Appended as source 21. |
+| Lows, Mids, Highs (1.6) | The input (mono) split by its own LR4 at the Band Feed crossovers; peak followers, 5 ms attack, 120 ms release, as 0..1 over -60..0 dB. Sources 23-25. They follow the input even with Detect on Key. |
 | Ritual ratchets (1.5) | Per step, per lane, 1 to 4 (32 parameters, default 1). A step with n > 1 is split into n pulses; the step's value for the first half of each, 0 for the second, evaluated per chunk from the position in the (swung) step. Skipped steps (Chance) hold without pulses. |
 | Ritual 2 (1.4) | A second lane of the same sequencer (`Ritual` takes a lane index), with its own Rate, Steps (default 12, for a polyrhythm against 16), Glide, Swing and steps. Appended as source 22. |
 | Step Chance (1.4) | Per step, per lane (32 parameters, default 100%). Absolute step a plays when unit(hash64(Seed ^ lane salt, a)) < its chance; a skipped step holds the value of the last step that played (a walk back, capped at 64 steps, redone only when the step changes). A pure function of seed, lane and timeline step: the same skips every pass, from any start point, at any block size. At 100% the lane is exactly the 1.3 Ritual. |
 
-- **Routes.** 8 routes, each with a source, a target (151 destinations in 1.5; 139 in 1.4; 123 in 1.3), a depth of -100% to +100%, and a bipolar switch.
+- **Routes.** 8 routes, each with a source, a target (157 destinations in 1.6; 151 in 1.5; 139 in 1.4; 123 in 1.3), a depth of -100% to +100%, and a bipolar switch.
 - **Drag and drop.** Dragging a source chip onto a knob creates or reuses a route.
 - **Knob display.** Each knob shows one coloured band per route and a live position dot.
 
@@ -125,6 +127,21 @@ A module can sit in only one slot. Choosing it for another slot moves it.
 
 ---
 
+## 5c. Scenes (1.6)
+
+Eight snapshots of every sound parameter (normalised; not the pads, the Scene number or the tempo), saved with the session (`SCENES`) and never in presets. A recall must land on the beat in every host, so the engine takes it itself:
+
+1. The message thread writes the Scene's plain values into atomics, then bumps a request id (release ordering), with the quantise (now, beat, bar of 4 beats) and the morph (0, 1, 2, 4 or 8 beats).
+2. On the audio thread, per 32-sample chunk, `runScene` reads the request, keeps the current values as `from`, and finds the switch: the next beat or bar from the chunk's beat position (now if the transport is stopped). A Scene that changes a stepped parameter (a module, a choice, a switch, a count) needs the gated swap: the engine's fade starts 22 ms before the beat, so the swap (output dry, slots silent) lands on it and the new sound fades in over 30 ms from the beat. Knobs only: from the beat, a morph (or a 10 ms glide), smoothstep in each parameter's normalised range.
+3. The values are an overlay in `ParamBank`: `base()` returns the Scene's value while it is on, so everything downstream (modulation, Manifest, the board, latency) sees the Scene at once.
+4. When the Scene is fully taken, the message thread (its 30 Hz timer) writes the values to the host parameters, sets the Scene parameter, and tells the engine, which then drops the overlay (now equal to the host values: nothing changes).
+
+The **Scene** parameter (Int 0-8, not a sound parameter) is the host's way in: a change from the host (not from Ghost's own commit) is a recall request, taken on the message thread.
+
+## 5d. Undo (1.6)
+
+One history of whole-sound snapshots (normalised values and the preset name), 64 deep, for the session. A parameter gesture (every widget, draw and menu in Ghost makes one) opens a transaction with the values before it; the timer closes it at its next tick, so the changes of one moment are one step, and only if a sound parameter changed. Presets, Scenes, Conjure, Mutate and Dice push their own step and do not record their own writes. Host automation and modulation make no gestures and are never recorded; MIDI-learned moves are excluded on purpose. Undo and Redo apply a snapshot through the sound-change gate when a stepped parameter changes, directly otherwise. A new edit clears Redo. Conjure's 1.3 undo is this history now (`undoConjure` remains as a name).
+
 ## 5b. Conjure (1.3)
 
 `ghost::conjure()` (Source/core/Conjure) is a pure function: the current values, the slot locks, Keep or New chain and a seed in; a new sound out.
@@ -136,6 +153,8 @@ A module can sit in only one slot. Choosing it for another slot moves it.
 The processor runs it on a worker thread and applies the result on the message thread (its timer) through the sound-change gate, clears the Spirit Board corners, and pushes the previous values and preset name onto a 16-deep undo stack. Locks and undo are session-only (not saved). About 0.7 s of CPU on the build machine.
 
 **Styles (1.4).** A Style weights the draw without replacement (`styleWeight`): Haunted favours Ectoplasm, Apparition, Revenant, Veil and Crypt and draws two Spirit modules 75% of the time; Lo-Fi favours Wither (x8), Veil, Poltergeist, Shroud and Haze, with Tape or Crush, a tape Echo and Old Radio; Ambient favours Crypt, Echo, Ectoplasm and Haze, wetter mixes, decays up to 85% and feedback up to 65% (the tail check still applies), slow Wanderers on the routes; Rhythmic favours Pulse (mostly the gate), Rigor, Poltergeist and Breath, always two routes from Ritual or Ritual 2 with fresh patterns and some Chance; Vocal favours Banshee (x10), formant-true Apparition, Haze, plates, Casket and Grave. Lo-Fi and Rhythmic draw at least two Body modules. Any is the 1.3 draw (plus the new modules and Ritual 2 as a route source).
+
+**Dice (1.6).** One slot's module is drawn as Conjure draws a module (in the Style), the rest untouched; the level target is the sound's own level before, as Mutate's; up to 8 attempts.
 
 **Mutate (1.4).** Every unlocked module's continuous controls move by up to the amount (Subtle 8%, Medium 18%, Wild 35% of their range; Grave's gains 60% of that), never past a tame cap they were not already past; choices change with probability 0.6 x amount; route depths move by half the amount, and so do the steps of a Ritual lane that drives a route. Feed, Quality, Oversampling, Freeze, Casket Detect, Breath Source and the DJ filter stay. The level target is the sound's own level before (measured with its Output and Mix), not the input's: the Output is moved by the difference, re-measured and corrected once, accepted within 2 dB, under 0 dBFS, and with a tail no longer than before (or -45 dBFS). Up to 8 attempts, each 20% gentler. The corners are kept (it is the same sound, moved), and the preset name gains "(Mutated)". Undo is shared with Conjure.
 
@@ -176,6 +195,8 @@ Right-click a pad to latch it.
   - Grain particles, hit cracks and jolt, a Grave Grab frost overlay, a Manifest slice glitch, and a face at full Manifest.
 - **Right panel tabs:** Spirit Board, Haunt, Ritual (1.3; two lanes with Level and Chance views in 1.4, a Ratchet view in 1.5) and Matrix.
 - **Spectral Paint (1.5):** PAINT in Ectoplasm's header swaps its knobs for a 32-band paint view (20 Hz-20 kHz, log spaced) over the input's live band levels, which Ectoplasm publishes from its own analysis frames. Bands are interpolated across the FFT bins and weight the synthesised wet magnitudes; at 100% everywhere the step is skipped (exactly 1.4).
+- **Scenes (1.6):** a fifth right-panel tab (BOARD | HAUNT | RITUAL | SCENES | MATRIX; its saved number is 4) with eight pads (one click stores into an empty pad or switches to a stored one; right-click stores over or clears), a When and a Morph menu. Easy shows the same eight as numbered buttons in the Slot Mix header.
+- **Undo / Redo (1.6):** UNDO and REDO in the chain header; Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y on the editor. DICE in each module's header.
 - **Band split (1.5):** BANDS beside the module name, shown when the slot's Feed is a band: two drag boxes for the shared crossovers.
 - **Preset search (1.5):** a click on the preset name opens a call-out inside the editor: a search box over every factory and user preset (every word must match the name or category), one click to audition, Enter to load and close, arrows to move. Right-click keeps the category menu.
 - **Lower panels:** the module editor (generated from the parameter table; empty slots show a one-click module picker), Manifest and the FX pads, the chain strip (select, change, drag to reorder, bypass, live level), and the output section (tilt, mix, output, meters, limiter and latency readout).
@@ -232,12 +253,19 @@ Right-click a pad to latch it.
 36. **The preset browser lives inside the editor (v1.5).** A call-out parented to the editor takes its look and theme and closes with it, so a host closing the window never leaves a stray browser.
 37. **Found by the static check (v1.5).** Three Wraith problems, each fixed at the source, the check unchanged: a loop wrap moved the swell's segment under a sounding reverb (1299x the sound's own sharpest moment; now 0.95 at worst, with the 30 ms continuation-and-crossfade); Size moved the reverb's read heads (a step that came round every 30 ms after a preset change, 4.8x; Size now sets the decay only, and a sound change empties the reverb); a 4 ms cut read as a click on the beat (now 12 ms). And one engine fix: a slot's split paths (the Feed's delay around a module) held whatever that slot last split, perhaps long ago and at another latency; a new module or Feed now starts them clean (Haunted Highs after a change: 1.25 to under 1). Doppelganger's drift targets now glide (Double Tracker on a loop wrap after a stopped block: 2.37 to 0.06).
 38. **Release compatibility check (v1.5).** Every 1.4 preset and three saved 1.4 sessions were rendered by 1.4.0 and by 1.5 on one machine: all 78 identical (`tests/data/compat_1_4_0.txt`).
+39. **Scenes are taken on the audio thread (v1.6).** A message-thread switch would land up to a timer tick (33 ms) late, and later still under load: never on the beat. The overlay in the parameter bank lets the engine take the values at the exact chunk, and the host catches up a moment later. The cost: the host's parameter display trails the sound by up to a tick, and a knob moved by hand during that moment is overwritten by the Scene.
+40. **A Scene with a module change fades (v1.6).** Morphing a module (or a choice) is not possible, and swapping it under sound clicks; the gate's fade is timed to land the swap on the beat instead.
+41. **Undo is built on gestures, not on the state tree (v1.6).** APVTS's UndoManager would record every value change, host automation included. Gestures are what a person does; a transaction per timer tick turns a drag or a draw (sixteen parameters) into one step.
+42. **Hollow skips notes 36-40 (v1.6).** They are the performance pads (1.1), and FL Studio users play them from a controller; the resonator takes every other note.
+43. **Hollow corrects its own damping (v1.6).** The one-pole in each comb's loop adds a / (1 - a) samples of delay at low frequencies; uncorrected, A4 rang 2% flat at the default Brightness. Measured after: 440.1 Hz.
+44. **Release compatibility check (v1.6).** Every 1.5 preset and three saved 1.5 sessions were rendered by 1.5.0 and by 1.6 on one machine: all 90 identical (`tests/data/compat_1_5_0.txt`).
 
 ---
 
 ## 9. Parameter rules
 
-- 409 parameters, all automatable. v1.5 added 82: Wraith's 8, Doppelganger's 8, the two Band split crossovers, 32 paint bands and 32 ratchets (16 per lane). The paint, the splits and the ratchets are not mod targets. The Feed choice lists gained Lows, Mids and Highs at the end.
+- 420 parameters, all automatable. v1.6 added 11: Hollow's 9, Paint Sweep and the Scene number. Scenes, the undo history and favourites are not parameters (session state, the session again, and the user's settings file).
+- v1.5 added 82: Wraith's 8, Doppelganger's 8, the two Band split crossovers, 32 paint bands and 32 ratchets (16 per lane). The paint, the splits and the ratchets are not mod targets. The Feed choice lists gained Lows, Mids and Highs at the end.
 - v1.4 added 72: Casket's 10, Grave's 10, Ritual 2's 20 and 32 step Chances (16 per lane). The Conjure Style, the Mutate amount and the Ritual lane shown are session state (saved with the project, never in a preset), not parameters.
 - Earlier: 327 in 1.4, 255 in 1.3. v1.1 added none: views, theme, MIDI map and A/B are session or user state, not parameters. v1.2 added 11: Detect From, Manifest Mode, Breath Source and Revenant's eight. v1.3 added 33: Banshee's 7, Rigor's 6 and Ritual's 20 (Rate, Steps, Glide, Swing and 16 steps). The Ritual parameters are not mod targets (a route onto a step of its own source would be a loop).
 - Parameter ids carry version hint 1 and are locked.
@@ -249,19 +277,19 @@ Right-click a pad to latch it.
 
 ---
 
-## 9b. Verification (1.5.0)
+## 9b. Verification (1.6.0)
 
 | Check | Result |
 |---|---|
-| GhostTests, full suite | 356 checks, all pass (it includes the 1.3, 1.4 and 1.5 checks) |
-| GhostTests 1.5 | 39 checks, all pass: Wraith (32 dB of rise through each beat, -106 dB just after the cut, Hits closed -146 dB between hits, wet level -4.0 dB, bit-identical); Doppelganger (452.9 Hz from 440 Hz at 50 ct, Delay exact to the millisecond, 13.9 dB of Wander swing, Late Answer, bit-identical); Band Feed (flat to 0.000 dB, a Lows-fed module leaves 8 kHz at 0.00 dB, aligned around Ectoplasm, bit-identical); ratchets (24 of 24 probes, none on a skipped step, bit-identical); Spectral Paint (exact at 100%, 200 Hz down 95.7 dB with 4 kHz at 0.00 dB, the live view); preset search in the editor; a 1.4 session at the 1.5 defaults; the 12 new presets within 0.9 dB |
-| Static (every preset, loop wraps, restarts, host resets, sound changes) | 0 clicks over every preset (87) and every change; worst ratios wrap 1.40, restart 1.39, host reset 1.00, sound change 0.98 (see decision 37) |
-| Compatibility with 1.4.0 | 78 of 78 renders identical (worst difference 1.7e-18) |
-| GhostHostCheck (VST3 host) | 45 checks, all pass (87 programs). Its latency check now picks Ectoplasm by choice number, not a fixed fraction of the Slot list (which grew) |
+| GhostTests, full suite | 416 checks, all pass (it includes the 1.3 to 1.6 checks) |
+| GhostTests 1.6 | All pass: Hollow (combs at the chord's notes, ringing in tune, A4 at 440.1 Hz, Decay -32.6 dB 0.6 s on at 1.2 s, MIDI tuning with note 38 still a pad, the Key before any note, wet +0.9 dB, bit-identical); Paint Sweep (the painted region moves by the octaves asked, a mod target); Lows, Mids, Highs (0.82, 0.81, 0.81 on their bands); Scenes (on the next beat to within a few milliseconds; a module change on the bar through the fade with click ratio 1.00; morph -5.3 dB half way; at once when stopped; the Scene parameter; saved with the project; a recall is one undo step); Undo and Redo; Dice (one module, level -0.00 dB, Undo exact); favourites; the 12 new presets within 2 dB |
+| Static (every preset, loop wraps, restarts, host resets, sound changes) | 0 clicks over every preset (99) and every change; worst ratios wrap 1.40, restart 1.39, host reset 1.00, sound change 0.98. It caught Hollow gliding from the last sound's notes in 32-sample steps (3.30 into Tuned Drums): a new sound now starts in tune and the glide is read per sample |
+| Compatibility with 1.5.0 | 90 of 90 renders identical (worst difference 1.7e-18) |
+| GhostHostCheck (VST3 host) | 45 checks, all pass (99 programs) |
 | pluginval, strictness 10 (Linux VST3) | All 25 test groups pass |
-| CPU (one core, build machine) | Wraith 2.8%, Doppelganger 2.6%, eight heavy modules 13.7%. Conjure about 0.5 s, Mutate about 1.0 s, on their own thread |
+| CPU (one core, build machine) | Hollow 2.1% |
 
-1.4.0 for reference: 301 checks, 66 of 66 identical with 1.3.0, 75 presets.
+1.5.0 for reference: 356 checks, 78 of 78 identical with 1.4.0, 87 presets.
 
 ---
 
@@ -271,5 +299,6 @@ Right-click a pad to latch it.
 - Done in 1.3: Banshee, Rigor, Ritual, Conjure.
 - Done in 1.4: Conjure Styles and Mutate, Casket, Grave, Ritual 2, step Chance.
 - Done in 1.5: Wraith, Doppelganger, Band Feed, Spectral Paint, Ritual ratchets, Casket's tile meter, preset search.
-- Paint as a modulation target (a Ritual lane or a Wanderer sweeping the painted region).
+- Done in 1.6: Paint Sweep (the painted region as a modulation target), Hollow, Scenes, Band sources, Undo/Redo, Dice, favourites.
+- Scene morph for stepped parameters (today they change at the start, through the fade).
 - A true reversed reverb as an option for offline work (it needs latency equal to its length).

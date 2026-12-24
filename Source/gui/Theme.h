@@ -129,6 +129,9 @@ inline juce::Colour sourceColour (int src)
         case MS_OuijaX: case MS_OuijaY: return onPanel (juce::Colour (0xffe0c48a));
         case MS_Ritual: return onPanel (juce::Colour (0xffff5fd2));   // 1.3: Ritual
         case MS_Ritual2: return onPanel (juce::Colour (0xffb98cff));  // 1.4: Ritual 2
+        case MS_Lows:  return onPanel (juce::Colour (0xffff7a59));    // 1.6: the bands
+        case MS_Mids:  return onPanel (juce::Colour (0xff8be36b));
+        case MS_Highs: return onPanel (juce::Colour (0xff6be3e3));
         default: return onPanel (juce::Colour (0xff9aa7b8)); // slot levels
     }
 }

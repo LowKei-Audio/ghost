@@ -18,6 +18,7 @@
 #include "../dsp/modules/Grave.h"
 #include "../dsp/modules/Wraith.h"
 #include "../dsp/modules/Doppelganger.h"
+#include "../dsp/modules/Hollow.h"
 
 namespace ghost
 {
@@ -44,6 +45,7 @@ Engine::Engine()
     modules[MT_Grave]       = std::make_unique<Grave>();
     modules[MT_Wraith]      = std::make_unique<Wraith>();
     modules[MT_Doppelganger] = std::make_unique<Doppelganger>();
+    modules[MT_Hollow]      = std::make_unique<Hollow>();
 
     // Each module's Feed parameter (Full / Transients / Sustain).
     for (int t = 1; t < MT_Count; ++t)
@@ -62,6 +64,8 @@ void Engine::prepare (double sampleRate, int)
     keySystem.prepare (sr);
     ritual.prepare (sr);
     ritual2.prepare (sr);
+    bandAtt = dsp::timeCoef (0.005f, sr);
+    bandRel = dsp::timeCoef (0.12f, sr);
     specialFx.prepare (sr);
     for (int c = 0; c < 2; ++c)
     {
@@ -87,6 +91,8 @@ void Engine::reset()
     keySystem.reset();
     ritual.reset();
     ritual2.reset();
+    sourceSplit.reset();
+    for (auto& e : bandEnv) e = 0.0f;
     specialFx.reset();
     for (int c = 0; c < 2; ++c)
     {
@@ -211,6 +217,7 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr, const 
         lastHostPos = hostPos;
     }
     hostWasPlaying = hostPlaying;
+    hostPlayingNow = hostPlaying;
     const int64_t pos = timeline;
 
     // Beat time as a pure function of the timeline sample (anchored to the host's
@@ -304,6 +311,7 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr, const 
         feed.casketKey.store (bank.getInt (CK_KEY) == 0 ? 0 : (keyRouted ? 1 : 2), std::memory_order_relaxed);
         const auto* ec = static_cast<const Ectoplasm*> (modules[MT_Ectoplasm].get());
         for (int b = 0; b < kPaintBands; ++b) GuiFeed::put (feed.ectoBands[(size_t) b], ec->bandLevel (b));
+        for (int k = 0; k < 3; ++k) GuiFeed::put (feed.bandSources[(size_t) k], sources[(size_t) (MS_Lows + k)]);
     }
     GuiFeed::put (feed.evp, sources[MS_EVP]);
     GuiFeed::put (feed.spectral, sources[MS_Spectral]);
@@ -378,17 +386,156 @@ void Engine::runSlot (int slot, int type, float* l, float* r, int n, const Proce
     }
 }
 
+// ---- 1.6: Scenes ------------------------------------------------------------------------------
+namespace
+{
+    /** What a Scene carries: every sound parameter but the pads, the Scene number and the tempo. */
+    bool sceneParam (int pid) noexcept { return (pid < FX_BANISH || pid > FX_REWIND) && pid != GL_SCENE && pid != GL_BPM; }
+}
+
+int Engine::requestScene (const std::vector<float>& plainValues, int quantise, double morphBeats) noexcept
+{
+    for (int i = 0; i < NUM_PARAMS && i < (int) plainValues.size(); ++i) sceneStaged[(size_t) i].store (plainValues[(size_t) i], std::memory_order_relaxed);
+    sceneQuant.store (juce::jlimit (0, 2, quantise), std::memory_order_relaxed);
+    sceneMorphBeats.store (std::max (0.0, morphBeats), std::memory_order_relaxed);
+    scenePendingFlag.store (true, std::memory_order_relaxed);
+    return sceneRequestId.fetch_add (1, std::memory_order_release) + 1;
+}
+
+void Engine::takeSceneSwap() noexcept
+{
+    // At the gated swap (the output is dry, the slots hear silence): the switches and modules
+    // take their new values; the knobs too, unless they morph from here.
+    const bool morph = sceneMorphLen > 0.0;
+    for (int i = 0; i < NUM_PARAMS; ++i)
+        if (sceneParam (i)) bank.setOverlay (i, morph && spec (i).kind == Kind::Float ? sceneFrom[(size_t) i] : sceneTo[(size_t) i]);
+    bank.enableOverlay (true);
+    sceneMorphPos = 0.0;
+    sceneState = morph ? SceneState::Morphing : SceneState::Holding;
+    if (! morph) sceneTakenId.store (sceneId, std::memory_order_release);
+    sceneSwapOurs = false;
+}
+
+void Engine::runScene (double beat, int n) noexcept
+{
+    // A new request (accepted unless a gated swap is under way).
+    const int req = sceneRequestId.load (std::memory_order_acquire);
+    if (req != sceneSeen && sceneState != SceneState::Gating)
+    {
+        sceneSeen = sceneId = req;
+        sceneStepped = false;
+        for (int i = 0; i < NUM_PARAMS; ++i)
+        {
+            sceneFrom[(size_t) i] = bank.base (i);
+            sceneTo[(size_t) i] = sceneStaged[(size_t) i].load (std::memory_order_relaxed);
+            if (sceneParam (i) && spec (i).kind != Kind::Float)
+                sceneStepped |= std::lround (sceneFrom[(size_t) i]) != std::lround (sceneTo[(size_t) i]);
+        }
+        const double q = sceneQuant.load() == 1 ? 1.0 : (sceneQuant.load() == 2 ? 4.0 : 0.0);
+        sceneLeadBeats = sceneStepped ? 0.022 * bpm / 60.0 : 0.0;   // the gate fades out (10 ms) and holds (10 ms) before the swap
+        if (q <= 0.0 || ! hostPlayingNow) sceneSwitchBeat = beat + sceneLeadBeats;
+        else
+        {
+            sceneSwitchBeat = std::ceil (beat / q - 1.0e-9) * q;
+            if (sceneSwitchBeat - sceneLeadBeats < beat) sceneSwitchBeat += q;   // too close to fade in time: the next one
+        }
+        const double morphBeats = sceneMorphBeats.load();
+        sceneMorphLen = morphBeats > 0.0 ? morphBeats * 60.0 / bpm * sr : (sceneStepped ? 0.0 : 0.010 * sr);
+        sceneState = SceneState::Waiting;
+    }
+
+    switch (sceneState)
+    {
+        case SceneState::Idle: break;
+        case SceneState::Waiting:
+        {
+            const bool flowing = ! first && lastBlockPeak > 3.0e-5f;
+            if (sceneStepped && flowing)
+            {
+                if (beat + (double) n * bpm / 60.0 / sr > sceneSwitchBeat - sceneLeadBeats)
+                {
+                    // Start the fade now; the engine's swap (exactly when the output is dry)
+                    // calls takeSceneSwap, on the beat.
+                    scenePendingFlag.store (false, std::memory_order_relaxed);
+                    holdingSound = true;
+                    transitionTarget = 1.0f;
+                    sceneSwapOurs = true;
+                    sceneState = SceneState::Gating;
+                }
+            }
+            else if (beat + (double) n * bpm / 60.0 / sr > sceneSwitchBeat)
+            {
+                scenePendingFlag.store (false, std::memory_order_relaxed);
+                if (sceneStepped) takeSceneSwap();   // nothing sounding: no fade needed
+                else
+                {
+                    for (int i = 0; i < NUM_PARAMS; ++i) if (sceneParam (i)) bank.setOverlay (i, sceneFrom[(size_t) i]);
+                    bank.enableOverlay (true);
+                    sceneMorphPos = 0.0;
+                    sceneState = SceneState::Morphing;
+                }
+            }
+            break;
+        }
+        case SceneState::Gating: break;   // waiting for the swap
+        case SceneState::Morphing:
+        {
+            sceneMorphPos += n;
+            const double t = sceneMorphLen > 0.0 ? std::min (1.0, sceneMorphPos / sceneMorphLen) : 1.0;
+            const float w = (float) (t * t * (3.0 - 2.0 * t));
+            for (int i = 0; i < NUM_PARAMS; ++i)
+            {
+                if (! sceneParam (i)) continue;
+                if (spec (i).kind == Kind::Float)
+                {
+                    const auto& r = bank.rangeOf (i);
+                    const float a = r.convertTo0to1 (sceneFrom[(size_t) i]), b = r.convertTo0to1 (sceneTo[(size_t) i]);
+                    bank.setOverlay (i, t >= 1.0 ? sceneTo[(size_t) i] : r.convertFrom0to1 (a + (b - a) * w));
+                }
+                else bank.setOverlay (i, sceneTo[(size_t) i]);
+            }
+            if (t >= 1.0) { sceneState = SceneState::Holding; sceneTakenId.store (sceneId, std::memory_order_release); }
+            break;
+        }
+        case SceneState::Holding:
+            if (sceneReleaseId.load (std::memory_order_acquire) == sceneId)
+            {
+                bank.enableOverlay (false);
+                sceneState = SceneState::Idle;
+            }
+            break;
+    }
+}
+
+void Engine::hollowNote (int note, bool on) noexcept
+{
+    if (on)
+    {
+        // A new chord starts when nothing is held; otherwise the note joins it (the latest six).
+        if (heldCount == 0) chordCount = 0;
+        if (heldCount < (int) heldNotes.size()) heldNotes[(size_t) heldCount++] = note;
+        if (chordCount == (int) chord.size()) { std::rotate (chord.begin(), chord.begin() + 1, chord.end()); --chordCount; }
+        chord[(size_t) chordCount++] = note;
+        chordChanged = true;
+    }
+    else
+        for (int i = 0; i < heldCount; ++i)
+            if (heldNotes[(size_t) i] == note) { heldNotes[(size_t) i] = heldNotes[(size_t) --heldCount]; break; }
+}
+
 void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, bool discontinuity, bool jumped) noexcept
 {
     // Sound change: once the output is fully dry, the slots have been fed silence for
     // 10 ms and no change is still being written, take the whole new sound at once.
     // Until then the old settings stay exactly as they are.
+    runScene (beat, n);   // 1.6
     if (holdingSound && ! soundGate.busy() && transition >= 1.0f && swapHold >= swapHoldSamples)
     {
         seenSoundChange = soundGate.current();
         holdingSound = false;
         transitionTarget = 0.0f;
         if (flushOnSwap) { flushTails(); flushOnSwap = false; }
+        if (sceneSwapOurs) takeSceneSwap();   // 1.6: a Scene's gated switch
         for (int t = 1; t < MT_Count; ++t) modules[(size_t) t]->soundChanged();   // 1.3
         chainLatency = computeLatency();
     }
@@ -444,6 +591,28 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     // Ritual (1.3) and Ritual 2 (1.4): read from the beat, so they are locked to the timeline.
     sources[MS_Ritual]  = ritual.next (bank, beat, bpm, n, discontinuity, seed);
     sources[MS_Ritual2] = ritual2.next (bank, beat, bpm, n, discontinuity, seed);
+    // Band sources (1.6): the input's level in each Band Feed band (5 ms attack, 120 ms release).
+    {
+        auto& bs = sourceSplit;
+        const float f1 = bank.get (GL_XOVER_LOW), f2 = std::max (bank.get (GL_XOVER_HIGH), f1 * 1.5f);
+        if (std::abs (f1 - bs.f1) > 1.0e-3f || std::abs (f2 - bs.f2) > 1.0e-3f) { bs.set (f1, f2, sr); bs.f1 = f1; bs.f2 = f2; }
+        for (int i = 0; i < n; ++i)
+        {
+            float b[3];
+            bs.split (0.5f * (dryL[i] + dryR[i]), 0, b[0], b[1], b[2]);
+            for (int k = 0; k < 3; ++k)
+            {
+                const float x = std::abs (b[k]);
+                bandEnv[k] = dsp::sanitize (x > bandEnv[k] ? x + (bandEnv[k] - x) * bandAtt : x + (bandEnv[k] - x) * bandRel);
+            }
+        }
+        for (int k = 0; k < 3; ++k) sources[(size_t) (MS_Lows + k)] = dsp::levelTo01 (bandEnv[k]);
+    }
+    if (chordChanged)
+    {
+        static_cast<Hollow*> (modules[MT_Hollow].get())->setNotes (chord.data(), chordCount);
+        chordChanged = false;
+    }
     const auto held = [this] (int pid, int pad) { return bank.base (pid) >= 0.5f || midiPads[(size_t) pad].load (std::memory_order_relaxed); };
     if (! holdingSound)
         bank.evaluate (sources.data(), corners, held (FX_POSSESS, PadPossess), (float) n / (float) sr);
