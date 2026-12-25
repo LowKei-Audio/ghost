@@ -1,5 +1,5 @@
 #pragma once
-// Base class for the 25 slot modules.
+// Base class for the 27 slot modules.
 
 #include "../core/ParamBank.h"
 #include "DspUtils.h"
@@ -59,6 +59,8 @@ struct ProcessContext
     float silence = 0;           // 0 = input present, 1 = room is empty
     const float* transient = nullptr; // per-sample transient amount 0..1 for this chunk (always from the input)
     const float* keyPeak = nullptr;   // 1.2: per-sample max |Key| for this chunk, or nullptr when no Key is routed
+    const float* keyL = nullptr;      // 1.9: the Key input itself (for Medium's voice), or nullptr when no Key is routed
+    const float* keyR = nullptr;
     GrainEventSink* grains = nullptr;
 };
 

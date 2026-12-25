@@ -65,6 +65,9 @@ private:
     ModChip chip, chip2;
     ParamCombo rate, rate2;
     ParamKnob steps, glide, swing, steps2, glide2, swing2;
+    ParamKnob slide, slide2;   // 1.9: Slide Time
+    void toggleSlide (int step);   // 1.9: shift-click
+    int shownSlides = -1;
     juce::TextButton random { "RANDOM" }, reset { "RESET" };
     juce::TextButton euclid { "EUCLID" }, copyLane { "COPY" }, pasteLane { "PASTE" };   // 1.7
     void showEuclid();
@@ -236,6 +239,8 @@ private:
     std::unique_ptr<SpectralPaintView> paintView;    // 1.5 (Ectoplasm)
     juce::TextButton paintButton { "PAINT" };
     juce::TextButton diceButton { "DICE" };          // 1.6: re-roll this module
+    juce::TextButton presetButton { "PRESET" };      // 1.9: this module's own presets
+    void showModulePresets();
     juce::TextButton soloButton { "SOLO" }, deltaButton { "DELTA" };   // 1.8: listen to this slot
     int shownListen = -2;
     bool painting = false, shownSplit = false;

@@ -59,6 +59,8 @@ void ParamBank::setupManifestTargets()
     abs (SD_FEEDBACK, 0.85f);   // 1.8: Shade's echoes climb further
     abs (MD_NOISE, 0.55f);      // 1.8: Medium whispers
     abs (KN_STOP, 0.4f);        // 1.8: Knocker stops the tape more often
+    abs (AS_SHIMMER, 0.85f);    // 1.9: Ascension climbs higher
+    abs (SP_FEEDBACK, 0.75f);   // 1.9: Specter repeats longer
 }
 
 void ParamBank::snapToBase() noexcept

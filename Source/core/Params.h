@@ -43,6 +43,8 @@ enum ModuleType : int
     MT_Limbo,                                                                // Spirit (1.7)
     MT_Shade,                                                                // Spirit (1.8)
     MT_Medium,                                                               // Spirit (1.8)
+    MT_Ascension,                                                            // Spirit (1.9)
+    MT_Specter,                                                              // Spirit (1.9)
     MT_Count
 };
 
@@ -228,7 +230,7 @@ constexpr int G = -1; // global (not owned by a module)
     X(EO_FEED,    "ec_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Echo, F0, GHOST_FEED) \
     X(EO_MIX,     "ec_mix",       "Mix",          Float, 0, 1, 0.3f, 0, "%", MT_Echo, FM, "") \
     /* ---- Crypt (reverb) ---- */ \
-    X(CR_TYPE,    "cr_type",      "Type",         Choice, 0, 1, 1, 0, "", MT_Crypt, F0, "Room|Plate|Hall|Chamber") \
+    X(CR_TYPE,    "cr_type",      "Type",         Choice, 0, 1, 1, 0, "", MT_Crypt, F0, "Room|Plate|Hall|Chamber|Spring|Gated") /* 1.9: Spring, Gated appended */ \
     X(CR_SIZE,    "cr_size",      "Size",         Float, 0, 1, 0.5f, 0, "%", MT_Crypt, FM, "") \
     X(CR_DECAY,   "cr_decay",     "Decay",        Float, 0.1f, 20, 2.5f, 2, "s", MT_Crypt, FM, "") \
     X(CR_PREDELAY,"cr_predelay",  "Pre-Delay",    Float, 0, 250, 20, 40, "ms", MT_Crypt, FM, "") \
@@ -572,7 +574,36 @@ constexpr int G = -1; // global (not owned by a module)
     X(W1_SYNC,    "w1_sync",      "Wanderer 1 Sync", Choice, 0, 1, 0, 0, "", G, F0, GHOST_WSYNC) \
     X(W2_SYNC,    "w2_sync",      "Wanderer 2 Sync", Choice, 0, 1, 0, 0, "", G, F0, GHOST_WSYNC) \
     X(W3_SYNC,    "w3_sync",      "Wanderer 3 Sync", Choice, 0, 1, 0, 0, "", G, F0, GHOST_WSYNC) \
-    X(W4_SYNC,    "w4_sync",      "Wanderer 4 Sync", Choice, 0, 1, 0, 0, "", G, F0, GHOST_WSYNC)
+    X(W4_SYNC,    "w4_sync",      "Wanderer 4 Sync", Choice, 0, 1, 0, 0, "", G, F0, GHOST_WSYNC) \
+    /* ---- 1.9: Ascension (shimmer reverb: the tail rises as it rings) ---- */ \
+    X(AS_INTERVAL,"as_interval",  "Interval",     Choice, 0, 1, 0, 0, "", MT_Ascension, F0, "Octave|Fifth|Fourth|Two Octaves|Octave + Fifth|Octave Down") \
+    X(AS_SHIMMER, "as_shimmer",   "Shimmer",      Float, 0, 1, 0.5f, 0, "%", MT_Ascension, FM, "") \
+    X(AS_DECAY,   "as_decay",     "Decay",        Float, 0.5f, 30, 6, 4, "s", MT_Ascension, FM, "") \
+    X(AS_SIZE,    "as_size",      "Size",         Float, 0, 1, 0.6f, 0, "%", MT_Ascension, FM, "") \
+    X(AS_PREDELAY,"as_predelay",  "Pre-Delay",    Float, 0, 250, 30, 40, "ms", MT_Ascension, FM, "") \
+    X(AS_DARK,    "as_dark",      "Darken",       Float, 0, 1, 0.35f, 0, "%", MT_Ascension, FM, "") \
+    X(AS_MOD,     "as_mod",       "Movement",     Float, 0, 1, 0.3f, 0, "%", MT_Ascension, FM, "") \
+    X(AS_FREEZE,  "as_freeze",    "Freeze",       Bool, 0, 1, 0, 0, "", MT_Ascension, FD, "") \
+    X(AS_FEED,    "as_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Ascension, F0, GHOST_FEED) \
+    X(AS_MIX,     "as_mix",       "Mix",          Float, 0, 1, 0.35f, 0, "%", MT_Ascension, FM, "") \
+    /* ---- 1.9: Specter (spectral delay: each band echoes at its own time) ---- */ \
+    X(SP_BANDS,   "sp_bands",     "Bands",        Choice, 0, 1, 1, 0, "", MT_Specter, F0, "8|12|16") \
+    X(SP_SYNC,    "sp_sync",      "Sync",         Choice, 0, 1, 9, 0, "", MT_Specter, F0, GHOST_NOTES) \
+    X(SP_TIME,    "sp_time",      "Time",         Float, 20, 1500, 350, 250, "ms", MT_Specter, FM, "") \
+    X(SP_TILT,    "sp_tilt",      "Tilt",         Float, -1, 1, 0.5f, 0, "", MT_Specter, FM, "") \
+    X(SP_SCATTER, "sp_scatter",   "Scatter",      Float, 0, 1, 0, 0, "%", MT_Specter, FM, "") \
+    X(SP_FEEDBACK,"sp_feedback",  "Feedback",     Float, 0, 0.9f, 0.4f, 0, "%", MT_Specter, FM, "") \
+    X(SP_TONE,    "sp_tone",      "Tone",         Float, 1000, 20000, 12000, 5000, "Hz", MT_Specter, FM, "") \
+    X(SP_WIDTH,   "sp_width",     "Width",        Float, 0, 1, 0.6f, 0, "%", MT_Specter, FM, "") \
+    X(SP_FEED,    "sp_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Specter, F0, GHOST_FEED) \
+    X(SP_MIX,     "sp_mix",       "Mix",          Float, 0, 1, 0.35f, 0, "%", MT_Specter, FM, "") \
+    /* ---- 1.9: Medium's voice from the Key input; Shade's echo on the beat; Ritual slides ---- */ \
+    X(MD_CARRIER, "md_carrier",   "Voice",        Choice, 0, 1, 0, 0, "", MT_Medium, F0, "Saws|Key Input") \
+    X(SD_SYNC,    "sd_sync",      "Delay Sync",   Choice, 0, 1, 0, 0, "", MT_Shade, F0, GHOST_NOTES) \
+    X(RT_SLIDES,  "rt_slides",    "Ritual Slides",   Int, 0, 65535, 0, 0, "", G, F0, "") \
+    X(RT_SLIDE,   "rt_slide",     "Ritual Slide Time", Float, 0.05f, 1, 0.5f, 0, "%", G, F0, "") \
+    X(R2_SLIDES,  "r2_slides",    "Ritual 2 Slides", Int, 0, 65535, 0, 0, "", G, F0, "") \
+    X(R2_SLIDE,   "r2_slide",     "Ritual 2 Slide Time", Float, 0.05f, 1, 0.5f, 0, "%", G, F0, "")
 
 enum Pid : int
 {
@@ -667,6 +698,8 @@ inline int ritualLaneChancePid (int lane, int step) { return (lane == 0 ? RT_C1 
 inline int ritualLaneRatePid (int lane)  { return lane == 0 ? RT_RATE : R2_RATE; }
 inline int ritualLaneStepsPid (int lane) { return lane == 0 ? RT_STEPS : R2_STEPS; }
 inline int ritualLaneGlidePid (int lane) { return lane == 0 ? RT_GLIDE : R2_GLIDE; }
+inline int ritualLaneSlidesPid (int lane) { return lane == 0 ? RT_SLIDES : R2_SLIDES; }   // 1.9: a bit per step
+inline int ritualLaneSlideTimePid (int lane) { return lane == 0 ? RT_SLIDE : R2_SLIDE; }
 inline int ritualLaneSwingPid (int lane) { return lane == 0 ? RT_SWING : R2_SWING; }
 inline int ritualLaneSource (int lane)   { return lane == 0 ? MS_Ritual : MS_Ritual2; }
 inline int ritualLaneRatchetPid (int lane, int step) { return (lane == 0 ? RT_R1 : R2_R1) + step; }   // 1.5

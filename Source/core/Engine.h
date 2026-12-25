@@ -115,6 +115,7 @@ public:
 
 #if GHOST_TEST_BUILD
     Module* moduleForTest (int type) { return modules[(size_t) type].get(); }
+    bool slotCrossfading (int slot) const noexcept { return slotFade[(size_t) slot].left > 0; }   // 1.9
     int64_t timelineForTest() const { return timeline; }
 #endif
 
@@ -136,6 +137,17 @@ private:
     void takeSceneSwap() noexcept;                  // 1.6: at the gated swap
     void runMorph (int n) noexcept;                 // 1.7
     void takeMorphSwap() noexcept;                  // 1.7: at the gated swap
+    // 1.9: smooth stepped changes. A Scene or a morph corner that only changes which module
+    // sits in some slots (none with latency, all on Full feed, none moving between slots)
+    // swaps at once and crossfades those slots, old module against new, over 120 ms,
+    // instead of fading the whole effect out and in through the gate.
+    bool crossfadeCan (const std::function<float (int)>& to) const noexcept;
+    void resolveTypes (const std::function<float (int)>& value, int* types) const noexcept;
+    struct SlotFade { int from = 0; int left = 0; };
+    std::array<SlotFade, kNumSlots> slotFade {};
+    std::array<int, kNumSlots> lastTypes {};
+    bool fadeArmed = false, sceneMidDone = true, sceneMidSwapOurs = false;
+    int slotFadeLen = 1920;
     void flushTails() noexcept;
     void runSlot (int slot, int type, float* l, float* r, int n, const ProcessContext& ctx, const float* transient) noexcept;
     int computeLatency() const noexcept;

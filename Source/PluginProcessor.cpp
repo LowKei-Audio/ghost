@@ -555,7 +555,8 @@ namespace
             pids.push_back (ritualLaneChancePid (lane, st));
             pids.push_back (ritualLaneRatchetPid (lane, st));
         }
-        for (int pid : { ritualLaneRatePid (lane), ritualLaneStepsPid (lane), ritualLaneGlidePid (lane), ritualLaneSwingPid (lane) }) pids.push_back (pid);
+        for (int pid : { ritualLaneRatePid (lane), ritualLaneStepsPid (lane), ritualLaneGlidePid (lane), ritualLaneSwingPid (lane),
+                         ritualLaneSlidesPid (lane), ritualLaneSlideTimePid (lane) }) pids.push_back (pid);   // 1.9: the slides too
         return pids;
     }
 }
@@ -1107,6 +1108,81 @@ juce::Array<juce::File> GhostProcessor::userPresets() const
     auto files = userPresetFolder().findChildFiles (juce::File::findFiles, false, "*.ghostpreset");
     files.sort();
     return files;
+}
+
+// ---- 1.9: module presets ------------------------------------------------------
+juce::File GhostProcessor::modulePresetFolder (int type) const
+{
+    return userPresetFolder().getChildFile ("Modules").getChildFile (moduleNames()[juce::jlimit (0, (int) MT_Count - 1, type)]);
+}
+
+bool GhostProcessor::saveModulePreset (int type, const juce::String& name)
+{
+    const auto clean = juce::File::createLegalFileName (name.trim());
+    if (clean.isEmpty() || type <= MT_None || type >= MT_Count) return false;
+    auto folder = modulePresetFolder (type);
+    if (! folder.createDirectory()) return false;
+    juce::XmlElement xml ("GHOSTMODULE");
+    xml.setAttribute ("module", juce::String (moduleNames()[type]));
+    xml.setAttribute ("version", JucePlugin_VersionString);
+    for (int pid : paramsForModule (type))
+    {
+        auto* e = xml.createNewChildElement ("PARAM");
+        e->setAttribute ("id", juce::String (spec (pid).id));
+        e->setAttribute ("value", (double) paramValue (pid));
+    }
+    return xml.writeTo (folder.getChildFile (clean + ".ghostmodule"));
+}
+
+juce::Array<juce::File> GhostProcessor::modulePresets (int type) const
+{
+    auto files = modulePresetFolder (type).findChildFiles (juce::File::findFiles, false, "*.ghostmodule");
+    files.sort();
+    return files;
+}
+
+bool GhostProcessor::loadModulePreset (int type, const juce::File& file)
+{
+    auto xml = juce::XmlDocument::parse (file);
+    if (xml == nullptr || ! xml->hasTagName ("GHOSTMODULE") || xml->getStringAttribute ("module") != juce::String (moduleNames()[type])) return false;
+    pushUndo (captureValues(), getPresetName(), juce::String (moduleNames()[type]) + ": " + file.getFileNameWithoutExtension());
+    // Only this module's controls, and only those the file names (a preset from an older
+    // Ghost leaves the newer controls as they are).
+    std::vector<std::pair<int, float>> values;
+    bool stepped = false;
+    for (int pid : paramsForModule (type))
+        for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
+            if (e->getStringAttribute ("id") == juce::String (spec (pid).id))
+            {
+                const float v = (float) e->getDoubleAttribute ("value");
+                values.push_back ({ pid, v });
+                stepped |= spec (pid).kind != Kind::Float && std::lround (v) != std::lround (paramValue (pid));
+            }
+    const auto apply = [&]
+    {
+        for (auto& [pid, v] : values)
+            if (auto* prm = state.getParameter (spec (pid).id))
+            { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->convertTo0to1 (v)); prm->endChangeGesture(); }
+    };
+    ++suppressUndo;
+    if (stepped) { lowkei::SoundChangeGate::Scope change (engine.soundGate); apply(); }   // a mode or a switch: through the gate, like a preset
+    else apply();
+    --suppressUndo;
+    return true;
+}
+
+void GhostProcessor::resetModule (int type)
+{
+    if (type <= MT_None || type >= MT_Count) return;
+    pushUndo (captureValues(), getPresetName(), juce::String (moduleNames()[type]) + ": defaults");
+    ++suppressUndo;
+    {
+        lowkei::SoundChangeGate::Scope change (engine.soundGate);
+        for (int pid : paramsForModule (type))
+            if (auto* prm = state.getParameter (spec (pid).id))
+            { prm->beginChangeGesture(); prm->setValueNotifyingHost (prm->getDefaultValue()); prm->endChangeGesture(); }
+    }
+    --suppressUndo;
 }
 
 // ---- Ouija ------------------------------------------------------------------

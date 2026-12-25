@@ -24,7 +24,7 @@ public:
     void prepare (double sampleRate, int) override
     {
         sr = sampleRate;
-        for (auto& d : loop) d.allocate ((int) std::ceil (0.82 * sr) + 64);
+        for (auto& d : loop) d.allocate ((int) std::ceil (4.1 * sr) + 64);   // 1.9: room for a synced 1/1 at 60 bpm
         reset();
     }
 
@@ -49,7 +49,11 @@ public:
         const double hz = (double) p.get (SD_SHIFT);
         const float fb = std::min (0.92f, p.get (SD_FEEDBACK));
         const float spread = p.get (SD_SPREAD);
-        const float delayTarget = std::max (8.0f, p.get (SD_DELAY) * 0.001f * (float) sr);
+        // 1.9: Delay Sync puts every shifted echo on the grid (Free: the Delay knob).
+        const double syncBeats = noteBeats (p.getInt (SD_SYNC));
+        const float delayTarget = syncBeats > 0.0
+            ? std::clamp ((float) (syncBeats * 60.0 / std::max (20.0, ctx.bpm) * sr), 8.0f, (float) loop[0].capacity() - 8.0f)
+            : std::max (8.0f, p.get (SD_DELAY) * 0.001f * (float) sr);
         for (auto& t : tone) t.setHz (p.get (SD_TONE), sr);
         mix.setTarget (p.get (SD_MIX), n);
         if (ctx.discontinuity) { phase = 0.0; for (auto& d : loop) d.clear(); for (auto& h : hilbert) h.reset(); }

@@ -33,6 +33,7 @@ public:
 
     void reset() override
     {
+        keyRms = 0.0f; keyBlend = 0.0f;
         for (auto& b : bands) b.reset();
         for (auto& s : saws) s.phase = 0.0;
         for (auto& s : saws) s.hz = -1.0f;
@@ -101,6 +102,9 @@ public:
         // stay in registers for the whole chunk, which is about twice as fast as visiting
         // every band every sample. Denormals are flushed once per chunk.
         float modBuf[kChunk], carBuf[kChunk], wl[kChunk] {}, wr[kChunk] {};
+        const bool useKey = p.getInt (MD_CARRIER) == 1 && ctx.keyL != nullptr;   // no Key routed: the saws
+        const float keyRmsCoef = 1.0f - std::exp (-1.0f / (0.3f * (float) sr));
+        const float keyBlendStep = 1.0f / (0.02f * (float) sr);
         for (int i = 0; i < n; ++i)
         {
             modBuf[i] = 0.5f * (L[i] + R[i]);
@@ -108,8 +112,19 @@ public:
             for (auto& sw : saws) saw += sw.next (sr);
             saw *= 1.0f / (float) kVoices;
             const float white = rng::unit (rng::hash64 (ctx.seed ^ 0x6d656469u, ctx.samplePos + i)) * 2.0f - 1.0f;
-            carBuf[i] = saw * (1.0f - noise) * 2.2f + white * noise * 0.9f;
+            if (! useKey && keyBlend <= 0.0f) { carBuf[i] = saw * (1.0f - noise) * 2.2f + white * noise * 0.9f; continue; }   // as 1.8
+            float voice = saw * 2.2f;
+            {   // 1.9: the Key input as the voice, levelled to the saws' loudness (about 0.5
+                // RMS) by a slow follower, at most +30 dB, so a quiet pad still speaks.
+                const float k = ctx.keyL != nullptr ? 0.5f * (ctx.keyL[i] + ctx.keyR[i]) : 0.0f;
+                keyRms += keyRmsCoef * (k * k - keyRms);
+                const float g = std::min (31.6f, 0.5f / std::sqrt (std::max (keyRms, 1.0e-8f)));
+                keyBlend = std::clamp (keyBlend + (useKey ? keyBlendStep : -keyBlendStep), 0.0f, 1.0f);
+                voice += (k * g - voice) * keyBlend;
+            }
+            carBuf[i] = voice * (1.0f - noise) + white * noise * 0.9f;
         }
+        keyRms = dsp::sanitize (keyRms);
         for (int b = 0; b < count; ++b)
         {
             auto& band = bands[(size_t) b];
@@ -173,6 +188,8 @@ private:
         void flush() noexcept { x1 = dsp::sanitize (x1); x2 = dsp::sanitize (x2); y1 = dsp::sanitize (y1); y2 = dsp::sanitize (y2); }
         void reset() noexcept { x1 = x2 = y1 = y2 = 0; }
     };
+
+    float keyRms = 0.0f, keyBlend = 0.0f;   // 1.9: the Key voice's level follower and fade
 
     struct Band
     {
