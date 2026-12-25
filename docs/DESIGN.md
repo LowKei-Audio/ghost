@@ -1,7 +1,7 @@
-# Ghost: Design Specification (v1.8)
+# Ghost: Design Specification (v1.9)
 
 LowKei Audio. VST3 and CLAP plugin plus a Windows standalone.
-Phase 1 (design) approved 2026-10-26. Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline: Easy/Pro views, CLAP, MIDI learn, A/B morph, an OS-following theme, the shared vendor code and three validators in CI. v1.2.0 adds Revenant (the backlog's "Echo of the Dead"), a Key (sidechain) input for the detectors and Breath, and Manifest Mode (the backlog's editable Manifest). v1.3.0 adds Banshee (vowel formants), Rigor (transient shaper), Ritual (a 16-step Haunt source) and Conjure (one-click, level-matched new sounds). v1.4.0 adds Casket (compressor, Self or Key detection), Grave (3-band EQ), a second Ritual lane with per-step Chance, and Conjure Styles and Mutate (the 1.3 backlog). v1.5.0 adds Wraith (reverse swell), Doppelganger (a drifting double), Band Feed (Lows, Mids, Highs), Spectral Paint for Ectoplasm (the backlog's spectral paint), Ritual ratchets, a gain-reduction bar on Casket's tile and preset search. v1.6.0 adds Hollow (a tuned resonator), Scenes (eight sounds switched on the beat or bar), Paint Sweep, the Lows, Mids and Highs mod sources, Undo and Redo for every edit, Dice per module and preset favourites. v1.7.0 adds Knocker (tempo-synced slice glitch), Limbo (granular drone with Freeze), Scene Morph (an XY pad across four Scenes), Mid/Side Feed, the MIDI mod sources, Euclidean Ritual with lane copy and paste, a named undo history and the Favourites Style for Conjure and Dice. v1.8.0 adds Shade (frequency shifter and ring modulator with a shifting feedback loop), Medium (vocoder), Knocker Hold and Tape Stop, slot Solo and Delta, Wanderer Sync, sample-accurate MIDI, rule-based preset tags and Scene copy and swap.
+Phase 1 (design) approved 2026-10-26. Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline: Easy/Pro views, CLAP, MIDI learn, A/B morph, an OS-following theme, the shared vendor code and three validators in CI. v1.2.0 adds Revenant (the backlog's "Echo of the Dead"), a Key (sidechain) input for the detectors and Breath, and Manifest Mode (the backlog's editable Manifest). v1.3.0 adds Banshee (vowel formants), Rigor (transient shaper), Ritual (a 16-step Haunt source) and Conjure (one-click, level-matched new sounds). v1.4.0 adds Casket (compressor, Self or Key detection), Grave (3-band EQ), a second Ritual lane with per-step Chance, and Conjure Styles and Mutate (the 1.3 backlog). v1.5.0 adds Wraith (reverse swell), Doppelganger (a drifting double), Band Feed (Lows, Mids, Highs), Spectral Paint for Ectoplasm (the backlog's spectral paint), Ritual ratchets, a gain-reduction bar on Casket's tile and preset search. v1.6.0 adds Hollow (a tuned resonator), Scenes (eight sounds switched on the beat or bar), Paint Sweep, the Lows, Mids and Highs mod sources, Undo and Redo for every edit, Dice per module and preset favourites. v1.7.0 adds Knocker (tempo-synced slice glitch), Limbo (granular drone with Freeze), Scene Morph (an XY pad across four Scenes), Mid/Side Feed, the MIDI mod sources, Euclidean Ritual with lane copy and paste, a named undo history and the Favourites Style for Conjure and Dice. v1.8.0 adds Shade (frequency shifter and ring modulator with a shifting feedback loop), Medium (vocoder), Knocker Hold and Tape Stop, slot Solo and Delta, Wanderer Sync, sample-accurate MIDI, rule-based preset tags and Scene copy and swap. v1.9.0 adds Ascension (shimmer reverb), Specter (filter-bank spectral delay), Crypt Spring and Gated, module presets, Medium's Key voice, Shade's Delay Sync, Ritual step slides and smooth stepped morphs (midpoint switches, slot crossfades).
 
 ---
 
@@ -49,6 +49,8 @@ key   -> [same grid FIFO] ----------^   (and Breath's Key mode)
 | Limbo (1.7) | A 3 s stereo record; grains (Hann, 24 at most, mono source) scheduled on the sample timeline at k x sr / Density, jittered +-17% by hash64(Seed, k); each reads Drift-scattered positions behind the input (live: 10 ms + the distance a faster grain closes, plus up to 50 ms + 0.7 s x Drift; frozen: anywhere in the held 0.9 s, clear of the last 30 ms). Pitch: +-Drift/4 semitone, and Voice Blend of the grains at the Voice (+12, -12, +7 or either octave). A grain's distance back moves by its rate each sample and by one with each recorded sample, applied with that sample's push (stopping the recording never skips a sample: that was a 1-sample hiccup, heard as a click). Freeze: the recording fades out over 20 ms (raised cosine) and stops; grains close behind the input fade out before they reach its end. Output 1 / sqrt(overlap x 0.375), a 1-pole Tone, equal-power Mix. | Freeze (a mod target), Grain Size, Density, Drift, Voices, Voice Blend, Spread, Tone |
 | Shade (1.8) | Single-sideband shifter: a Niemitalo pair of 4-stage all-pass chains (coefficients squared: (c^2 + z^-2) / (1 + c^2 z^-2)), the first chain one sample late, gives re and im 90 degrees apart (the other sideband measured 49 dB down at 1 kHz); y = re cos(wt) + s im sin(wt), s = +1 up, -1 down; Both: left up, right down. Ring: y = x cos(wt). The shifter sits inside a feedback delay (5-800 ms, linear interpolation) with a DC block, a one-pole Tone and a soft clip in the loop, so each echo shifts once more (the barber pole). Spread: the right oscillator starts up to a quarter turn ahead (Shift) or runs up to 50% faster (Ring). Phases advance per sample in double and wrap; a reset or a discontinuity restarts them. Output x0.7. No latency. | Mode, Direction, Shift, Feedback, Delay, Tone, Spread |
 | Medium (1.8) | Channel vocoder. 12, 20 or 32 log-spaced bands 120 Hz-7.5 kHz; per band two cascaded TPT band-passes on the modulator (the input) and on the carrier, the carrier's centres moved by Formant (2^(st/12)). Envelopes: one-pole rectifier, attack React, release 3 x React. Carrier: six PolyBLEP saws on the chord (Key, Scale, Register, as Hollow; MIDI: the latest notes, the pads 36-40 excluded) plus hash64 noise mixed by Whisper. Brightness tilts the band gains up to +-9 dB at the ends of the bank; Spread pans alternate bands (up to 80% left and right); the sum is scaled by sqrt(20 / bands). Output x9 (measured -0.6 dB wet against the reference material). Silence in is silence out (no carrier leaks). No latency. | Tuning, Key, Scale, Register, Bands, React, Whisper, Formant, Brightness, Spread |
+| Ascension (1.9) | Shimmer reverb: an 8-line FDN (Hadamard, lines 31-79 ms x Size 0.6-1.6, 4 input all-passes g 0.7, damping 16 kHz x 0.16^Darken). Its output is pitch-shifted by the Interval (2, 1.5, 1.335, 4, 3, 0.5) with two crossfaded taps per channel (80 ms, sin^2 windows), DC-blocked, low-passed (0.7 x damping, at least 900 Hz) and fed back into the tank input at 0.55 x Shimmer^2 through a tanh. Freeze ramps (50 ms) the line gains to 1, the input and the shimmer to 0. Output taps x0.17 (measured +0.6 dB wet). Resets on a timeline restart. No latency. | Interval, Shimmer, Decay, Size, Pre-Delay, Darken, Movement, Freeze |
+| Specter (1.9) | Spectral delay: the mid is split by a tree of Linkwitz-Riley 4th-order crossovers (two Butterworth sections each way, 7, 11 or 15 points log spaced 90 Hz-11 kHz), lowest band peeled off first. Each band has a mono delay (up to 2.5 s), time = base x 2^(Tilt x (4 pos - 2)) x (1 + 0.8 Scatter (hash - 0.5)), gliding a fifth of the way each chunk; feedback through a one-pole Tone; bands panned alternately by Width (equal power). Output x2.4 (mid only and panned: measured -1.0 dB wet on noise). No latency. | Bands, Sync, Time, Tilt, Scatter, Feedback, Tone, Width |
 | Revenant (1.2) | "Echo of the Dead". A 12 s stereo memory of what the slot hears. When Silence rises (input or Key), the phrase ending 100 ms after the last sample above the Silence threshold, `Length` beats long, is frozen and replayed: linear-interpolated varispeed, 10 ms edge fades, a 90 Hz high-pass and the Tone low-pass, each repeat quieter by Decay. Recording pauses while it speaks; sound returning stops it within 30 ms. A phrase is replayed once. | Length (1 beat to 4 bars), Direction, Pitch, Tone, Repeats, Decay |
 
 ### Body (everyday)
@@ -57,7 +59,7 @@ key   -> [same grid FIFO] ----------^   (and Breath's Key mode)
 |---|---|---|
 | Shroud | TPT state-variable filter, 12/24 dB, drive, DJ mode (low-pass left of centre, high-pass right) | Type, Slope, Cutoff, Resonance, DJ Filter, Drive |
 | Echo | Cubic-interpolated delay up to 6.5 s; Digital, Tape (glide, wow, flutter, saturation), Ping-Pong | Mode, Sync (13 note values), Time, Feedback, Low/High Cut, Wow, Ducking, Width |
-| Crypt | 8-line FDN with Hadamard mixing, 4-stage input diffusion, damping, modulation | Type, Size, Decay (T60), Pre-Delay, Damping, Low Cut, Movement, Width |
+| Crypt | 8-line FDN with Hadamard mixing, 4-stage input diffusion, damping, modulation. 1.9 Spring: two tanks (L 26-60 ms by Size, R x1.13), each a feedback delay with 24 first-order all-passes (a = -0.62) in the loop for the chirp, a one-pole damp (1.2-4.5 kHz) in the loop and a second pole on the output, tanh on the feedback, Movement a +-0.6 ms wobble; output x1.8. 1.9 Gated: the FDN with a 4 s T60 and Plate-like diffusion, its wet cut by a gate (opens above -32 dB of input peak, 2 ms attack, hold 0.04 + 0.06 x Decay s clamped 0.08-1.2, 12 ms close, smoothstep). Either crossfades in and out over 40 ms; Room to Chamber run the 1.8 code path untouched. | Type, Size, Decay (T60), Pre-Delay, Damping, Low Cut, Movement, Width |
 | Haze | Chorus (quadrature), Ensemble (3 voices + shimmer), Vibrato | Mode, Rate, Depth, Delay, Feedback, Width |
 | Wither | Tape, Tube (asymmetric, DC-blocked), Fold, Crush; 2x/4x polyphase oversampling | Mode, Drive, Tone, Bits, Downsample, Oversampling, Trim |
 | Pulse | Tremolo, Auto-Pan, 16-step Gate with 8 patterns | Mode, Sync, Rate, Depth, Shape, Gate Pattern, Smooth, Stereo Phase |
@@ -160,6 +162,16 @@ MIDI: the processor queues every event with its sample offset (up to 512 per blo
 Wanderer Sync: synced, a Wanderer's phase is beat / cycle (1/16 to 8 bars) taken from the timeline each chunk; free, it runs as in 1.7. A jump (the phase more than 0.02 from where it should be) glides the output over about 15 ms.
 
 Tags: rules on the sound (active modules, a few settings, Feed, routes from Ritual or a synced Wanderer), computed from a full parameter vector, so user presets get them the same way. The browser shows presets carrying all the chosen tags.
+
+## 5h. Smooth stepped changes, slides, module presets (1.9)
+
+A Scene or a morph corner whose only stepped differences are slot module types, where neither the old nor the new module has latency, both are on Full feed and neither moves between slots, swaps at once: each changed slot runs the old module beside the new one on the same input and crossfades their outputs (smoothstep) over 120 ms; the old module is not reset while it fades. Anything else stepped still goes through the sound-change gate. A Scene with a Morph length now holds its stepped values for the first half and changes them at t = 0.5 (crossfaded as above, or gated while the knobs keep blending). The XY morph's first corner still goes in through the gate.
+
+Ritual slides: a 16-bit mask per lane (`rt_slides`, `r2_slides`) and a Slide Time per lane. On a sliding, playing, non-ratcheted step whose next step plays, the target moves linearly to the next step's value over the last Slide Time of the step, computed from the beat; the per-lane Glide still smooths it.
+
+Medium's Key voice: the Key input's mid, levelled by a 300 ms RMS follower to 0.5 RMS (at most +30 dB), crossfades (20 ms) with the saws; with no Key routed the saws play and the 1.8 code path is used untouched.
+
+Module presets: an XML file per module (`GHOSTMODULE`, the module name, each of its controls by id), in the user preset folder under Modules/<name>. Loading sets only the controls the file names, through the gate when a stepped one changes, as one undo step; a file for another module is refused.
 
 ## 5d. Undo (1.6)
 
@@ -299,12 +311,17 @@ Right-click a pad to latch it.
 57. **Knocker Hold pauses the record (v1.8).** The held slice keeps its own clock while recording stops, so a hold of any length replays exactly the slice that was heard, and the release lands on a slice boundary.
 58. **Release compatibility check (v1.8).** Every 1.7 preset and three saved 1.7 sessions were rendered by 1.7.0 and by 1.8 on one machine: all 114 identical (`tests/data/compat_1_7_0.txt`).
 59. **Saves write the reload's fixed point (v1.8).** A plain value reloads through the 0..1 range; on a skewed range it can come back a few float steps away, so save, load, save was not byte-identical. Each saved value is iterated to where a reload lands (at most a few millionths of the value), and the state checks compare relatively.
+60. **Slot crossfades instead of the gate for module-only changes (v1.9).** The gate dips the whole effect to dry for about 30 ms, which is what a morph across the middle of the pad sounded like. Running two modules for 120 ms costs a little CPU once; 40 ms clicked when a reverb came in (3.2 against the 2.5 limit), 120 ms measured 2.1.
+61. **Stepped Scene changes at the midpoint (v1.9, always on).** At the start of a morph the new switches arrived before the knobs had moved, which sounded like a cut followed by a glide. This changes how 1.8 projects with morphing Scenes play, by choice; nothing else changed (compatibility check).
+62. **Specter is a filter bank, not an FFT (v1.9).** No latency and about 2.2% CPU, with bands an octave-ish wide; an FFT would give finer bands but add Ectoplasm-like latency.
+63. **Crypt's new types are appended and leave the old ones untouched (v1.9).** The Spring and Gated paths only run when chosen (or fading), so Room to Chamber are bit-identical with 1.8.
 
 ---
 
 ## 9. Parameter rules
 
-- 472 parameters, all automatable; 185 mod targets. v1.8 added 27: Shade's 9, Medium's 12, Knocker Hold and Tape Stop, and the four Wanderer Syncs. Solo, Delta and tags are not parameters.
+- 498 parameters, all automatable; 200 mod targets. v1.9 added 26: Ascension's 10, Specter's 10, Medium's Voice, Shade's Delay Sync, and per lane the Ritual slides and Slide Time. Module presets are files, not parameters.
+- v1.8: 472 parameters; 185 mod targets. v1.8 added 27: Shade's 9, Medium's 12, Knocker Hold and Tape Stop, and the four Wanderer Syncs. Solo, Delta and tags are not parameters.
 - v1.7 added 25: Knocker's 8, Limbo's 10 and Scene Morph's 7 (On, X, Y, Corners A-D). The Scenes view, the copied lane and the history are not parameters.
 - v1.6 added 11: Hollow's 9, Paint Sweep and the Scene number. Scenes, the undo history and favourites are not parameters (session state, the session again, and the user's settings file).
 - v1.5 added 82: Wraith's 8, Doppelganger's 8, the two Band split crossovers, 32 paint bands and 32 ratchets (16 per lane). The paint, the splits and the ratchets are not mod targets. The Feed choice lists gained Lows, Mids and Highs at the end.
@@ -319,7 +336,24 @@ Right-click a pad to latch it.
 
 ---
 
-## 9b. Verification (1.8.0)
+## 9b. Verification (1.9.0)
+
+| Check | Result |
+|---|---|
+| GhostTests, full suite | 599 checks, all pass (it includes the 1.3 to 1.9 checks) |
+| GhostTests 1.9 | 44 checks, all pass: Ascension (wet +0.6 dB; the Octave, Fifth and Octave Down voices 16, 23 and 18 dB above no Shimmer; Freeze holds -16 dB from 2 s to 8 s, released it decays; full Shimmer at 30 s Decay peaks 0.97; bit-identical at block sizes 512 and 37); Specter (Tilt +1: 150 Hz back at 79 ms, 7 kHz at 690 ms, and the reverse at -1; Sync 1/4 puts both at 500 ms; wet -1.0 dB; full Feedback finite; bit-identical); Crypt Spring (+1.4 dB against a Room's +1.9; 15 dB darker above 7 kHz than a Plate; a click's 4 kHz 4.9 ms ahead of its 300 Hz) and Gated (the tail 164 dB down 0.55 s after a hit while a Hall rings at -11 dB), switching under sound 1.89 and 1.35 against the 2.5 click limit; Medium's Key voice (the Key's 196 Hz 47 dB over the chord; the saws with no Key); Shade Delay Sync (echoes at 251 and 501 ms for 1/8 and 1/4 at 120 bpm); Ritual slides (0.27 at 64% of a half-step slide, 0.63 sliding the whole step; the same every pass; lane copy); an XY morph from Shroud to Crypt crossfades the slot (no gate, click ratio 2.08, quietest moment -5.2 dB as the new reverb fills); a morphing Scene's switch at its midpoint; module presets; 498 parameters, 200 mod targets; the 12 new presets within 2 dB |
+| Static (every preset, loop wraps, restarts, host resets, sound changes) | 0 clicks over every preset (135) and every change; worst ratios wrap 1.95, restart 1.43, host reset 1.00, sound change 0.98 |
+| Compatibility with 1.8.0 | 126 of 126 renders identical (worst difference 1.7e-18) |
+| GhostHostCheck (VST3 host) | 45 checks, all pass (135 programs) |
+| pluginval, strictness 10 (Linux VST3) | All 25 test groups pass |
+| clap-validator 0.4.1 (Linux CLAP) | 34 passed, 0 failed |
+| CPU (one core, build machine; the machine is shared, readings vary by about 1%) | Ascension 2.3%, Specter 2.2%, Crypt 2.1%, eight heavy modules 10.7 to 16.7% |
+
+1.8.0 for reference: 539 checks, 114 of 114 identical with 1.7.0, 123 presets.
+
+---
+
+## 9c. Verification (1.8.0)
 
 | Check | Result |
 |---|---|
@@ -336,7 +370,7 @@ Right-click a pad to latch it.
 
 ---
 
-## 9c. Verification (1.7.0)
+## 9d. Verification (1.7.0)
 
 | Check | Result |
 |---|---|
@@ -362,7 +396,8 @@ Right-click a pad to latch it.
 - Done in 1.6: Paint Sweep (the painted region as a modulation target), Hollow, Scenes, Band sources, Undo/Redo, Dice, favourites.
 - Done in 1.7: Knocker, Limbo, Scene Morph, Mid/Side Feed, MIDI sources, Euclid, lane copy, the history list, Conjure from favourites.
 - Done in 1.8: Shade, Medium, Knocker Hold and Tape Stop, Solo and Delta, Wanderer Sync, sample-accurate MIDI, preset tags, Scene copy and swap.
-- Medium: a sidechain carrier (the Key input as the voice instead of the saws).
-- Shade: a tempo-synced shift (Hz per beat) for climbing echoes locked to the bar.
-- Scene morph for stepped parameters (today they change at the start, through the fade).
+- Done in 1.9: Ascension, Specter, Crypt Spring and Gated, module presets, Medium's Key voice, Shade's Delay Sync, Ritual slides, smooth stepped morphs.
+- Smooth stepped morphs for more than modules: crossfading modes inside a module (run two instances of it).
+- Specter: an FFT mode for finer bands (with latency), and per-band feedback shaping.
+- Factory module presets (a few per module, read-only, beside the user's).
 - A true reversed reverb as an option for offline work (it needs latency equal to its length).

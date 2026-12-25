@@ -14,6 +14,8 @@
 #include "dsp/modules/Limbo.h"
 #include "dsp/modules/Shade.h"
 #include "dsp/modules/Medium.h"
+#include "dsp/modules/Ascension.h"
+#include "dsp/modules/Specter.h"
 #include "core/Conjure.h"
 #include <map>
 #include <juce_events/juce_events.h>
@@ -2085,7 +2087,8 @@ void tests16()
             check (! p->engine.bank.overlayActive() && p->activeScene() == 0, "then the engine lets go of the Scene (nothing changes)");
         }
         {
-            // On the bar, a module change goes through the fade, landing on the bar (beat 4: 96000).
+            // On the bar, a module change lands on the bar (beat 4: 96000). 1.9: an empty slot
+            // becoming a Shroud is a module-only change, so it crossfades from the bar over 120 ms.
             auto p = makeProcessor (sr, 512);
             setOnly (*p, { MT_Shroud });
             p->setParamValue (SH_TYPE, 1.0f); p->setParamValue (SH_CUTOFF, 9000.0f); p->setParamValue (SH_MIX, 1.0f);   // a high-pass: 1.5 kHz falls
@@ -2093,7 +2096,7 @@ void tests16()
             setOnly (*p, {});
             p->ui.sceneQuant = 2; p->ui.sceneMorph = 0;
             const auto r = render (*p, 2.5, 512, [&] (GhostProcessor& q, int64_t pos) { if (pos == 30208) q.recallScene (2); }, tone);
-            const float pre = gainAt (r, 94000), post = gainAt (r, 96032 + 3000);
+            const float pre = gainAt (r, 94000), post = gainAt (r, 96032 + 7000);
             // Sharpest moment around the switch against the steady tone (fourth difference).
             auto d4 = [&] (size_t i) { return std::abs (r.l[i] - 4 * r.l[i - 1] + 6 * r.l[i - 2] - 4 * r.l[i - 3] + r.l[i - 4]); };
             float steady = 1.0e-4f, change = 0.0f;
@@ -2101,7 +2104,7 @@ void tests16()
             for (size_t i = 93000; i < 100000; ++i) change = std::max (change, d4 (i));
             int cross = -1;
             for (size_t i = 90000; i + 32 < r.l.size(); i += 16) if (gainAt (r, i) < -6.0f) { cross = (int) i; break; }
-            check (std::abs (pre) < 0.5f && post < -20.0f && cross >= 96032 && cross <= 96032 + 1500,
+            check (std::abs (pre) < 0.5f && post < -20.0f && cross >= 96032 && cross <= 96032 + 3500,
                    "Scene with a module change: on the bar (" + juce::String (pre, 1) + " dB before, " + juce::String (post, 1)
                        + " dB after; the new sound fades in from the bar, half way at " + juce::String (cross) + ", the bar is 96032)");
             check (change / steady < 1.25f, "Scene with a module change: no click (" + juce::String (change / steady, 2) + " x the steady tone)");
@@ -2548,11 +2551,13 @@ void tests17()
         p->syncMorphCorners();
         p->setParamValue (SM_ON, 1.0f);
         levelAt (0.1f, 0.1f);
-        bool faded = false;
+        bool faded = false, crossfaded = false;
         p->setParamValue (SM_X, 0.9f); p->setParamValue (SM_Y, 0.9f);
-        render (*p, 0.3, 32, [&] (GhostProcessor& q, int64_t) { faded |= q.engine.soundTransition() > 0.5f; }, tone);
-        check (p->engine.bank.getInt (slotTypePid (0)) == MT_Crypt && p->paramValue (slotTypePid (0)) == (float) MT_Shroud && faded && p->engine.morphNearest() == 3,
-               "Scene Morph: modules follow the nearest corner (Crypt from Scene 3), through the click-free fade");
+        render (*p, 0.3, 32, [&] (GhostProcessor& q, int64_t) { faded |= q.engine.soundTransition() > 0.5f; crossfaded |= q.engine.slotCrossfading (0); }, tone);
+        // (1.9: a corner that only changes modules crossfades the slot instead of gating.)
+        check (p->engine.bank.getInt (slotTypePid (0)) == MT_Crypt && p->paramValue (slotTypePid (0)) == (float) MT_Shroud && (faded || crossfaded) && p->engine.morphNearest() == 3,
+               "Scene Morph: modules follow the nearest corner (Crypt from Scene 3), through a click-free fade"
+               + juce::String (crossfaded ? " (a slot crossfade)" : " (the gate)"));
         // A recalled Scene ends the morph.
         p->recallScene (0);
         check (p->paramValue (SM_ON) < 0.5f, "Scene Morph: recalling a Scene switches it off");
@@ -2927,10 +2932,10 @@ void tests18()
     std::printf ("\n== 1.8: the new presets (level-matched like the factory set) ==\n");
     {
         const auto& list = factoryPresets();
-        check (list.size() == 123 && NUM_PARAMS == 472 && (int) modDestinations().size() - 1 == 185,
-               juce::String ((int) list.size()) + " factory presets (111 + 12 new), " + juce::String (NUM_PARAMS) + " parameters, "
+        check (list.size() >= 123 && NUM_PARAMS >= 472 && (int) modDestinations().size() - 1 >= 185,
+               juce::String ((int) list.size()) + " factory presets (111 + 12 new in 1.8), " + juce::String (NUM_PARAMS) + " parameters, "
                + juce::String ((int) modDestinations().size() - 1) + " mod targets");
-        for (int k = 111; k < (int) list.size(); ++k)
+        for (int k = 111; k < 123; ++k)
         {
             auto p = makeProcessor();
             p->loadFactoryPreset (k);
@@ -2970,6 +2975,322 @@ void tests18()
         check (copied && p->sceneName (1) == factoryPresets()[5].name && p->sceneName (3) == factoryPresets()[6].name, "Scenes: copy to another pad, and swap two pads");
         p->swapScenes (2, 1);
         check (p->sceneUsed (2) && ! p->sceneUsed (1), "Scenes: swapping with an empty pad moves the Scene there");
+    }
+}
+
+/** 1.9: Ascension, Specter, Crypt Spring and Gated, Medium's Key voice, Shade's Delay
+    Sync, Ritual slides, smooth stepped morphs, module presets (`GhostTests 1.9`). */
+void tests19()
+{
+    const double sr = 48000.0;
+    const auto sine = [] (float hz, float amp = 0.3f) { return [hz, amp] (int64_t i, int) -> float { return amp * (float) std::sin (2.0 * 3.14159265358979 * hz * (double) i / 48000.0); }; };
+    const auto burst = [] (float hz, int64_t len, float amp = 0.3f) { return [=] (int64_t i, int) -> float { return i < len ? amp * (float) std::sin (2.0 * 3.14159265358979 * hz * (double) i / 48000.0) : 0.0f; }; };
+    const auto noise = [] (int64_t i, int c) -> float { return (rng::unit (rng::hash64 (17u + (uint32_t) c, i)) * 2.0f - 1.0f) * 0.3f; };
+    const auto music = [] (int64_t i, int c) { return signal (i, c, 48000.0); };
+    const auto dryOf = [sr] (std::function<float (int64_t, int)> in, double seconds)
+    {
+        Render d;
+        for (int64_t i = 0; i < (int64_t) (seconds * sr); ++i) { d.l.push_back (in (i, 0)); d.r.push_back (in (i, 1)); }
+        return d;
+    };
+    const auto only = [&] (int type, std::function<void (GhostProcessor&)> setup, double seconds, std::function<float (int64_t, int)> in, int block = 512)
+    {
+        auto p = makeProcessor (sr, block);
+        setOnly (*p, { type });
+        setup (*p);
+        return render (*p, seconds, block, {}, in);
+    };
+    const auto levelDb = [&] (const Render& r, std::function<float (int64_t, int)> in, double seconds)
+    {
+        const auto d = dryOf (in, seconds);
+        return dbOf (r.rms (24000, r.l.size()) / d.rms (24000, d.l.size()));
+    };
+    const auto rmsDb = [] (const Render& r, double from, double to) { return dbOf (r.rms ((size_t) (from * 48000.0), (size_t) (to * 48000.0)) + 1.0e-9f); };
+
+    std::printf ("\n== 1.9: Ascension (shimmer reverb) ==\n");
+    {
+        {
+            const auto r = only (MT_Ascension, [] (GhostProcessor& q) { q.setParamValue (AS_MIX, 1.0f); }, 6.0, music);
+            const float lvl = levelDb (r, music, 6.0);
+            check (std::abs (lvl) < 3.0f && r.finite && r.peak <= 1.0f, "Ascension (wet): level within 3 dB of the input (" + juce::String (lvl, 1) + " dB)");
+        }
+        {
+            // A 440 Hz note: with Shimmer the tail grows a voice an octave up (880 Hz).
+            const auto tail = [&] (float shimmer, int interval, float hz)
+            {
+                const auto r = only (MT_Ascension, [=] (GhostProcessor& q) { q.setParamValue (AS_MIX, 1.0f); q.setParamValue (AS_SHIMMER, shimmer);
+                                                                             q.setParamValue (AS_INTERVAL, (float) interval); q.setParamValue (AS_DARK, 0.0f); }, 3.0, burst (440.0f, 24000));
+                return toneLevel (r.l, 48000, 48000, sr, hz) + toneLevel (r.r, 48000, 48000, sr, hz);
+            };
+            const float with = tail (0.8f, 0, 880.0f), without = tail (0.0f, 0, 880.0f);
+            check (dbOf (with / without) > 12.0f, "Ascension Octave: the tail rises an octave (880 Hz " + juce::String (dbOf (with / without), 1) + " dB above no Shimmer)");
+            const float fifth = tail (0.8f, 1, 660.0f), fifth0 = tail (0.0f, 1, 660.0f);
+            check (dbOf (fifth / fifth0) > 12.0f, "Ascension Fifth: a voice at 660 Hz (" + juce::String (dbOf (fifth / fifth0), 1) + " dB)");
+            const float down = tail (0.8f, 5, 220.0f), down0 = tail (0.0f, 5, 220.0f);
+            check (dbOf (down / down0) > 12.0f, "Ascension Octave Down: a voice at 220 Hz (" + juce::String (dbOf (down / down0), 1) + " dB)");
+        }
+        {
+            // Freeze: the tank holds once the input has stopped; off again, it decays.
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Ascension });
+            p->setParamValue (AS_MIX, 1.0f); p->setParamValue (AS_DECAY, 2.0f); p->setParamValue (AS_SHIMMER, 0.3f);
+            const auto r = render (*p, 14.0, 512, [] (GhostProcessor& q, int64_t pos)
+            {
+                if (pos >= 48000 && pos < 48512) q.setParamValue (AS_FREEZE, 1.0f);
+                if (pos >= 48000 * 9 && pos < 48000 * 9 + 512) q.setParamValue (AS_FREEZE, 0.0f);
+            }, burst (300.0f, 48000));
+            const float at2 = rmsDb (r, 2.0, 2.5), at8 = rmsDb (r, 8.0, 8.5), at13 = rmsDb (r, 13.0, 13.5);
+            check (at8 > at2 - 6.0f && at13 < at8 - 30.0f && r.finite, "Ascension Freeze: held (" + juce::String (at2, 1) + " dB at 2 s, " + juce::String (at8, 1)
+                                                                      + " dB at 8 s); released, it decays (" + juce::String (at13, 1) + " dB at 13 s)");
+        }
+        {
+            const auto hot = only (MT_Ascension, [] (GhostProcessor& q) { q.setParamValue (AS_SHIMMER, 1.0f); q.setParamValue (AS_DECAY, 30.0f); q.setParamValue (AS_INTERVAL, 3.0f);
+                                                                         q.setParamValue (AS_DARK, 0.0f); q.setParamValue (AS_MIX, 1.0f); }, 20.0, music);
+            check (hot.finite && hot.peak <= 1.0f, "Ascension at full Shimmer and 30 s Decay: finite and under 0 dBFS (peak " + juce::String (hot.peak, 2) + ")");
+            auto set = [] (GhostProcessor& q) { q.setParamValue (AS_SHIMMER, 0.7f); q.addModRoute (MS_W1, AS_SIZE, 0.3f); };
+            check (maxDiff (only (MT_Ascension, set, 3.0, music, 512), only (MT_Ascension, set, 3.0, music, 37)) == 0.0f, "Ascension: bit-identical at block sizes 512 and 37");
+        }
+    }
+
+    std::printf ("\n== 1.9: Specter (spectral delay) ==\n");
+    {
+        // When a band's echo arrives: the first time the output comes back after a short burst.
+        const auto arrival = [&] (float tilt, float hz, int sync)
+        {
+            const auto r = only (MT_Specter, [=] (GhostProcessor& q) { q.setParamValue (SP_MIX, 1.0f); q.setParamValue (SP_FEEDBACK, 0.0f); q.setParamValue (SP_TILT, tilt);
+                                                                       q.setParamValue (SP_SYNC, (float) sync); q.setParamValue (SP_TIME, 300.0f); q.setParamValue (SP_BANDS, 2.0f); }, 2.0, burst (hz, 480));
+            float peak = 0; for (auto v : r.l) peak = std::max (peak, std::abs (v));
+            for (size_t i = 2400; i < r.l.size(); ++i) if (std::abs (r.l[i]) > peak * 0.3f) return (float) i / 48.0f;   // ms
+            return -1.0f;
+        };
+        const float lowUp = arrival (1.0f, 150.0f, 0), highUp = arrival (1.0f, 7000.0f, 0);
+        const float lowDn = arrival (-1.0f, 150.0f, 0), highDn = arrival (-1.0f, 7000.0f, 0);
+        check (highUp > lowUp * 2.5f && lowDn > highDn * 2.5f, "Specter Tilt: +1 brings the highs back last (150 Hz at " + juce::String (lowUp, 0) + " ms, 7 kHz at "
+                                                              + juce::String (highUp, 0) + " ms); -1 the lows (" + juce::String (lowDn, 0) + ", " + juce::String (highDn, 0) + " ms)");
+        const float flatLow = arrival (0.0f, 150.0f, 9), flatHigh = arrival (0.0f, 7000.0f, 9);
+        check (std::abs (flatLow - 500.0f) < 15.0f && std::abs (flatHigh - 500.0f) < 15.0f, "Specter Sync 1/4 at 120 bpm, Tilt 0: every band at 500 ms (" + juce::String (flatLow, 0)
+                                                                                         + " and " + juce::String (flatHigh, 0) + " ms)");
+        const auto r = only (MT_Specter, [] (GhostProcessor& q) { q.setParamValue (SP_MIX, 1.0f); q.setParamValue (SP_FEEDBACK, 0.0f); }, 6.0, noise);
+        const float lvl = levelDb (r, noise, 6.0);
+        check (std::abs (lvl) < 3.0f, "Specter (wet, no feedback): the echoes as loud as the input within 3 dB (" + juce::String (lvl, 1) + " dB)");
+        const auto hot = only (MT_Specter, [] (GhostProcessor& q) { q.setParamValue (SP_FEEDBACK, 0.9f); q.setParamValue (SP_TIME, 40.0f); q.setParamValue (SP_SYNC, 0.0f);
+                                                                     q.setParamValue (SP_TONE, 20000.0f); q.setParamValue (SP_MIX, 1.0f); }, 10.0, music);
+        check (hot.finite && hot.peak <= 1.0f, "Specter at full Feedback: finite and under 0 dBFS (peak " + juce::String (hot.peak, 2) + ")");
+        auto set = [] (GhostProcessor& q) { q.setParamValue (SP_SCATTER, 0.6f); q.setParamValue (SP_SYNC, 0.0f); q.addModRoute (MS_W1, SP_TIME, 0.3f); };
+        check (maxDiff (only (MT_Specter, set, 3.0, music, 512), only (MT_Specter, set, 3.0, music, 37)) == 0.0f, "Specter: bit-identical at block sizes 512 and 37");
+    }
+
+    std::printf ("\n== 1.9: Crypt Spring and Gated ==\n");
+    {
+        const auto crypt = [] (int type) { return [type] (GhostProcessor& q) { q.setParamValue (CR_TYPE, (float) type); q.setParamValue (CR_MIX, 1.0f); }; };
+        const auto room = only (MT_Crypt, crypt (0), 6.0, music), spring = only (MT_Crypt, crypt (4), 6.0, music), gated = only (MT_Crypt, crypt (5), 6.0, music);
+        const float lr = levelDb (room, music, 6.0), ls = levelDb (spring, music, 6.0), lg = levelDb (gated, music, 6.0);
+        check (std::abs (ls - lr) < 3.0f && spring.finite && spring.peak <= 1.0f, "Spring: level within 3 dB of a Room (" + juce::String (ls, 1) + " against " + juce::String (lr, 1) + " dB)");
+        check (std::abs (lg - lr) < 3.0f && gated.finite && gated.peak <= 1.0f, "Gated: level within 3 dB of a Room (" + juce::String (lg, 1) + " dB)");
+        // A spring is dark: little above 7 kHz next to a Plate.
+        const auto hi = [&] (const Render& r) { float e = 0; for (float hz = 7000.0f; hz < 14000.0f; hz *= 1.1f) e += toneLevel (r.l, 48000, 96000, sr, hz); return e; };
+        const auto plate = only (MT_Crypt, crypt (1), 4.0, noise), spr = only (MT_Crypt, crypt (4), 4.0, noise);
+        check (dbOf (hi (spr) / hi (plate)) < -10.0f, "Spring: dark, " + juce::String (dbOf (hi (spr) / hi (plate)), 1) + " dB above 7 kHz next to a Plate");
+        // The drip: a click comes back as a chirp, its highs ahead of its lows.
+        {
+            const auto click = [] (int64_t i, int) -> float { return i == 100 ? 0.8f : 0.0f; };
+            const auto r = only (MT_Crypt, [] (GhostProcessor& q) { q.setParamValue (CR_TYPE, 4.0f); q.setParamValue (CR_MIX, 1.0f); q.setParamValue (CR_DAMP, 0.0f);
+                                                                    q.setParamValue (CR_PREDELAY, 0.0f); q.setParamValue (CR_SIZE, 0.0f); }, 0.3, click);
+            // The first pass (26 ms of line plus the chain): where its 4 kHz and 300 Hz parts peak.
+            const auto peakAt = [&] (float hz)
+            {
+                dsp::Biquad bp; bp.setNormalised (0, 0, 0, 1, 0, 0);
+                const double w = 2.0 * 3.14159265358979 * hz / sr, al = std::sin (w) / (2.0 * 4.0);
+                bp.setNormalised (al, 0, -al, 1 + al, -2 * std::cos (w), 1 - al);
+                float best = 0; int at = 0;
+                for (int i = 0; i < 4800; ++i) { const float y = std::abs (bp.tick (r.l[(size_t) i])); if (i > 600 && y > best) { best = y; at = i; } }
+                return at;
+            };
+            const int h = peakAt (4000.0f), l = peakAt (300.0f);
+            check (h < l, "Spring: the drip (a click's 4 kHz arrives " + juce::String ((l - h) / 48.0, 1) + " ms ahead of its 300 Hz)");
+        }
+        {
+            // Gated: the tail stops after the hold; a Hall rings on.
+            const auto after = [&] (int type)
+            {
+                const auto r = only (MT_Crypt, [type] (GhostProcessor& q) { q.setParamValue (CR_TYPE, (float) type); q.setParamValue (CR_MIX, 1.0f); q.setParamValue (CR_DECAY, 2.5f); },
+                                     2.0, burst (500.0f, 9600));
+                return rmsDb (r, 0.75, 1.0) - rmsDb (r, 0.05, 0.2);
+            };
+            const float g = after (5), h = after (2);
+            check (g < -50.0f && h > -30.0f, "Gated: 0.55 s after the hit the tail is gone (" + juce::String (g, 1) + " dB), a Hall still rings (" + juce::String (h, 1) + " dB)");
+        }
+        {
+            // Into Spring and back under sound: a 20 ms crossfade, no click.
+            auto c = makeProcessor (StaticRun::fs, StaticRun::block);
+            setOnly (*c, { MT_Crypt });
+            c->setParamValue (CR_MIX, 0.5f);
+            StaticRun run (*c);
+            run.play (60);
+            const int at = (int) run.l.size();
+            c->setParamValue (CR_TYPE, 4.0f);
+            run.play (60);
+            const int back = (int) run.l.size();
+            c->setParamValue (CR_TYPE, 5.0f);
+            run.play (60);
+            const float a = run.spike (at, 4 * StaticRun::block, 20000, 20000), b = run.spike (back, 4 * StaticRun::block, 20000, 20000);
+            check (a < 2.5f && b < 2.5f, "Crypt into Spring, then Gated, under sound: no click (" + juce::String (a, 2) + ", " + juce::String (b, 2) + ")");
+        }
+    }
+
+    std::printf ("\n== 1.9: Medium's Key voice, Shade's Delay Sync ==\n");
+    {
+        // Noise speaks through a 196 Hz tone on the Key input.
+        auto p = keyedProcessor();
+        setOnly (*p, { MT_Medium });
+        p->setParamValue (MD_MIX, 1.0f); p->setParamValue (MD_NOISE, 0.0f); p->setParamValue (MD_CARRIER, 1.0f); p->setParamValue (MD_BANDS, 2.0f);
+        const auto key = [] (int64_t i, int) { const double ph = std::fmod (196.0 * (double) i / 48000.0, 1.0); return (float) (0.1 * (2.0 * ph - 1.0)); };
+        const auto r = renderKeyed (*p, 2.0, noise, key);
+        const float on = toneLevel (r.l, 48000, 48000, sr, 196.0f), off = toneLevel (r.l, 48000, 48000, sr, 130.81f);
+        check (dbOf (on / (off + 1.0e-9f)) > 15.0f && r.finite, "Medium Voice Key Input: the voice is the Key's 196 Hz, not the C minor chord (" + juce::String (dbOf (on / (off + 1.0e-9f)), 1) + " dB)");
+        auto q = makeProcessor();   // no Key bus: the saws
+        setOnly (*q, { MT_Medium });
+        q->setParamValue (MD_MIX, 1.0f); q->setParamValue (MD_NOISE, 0.0f); q->setParamValue (MD_CARRIER, 1.0f); q->setParamValue (MD_BANDS, 2.0f);
+        const auto s = render (*q, 2.0, 512, {}, noise);
+        check (dbOf (toneLevel (s.l, 48000, 48000, sr, 130.81f) / (toneLevel (s.l, 48000, 48000, sr, 140.0f) + 1.0e-9f)) > 12.0f, "Medium Voice Key Input with no Key: the saws' chord");
+
+        const auto echoAt = [&] (int sync)
+        {
+            const auto e = only (MT_Shade, [sync] (GhostProcessor& g) { g.setParamValue (SD_SYNC, (float) sync); g.setParamValue (SD_FEEDBACK, 0.5f); g.setParamValue (SD_SHIFT, 5.0f);
+                                                                        g.setParamValue (SD_MIX, 1.0f); }, 1.5, burst (1000.0f, 480));
+            float peak = 0; for (size_t i = 0; i < 2400; ++i) peak = std::max (peak, std::abs (e.l[i]));
+            for (size_t i = 4800; i < e.l.size(); ++i) if (std::abs (e.l[i]) > peak * 0.2f) return (float) i / 48.0f;
+            return -1.0f;
+        };
+        const float q8 = echoAt (6), q4 = echoAt (9);
+        check (std::abs (q8 - 250.0f) < 10.0f && std::abs (q4 - 500.0f) < 10.0f, "Shade Delay Sync: echoes on 1/8 (" + juce::String (q8, 0) + " ms) and 1/4 (" + juce::String (q4, 0) + " ms) at 120 bpm");
+    }
+
+    std::printf ("\n== 1.9: Ritual step slides ==\n");
+    {
+        // Lane 1 at 1/4 (one step a beat at 120 bpm = 24000 samples), steps 0 and 1; step 0 slides.
+        const auto run = [&] (int slides, float slideTime)
+        {
+            auto p = makeProcessor (sr, 512);
+            setOnly (*p, {});
+            p->setParamValue (RT_RATE, 5.0f); p->setParamValue (RT_STEPS, 2.0f); p->setParamValue (RT_GLIDE, 0.0f);
+            p->setParamValue (RT_S1, 0.0f); p->setParamValue (RT_S2, 1.0f);
+            p->setParamValue (RT_SLIDES, (float) slides); p->setParamValue (RT_SLIDE, slideTime);
+            std::vector<float> v;
+            render (*p, 2.0, 512, [&] (GhostProcessor& q, int64_t) { v.push_back (q.engine.feed.ritual.load()); }, music);
+            return v;   // one value per 512-sample block
+        };
+        const auto none = run (0, 0.5f), slid = run (1, 0.5f), whole = run (1, 1.0f);
+        // Block 30 is 15360 samples into step 0 (64%): sliding from half way, about a quarter there.
+        const float a = slid[30], b = none[30], c = whole[30], d = slid[20];
+        check (b < 0.01f && d < 0.01f && a > 0.15f && a < 0.45f && c > a, "Ritual slide: step 1 holds, then slides into step 2 over the last half ("
+                                                                    + juce::String (a, 2) + " at 64% of the step; " + juce::String (c, 2) + " sliding the whole step; no slide " + juce::String (b, 2) + ")");
+        const auto again = run (1, 0.5f);
+        check (again == slid, "Ritual slide: the same on every pass (locked to the beat)");
+        auto p = makeProcessor();
+        p->setParamValue (RT_SLIDES, 5.0f);
+        p->copyLane (0);
+        p->pasteLane (1);
+        check ((int) p->paramValue (R2_SLIDES) == 5, "Ritual slide: lane copy and paste carry the slides");
+    }
+
+    std::printf ("\n== 1.9: smooth stepped morphs ==\n");
+    {
+        // Scene Morph between a Shroud corner and a Crypt corner, swept across the middle under a
+        // tone: the slot crossfades the modules (no gate, no click). The level moves a few dB as
+        // the new reverb fills (its first reflections beat with the dry tone), never to silence.
+        auto p = makeProcessor (StaticRun::fs, StaticRun::block);
+        setOnly (*p, { MT_Shroud });
+        p->setParamValue (SH_CUTOFF, 3000.0f); p->setParamValue (SH_MIX, 0.6f);
+        p->storeScene (0);
+        p->setParamValue (slotTypePid (0), (float) MT_Crypt); p->setParamValue (CR_MIX, 0.3f);
+        p->storeScene (1);
+        p->setParamValue (slotTypePid (0), (float) MT_Shroud);
+        p->setParamValue (SM_A, 1.0f); p->setParamValue (SM_B, 2.0f); p->setParamValue (SM_C, 1.0f); p->setParamValue (SM_D, 2.0f);
+        p->syncMorphCorners();
+        p->setParamValue (SM_ON, 1.0f);
+        p->setParamValue (SM_X, 0.2f); p->setParamValue (SM_Y, 0.0f);
+        StaticRun run (*p);
+        run.play (80);
+        bool gated = false, crossed = false;
+        const int at = (int) run.l.size();
+        p->setParamValue (SM_X, 0.8f);
+        for (int b = 0; b < 40; ++b)
+        {
+            run.play (1);
+            gated |= p->engine.soundTransition() > 0.01f;
+            crossed |= p->engine.slotCrossfading (0);
+        }
+        const float spike = run.spike (at, 8 * StaticRun::block, 20000, 20000);
+        float lo = 1.0e9f, ref = 0.0f;
+        for (int k = at - 9600; k < at + 9600; k += 480)
+        {
+            float e = 0; for (int i = k; i < k + 480; ++i) e += run.l[(size_t) i] * run.l[(size_t) i];
+            e = std::sqrt (e / 480.0f);
+            if (k < at - 4800) ref = std::max (ref, e);
+            lo = std::min (lo, e);
+        }
+        check (crossed && ! gated && p->engine.bank.getInt (slotTypePid (0)) == MT_Crypt && spike < 2.5f && dbOf (lo / ref) > -6.0f,
+               "XY morph across the middle: Shroud to Crypt crossfades the slot (no gate; quietest moment " + juce::String (dbOf (lo / ref), 1)
+               + " dB; click ratio " + juce::String (spike, 2) + ")");
+    }
+    {
+        // A Scene morphing over 1/2 note (a beat at 120 bpm = 24000 samples): Echo's mode (stepped,
+        // not a module) changes at the midpoint, through the gate, the knobs moving all along.
+        auto p = makeProcessor (sr, 500);
+        setOnly (*p, { MT_Echo });
+        p->setParamValue (EO_MODE, 0.0f); p->setParamValue (GL_OUTPUT, 0.0f);
+        p->storeScene (0);
+        p->setParamValue (EO_MODE, 1.0f); p->setParamValue (GL_OUTPUT, -12.0f);
+        p->storeScene (1);
+        p->setParamValue (EO_MODE, 0.0f); p->setParamValue (GL_OUTPUT, 0.0f);
+        p->ui.sceneQuant = 0; p->ui.sceneMorph = 2;   // 1/2 note: 48000 samples
+        std::vector<int> mode;
+        render (*p, 2.0, 500, [&] (GhostProcessor& q, int64_t pos) { if (pos == 10000) q.recallScene (1); mode.push_back (q.engine.bank.getInt (EO_MODE)); }, music);
+        // Blocks of 500: the switch at 10000, the midpoint 24000 later.
+        const int quarter = (10000 + 12000) / 500, threeQ = (10000 + 40000) / 500;
+        check (mode[(size_t) quarter] == 0 && mode[(size_t) threeQ] == 1 && mode.back() == 1, "Scene morph: a stepped setting switches at the midpoint (still Digital a quarter of the way, Tape at three quarters)");
+    }
+
+    std::printf ("\n== 1.9: module presets ==\n");
+    {
+        auto p = makeProcessor();
+        setOnly (*p, { MT_Echo });
+        p->setParamValue (EO_MODE, 2.0f); p->setParamValue (EO_FEEDBACK, 0.66f); p->setParamValue (EO_MIX, 0.41f);
+        check (p->saveModulePreset (MT_Echo, "GhostTest Echo 19"), "Module preset: an Echo saved on its own");
+        const auto file = p->modulePresetFolder (MT_Echo).getChildFile ("GhostTest Echo 19.ghostmodule");
+        p->setParamValue (EO_MODE, 0.0f); p->setParamValue (EO_FEEDBACK, 0.1f); p->setParamValue (EO_MIX, 0.9f); p->setParamValue (GL_OUTPUT, -3.0f);
+        const bool listed = p->modulePresets (MT_Echo).contains (file);
+        const bool loaded = p->loadModulePreset (MT_Echo, file);
+        check (listed && loaded && (int) p->paramValue (EO_MODE) == 2 && std::abs (p->paramValue (EO_FEEDBACK) - 0.66f) < 1.0e-4f && std::abs (p->paramValue (EO_MIX) - 0.41f) < 1.0e-4f
+                   && p->paramValue (GL_OUTPUT) == -3.0f,
+               "Module preset: loaded back, only Echo's controls change (Output stays at -3 dB)");
+        p->undo();
+        check ((int) p->paramValue (EO_MODE) == 0 && std::abs (p->paramValue (EO_MIX) - 0.9f) < 1.0e-4f, "Module preset: loading is one undo step");
+        check (! p->loadModulePreset (MT_Crypt, file), "Module preset: an Echo preset does not load into Crypt");
+        p->resetModule (MT_Echo);
+        check (p->paramValue (EO_FEEDBACK) == spec (EO_FEEDBACK).def && p->paramValue (EO_MIX) == spec (EO_MIX).def, "Module preset: Defaults puts the module back");
+        file.deleteFile();
+    }
+
+    std::printf ("\n== 1.9: the new presets (level-matched like the factory set) ==\n");
+    {
+        const auto& list = factoryPresets();
+        check (list.size() == 135 && (int) modDestinations().size() - 1 >= 185, juce::String ((int) list.size()) + " factory presets (123 + 12 new), "
+                                                                                + juce::String (NUM_PARAMS) + " parameters, " + juce::String ((int) modDestinations().size() - 1) + " mod targets");
+        for (int k = 123; k < (int) list.size(); ++k)
+        {
+            auto p = makeProcessor();
+            p->loadFactoryPreset (k);
+            auto in = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+            const auto r = render (*p, 14.0, 512, {}, in);
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, 48000.0)); dry.r.push_back (signal (i, 1, 48000.0)); }
+            const float gainDb = 20.0f * std::log10 (r.rms (0, 48000 * 4) / dry.rms (0, dry.l.size()));
+            const float tail = 20.0f * std::log10 (r.rms (r.l.size() - 48000, r.l.size()) + 1.0e-9f);
+            check (r.finite && r.peak <= 1.0f && std::abs (gainDb) <= 2.0f && tail < -45.0f,
+                   juce::String (list[(size_t) k].category) + " / " + list[(size_t) k].name + "  level " + juce::String (gainDb, 1) + " dB  peak "
+                   + juce::String (r.peak, 2) + "  tail " + juce::String (tail, 1) + " dB");
+        }
     }
 }
 
@@ -3118,6 +3439,24 @@ int main (int argc, char** argv)
     if (argc > 2 && juce::String (argv[1]) == "wrapprobe") return wrapProbe (juce::String (argv[2]).getIntValue());
     if (argc > 3 && juce::String (argv[1]) == "stateprobe") return stateProbe (juce::String (argv[2]) == "1", juce::String (argv[3]) == "1");
     if (argc > 3 && juce::String (argv[1]) == "changeprobe") return changeProbe (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 1 && juce::String (argv[1]) == "cpu")   // 1.9: each module's CPU alone (GhostTests cpu [type])
+    {
+        for (int t = 1; t < MT_Count; ++t)
+        {
+            if (argc > 2 && juce::String (argv[2]).getIntValue() != t) continue;
+            auto p = makeProcessor();
+            setOnly (*p, { t });
+            const auto r = render (*p, 6.0, 512);
+            std::printf ("%-13s %.2f%%\n", moduleInfo (t).name, r.cpuSeconds / r.seconds * 100.0);
+        }
+        return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "1.9")
+    {
+        tests19();
+        std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "1.8")
     {
         tests18();
@@ -4022,6 +4361,7 @@ int main (int argc, char** argv)
     tests16();
     tests17();
     tests18();
+    tests19();
 
     std::printf ("\n== Mono input / stopped transport / other sample rates ==\n");
     {

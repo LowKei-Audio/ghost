@@ -18,6 +18,11 @@
 //   Ratchet (1.5) 2 to 4 pulses within a step: the step's value for the first half
 //          of each pulse, 0 for the second (Glide still smooths each edge). A held
 //          value repeated would change nothing, so a ratchet is a pulse.
+//   Slide (1.9) a step marked to slide (shift-click) holds its value, then over the
+//          last part of the step (Slide Time, 5 to 100% of it) moves in a straight line
+//          to the next step's value, arriving as the next step starts. Read from the
+//          beat like the rest, so a slide is the same on every pass. A slide into a step
+//          its Chance skips, or on a ratchet, does nothing.
 
 #include "ParamBank.h"
 #include "../dsp/Rng.h"
@@ -78,6 +83,17 @@ public:
             {
                 const double sub = std::clamp (inStep, 0.0, 0.999999) * ratchets;
                 if (sub - std::floor (sub) >= 0.5) target = 0.0f;
+            }
+            const int slides = p.getInt (ritualLaneSlidesPid (lane));
+            if (slides != 0 && ratchets <= 1 && ((slides >> step) & 1) != 0 && plays (p, lane, steps, absStep + 1, seed))
+            {
+                const double len = std::clamp ((double) p.get (ritualLaneSlideTimePid (lane)), 0.05, 1.0);
+                const double into = (std::clamp (inStep, 0.0, 1.0) - (1.0 - len)) / len;
+                if (into > 0.0)
+                {
+                    const float to = std::clamp (p.get (ritualLaneStepPid (lane, (int) ((absStep + 1) % steps))), 0.0f, 1.0f);
+                    target += (to - target) * (float) std::min (1.0, into);
+                }
             }
         }
 

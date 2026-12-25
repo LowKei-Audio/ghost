@@ -39,6 +39,8 @@ const ModuleInfo kModules[MT_Count] = {
     { "Limbo",       true,  "A drifting cloud of grains from the last moment; Freeze holds it as a drone." },
     { "Shade",       true,  "Shifts every frequency up or down: endless rising echoes, or ring-modulated metal." },
     { "Medium",      true,  "A vocoder: your sound speaks through a chord, from robot to choir to whisper." },
+    { "Ascension",   true,  "A shimmer reverb: the tail rises an octave or a fifth as it rings, or freezes." },
+    { "Specter",     true,  "A spectral delay: every band of the sound echoes at its own time." },
 };
 
 juce::String trimFloat (float v, int decimals)
@@ -133,6 +135,15 @@ const std::vector<int>& paramsForModule (int type)
         auto& kn = l[(size_t) MT_Knocker];
         kn.erase (std::remove (kn.begin(), kn.end(), (int) KN_MIX), kn.end());
         kn.push_back (KN_MIX);
+        // 1.9: appended controls shown where they belong.
+        const auto moveBefore = [&] (int type, int pid, int before)
+        {
+            auto& v = l[(size_t) type];
+            v.erase (std::remove (v.begin(), v.end(), pid), v.end());
+            v.insert (std::find (v.begin(), v.end(), before), pid);
+        };
+        moveBefore (MT_Medium, MD_CARRIER, MD_KEY);
+        moveBefore (MT_Shade, SD_SYNC, SD_DELAY);
         return l;
     }();
     return lists[(size_t) juce::jlimit (0, (int) MT_Count - 1, type)];

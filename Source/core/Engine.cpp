@@ -23,6 +23,8 @@
 #include "../dsp/modules/Limbo.h"
 #include "../dsp/modules/Shade.h"
 #include "../dsp/modules/Medium.h"
+#include "../dsp/modules/Ascension.h"
+#include "../dsp/modules/Specter.h"
 
 namespace ghost
 {
@@ -54,6 +56,8 @@ Engine::Engine()
     modules[MT_Limbo]       = std::make_unique<Limbo>();
     modules[MT_Shade]       = std::make_unique<Shade>();
     modules[MT_Medium]      = std::make_unique<Medium>();
+    modules[MT_Ascension]   = std::make_unique<Ascension>();   // 1.9
+    modules[MT_Specter]     = std::make_unique<Specter>();     // 1.9
 
     // Each module's Feed parameter (Full / Transients / Sustain).
     for (int t = 1; t < MT_Count; ++t)
@@ -65,6 +69,7 @@ Engine::Engine()
 void Engine::prepare (double sampleRate, int)
 {
     sr = sampleRate;
+    slotFadeLen = std::max (32, (int) std::lround (0.12 * sr));   // 1.9: a slot crossfade, 120 ms (40 ms clicked on a reverb coming in: 3.2 x)
     for (int t = 1; t < MT_Count; ++t)
         modules[(size_t) t]->prepare (sr, kChunk);
     grabEcto.prepare (sr, kChunk);
@@ -124,6 +129,8 @@ void Engine::reset()
     // Whatever was loaded before this point is simply current now.
     seenSoundChange = soundGate.current();
     holdingSound = flushOnSwap = false;
+    for (auto& f : slotFade) f = {};   // 1.9
+    fadeArmed = sceneMidSwapOurs = false; sceneMidDone = true;
     transition = transitionTarget = 0;
     swapHold = 0;
     resetRequested.store (false);
@@ -429,6 +436,48 @@ int Engine::requestScene (const std::vector<float>& plainValues, int quantise, d
     return sceneRequestId.fetch_add (1, std::memory_order_release) + 1;
 }
 
+void Engine::resolveTypes (const std::function<float (int)>& value, int* types) const noexcept
+{
+    bool seen[MT_Count] {};
+    for (int s = 0; s < kNumSlots; ++s)
+    {
+        int t = (int) std::lround (value (slotTypePid (s)));
+        if (t <= MT_None || t >= MT_Count || seen[t]) t = MT_None;
+        else seen[t] = true;
+        types[s] = t;
+    }
+}
+
+bool Engine::crossfadeCan (const std::function<float (int)>& to) const noexcept
+{
+    // Every stepped difference must be a slot's module...
+    for (int i = 0; i < NUM_PARAMS; ++i)
+    {
+        if (! sceneParam (i) || spec (i).kind == Kind::Float) continue;
+        if (std::lround (bank.base (i)) == std::lround (to (i))) continue;
+        bool isType = false;
+        for (int s = 0; s < kNumSlots; ++s) isType |= i == slotTypePid (s);
+        if (! isType) return false;
+    }
+    int now[kNumSlots], next[kNumSlots];
+    resolveTypes ([this] (int pid) { return bank.base (pid); }, now);
+    resolveTypes (to, next);
+    for (int s = 0; s < kNumSlots; ++s)
+    {
+        if (now[s] == next[s]) continue;
+        for (int t : { now[s], next[s] })
+        {
+            if (t == MT_None) continue;
+            if (modules[(size_t) t]->latencySamples() > 0) return false;                       // ...with no latency,
+            if ((int) std::lround (t == next[s] ? to (feedPid[(size_t) t]) : bank.base (feedPid[(size_t) t])) != FM_Full) return false;   // on Full feed,
+            for (int o = 0; o < kNumSlots; ++o)                                                 // and staying in its slot
+                if (o != s && (now[o] == t || next[o] == t)) return false;
+        }
+        if (slotFade[(size_t) s].left > 0) return false;   // that slot is still fading
+    }
+    return true;
+}
+
 void Engine::takeSceneSwap() noexcept
 {
     // At the gated swap (the output is dry, the slots hear silence): the switches and modules
@@ -438,6 +487,7 @@ void Engine::takeSceneSwap() noexcept
         if (sceneParam (i)) bank.setOverlay (i, morph && spec (i).kind == Kind::Float ? sceneFrom[(size_t) i] : sceneTo[(size_t) i]);
     bank.enableOverlay (true);
     sceneMorphPos = 0.0;
+    sceneMidDone = true;   // 1.9: the switches went in here
     sceneState = morph ? SceneState::Morphing : SceneState::Holding;
     if (! morph) sceneTakenId.store (sceneId, std::memory_order_release);
     sceneSwapOurs = false;
@@ -451,6 +501,8 @@ void Engine::runScene (double beat, int n) noexcept
     {
         sceneSeen = sceneId = req;
         sceneStepped = false;
+        sceneMidDone = true;          // 1.9
+        sceneMidSwapOurs = false;
         for (int i = 0; i < NUM_PARAMS; ++i)
         {
             sceneFrom[(size_t) i] = bank.base (i);
@@ -477,7 +529,29 @@ void Engine::runScene (double beat, int n) noexcept
         case SceneState::Waiting:
         {
             const bool flowing = ! first && lastBlockPeak > 3.0e-5f;
-            if (sceneStepped && flowing)
+            // 1.9: a morphing Scene takes its switches at the midpoint, not at the start; a
+            // Scene that only changes modules crossfades them instead of gating.
+            const bool smooth = sceneStepped && flowing && (sceneMorphLen > 0.0
+                                || crossfadeCan ([this] (int pid) { return sceneParam (pid) ? sceneTo[(size_t) pid] : bank.base (pid); }));
+            if (smooth && beat + (double) n * bpm / 60.0 / sr > sceneSwitchBeat)
+            {
+                scenePendingFlag.store (false, std::memory_order_relaxed);
+                if (sceneMorphLen > 0.0)
+                {
+                    for (int i = 0; i < NUM_PARAMS; ++i) if (sceneParam (i)) bank.setOverlay (i, sceneFrom[(size_t) i]);
+                    bank.enableOverlay (true);
+                    sceneMorphPos = 0.0;
+                    sceneMidDone = false;
+                    sceneState = SceneState::Morphing;
+                }
+                else
+                {
+                    fadeArmed = true;
+                    takeSceneSwap();
+                }
+            }
+            else if (smooth) {}
+            else if (sceneStepped && flowing)
             {
                 if (beat + (double) n * bpm / 60.0 / sr > sceneSwitchBeat - sceneLeadBeats)
                 {
@@ -519,9 +593,26 @@ void Engine::runScene (double beat, int n) noexcept
                     const float a = r.convertTo0to1 (sceneFrom[(size_t) i]), b = r.convertTo0to1 (sceneTo[(size_t) i]);
                     bank.setOverlay (i, t >= 1.0 ? sceneTo[(size_t) i] : r.convertFrom0to1 (a + (b - a) * w));
                 }
-                else bank.setOverlay (i, sceneTo[(size_t) i]);
+                else if (sceneMidDone) bank.setOverlay (i, sceneTo[(size_t) i]);
             }
-            if (t >= 1.0) { sceneState = SceneState::Holding; sceneTakenId.store (sceneId, std::memory_order_release); }
+            if (! sceneMidDone && t >= 0.5)
+            {
+                // 1.9: the midpoint. Modules alone: crossfade them now; anything else stepped
+                // (a mode, a Feed, the routing) goes through the gate, the knobs still moving.
+                if (crossfadeCan ([this] (int pid) { return sceneParam (pid) ? sceneTo[(size_t) pid] : bank.base (pid); }))
+                {
+                    fadeArmed = true;
+                    for (int i = 0; i < NUM_PARAMS; ++i) if (sceneParam (i) && spec (i).kind != Kind::Float) bank.setOverlay (i, sceneTo[(size_t) i]);
+                    sceneMidDone = true;
+                }
+                else if (! holdingSound)
+                {
+                    holdingSound = true;
+                    transitionTarget = 1.0f;
+                    sceneMidSwapOurs = true;
+                }
+            }
+            if (t >= 1.0 && sceneMidDone) { sceneState = SceneState::Holding; sceneTakenId.store (sceneId, std::memory_order_release); }
             break;
         }
         case SceneState::Holding:
@@ -629,7 +720,13 @@ void Engine::runMorph (int n) noexcept
                 stepped = std::lround (bank.base (i)) != std::lround (cornerValue (nearest, i));
         morphPending = nearest;
         const bool flowing = ! first && lastBlockPeak > 3.0e-5f;
-        if (stepped && flowing && ! holdingSound)
+        if (stepped && flowing && ! holdingSound && morphApplied >= 0
+            && crossfadeCan ([&] (int pid) { return sceneParam (pid) ? cornerValue (nearest, pid) : bank.base (pid); }))
+        {
+            fadeArmed = true;   // 1.9: modules alone: crossfade them, no gate
+            takeMorphSwap();
+        }
+        else if (stepped && flowing && ! holdingSound)
         {
             holdingSound = true;
             transitionTarget = 1.0f;
@@ -745,6 +842,12 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
         transitionTarget = 0.0f;
         if (flushOnSwap) { flushTails(); flushOnSwap = false; }
         if (sceneSwapOurs) takeSceneSwap();   // 1.6: a Scene's gated switch
+        if (sceneMidSwapOurs)                 // 1.9: a morphing Scene's switches, at its midpoint
+        {
+            for (int i = 0; i < NUM_PARAMS; ++i) if (sceneParam (i) && spec (i).kind != Kind::Float) bank.setOverlay (i, sceneTo[(size_t) i]);
+            sceneMidDone = true;
+            sceneMidSwapOurs = false;
+        }
         if (morphSwapOurs) takeMorphSwap();   // 1.7: Scene Morph's nearest corner changed
         for (int t = 1; t < MT_Count; ++t) modules[(size_t) t]->soundChanged();   // 1.3
         chainLatency = computeLatency();
@@ -853,6 +956,8 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     ctx.silence = silenceNow;
     ctx.transient = transient;
     ctx.keyPeak = keyRouted ? chunkKeyPeak : nullptr;
+    ctx.keyL = keyRouted ? chunkKeyLp : nullptr;
+    ctx.keyR = keyRouted ? chunkKeyRp : nullptr;
     ctx.grains = &feed.grains;
 
     // 2. Slot chain.
@@ -873,6 +978,33 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
         if (seen[t] && ! slottedLastChunk[(size_t) t]) modules[(size_t) t]->reset();
         slottedLastChunk[(size_t) t] = seen[t];
     }
+    // 1.9: a smooth swap starts a crossfade in each slot whose module changed; the old
+    // module keeps running (it is not reset) until its slot has faded over.
+    for (int s = 0; s < kNumSlots; ++s)
+    {
+        if (fadeArmed && types[s] != lastTypes[(size_t) s]) slotFade[(size_t) s] = { lastTypes[(size_t) s], slotFadeLen };
+        if (slotFade[(size_t) s].left > 0 && slotFade[(size_t) s].from != MT_None) slottedLastChunk[(size_t) slotFade[(size_t) s].from] = true;
+        lastTypes[(size_t) s] = types[s];
+    }
+    fadeArmed = false;
+    // The old module's output under the new one: smoothstep over the fade.
+    const auto fadeSlot = [&] (int s, float* outL, float* outR, const float* inL, const float* inR)
+    {
+        auto& f = slotFade[(size_t) s];
+        if (f.left <= 0) return;
+        float oL[kChunk], oR[kChunk];
+        std::copy (inL, inL + n, oL);
+        std::copy (inR, inR + n, oR);
+        if (f.from != MT_None) runSlot (s, f.from, oL, oR, n, ctx, transient);
+        for (int i = 0; i < n; ++i)
+        {
+            const float t = 1.0f - (float) std::max (0, f.left - i) / (float) slotFadeLen;
+            const float w = t * t * (3.0f - 2.0f * t);
+            outL[i] = oL[i] + (outL[i] - oL[i]) * w;
+            outR[i] = oR[i] + (outR[i] - oR[i]) * w;
+        }
+        f.left = std::max (0, f.left - n);
+    };
     const int lat = chainLatency;
 
     // 1.8: Solo and Delta. The slot being listened to is captured as the chain runs (the
@@ -904,12 +1036,13 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     {
         for (int s = 0; s < kNumSlots; ++s)
         {
-            if (types[s] == MT_None) continue;
+            if (types[s] == MT_None && slotFade[(size_t) s].left <= 0) continue;
             gate (L, R);
             float before[kChunk * 2];
             std::copy (L, L + n, before);
             std::copy (R, R + n, before + kChunk);
-            runSlot (s, types[s], L, R, n, ctx, transient);
+            if (types[s] != MT_None) runSlot (s, types[s], L, R, n, ctx, transient);
+            fadeSlot (s, L, R, before, before + kChunk);   // 1.9
             capture (s, L, R, before, before + kChunk);   // 1.8: Solo hears the chain up to here
             float pk = 0;
             for (int i = 0; i < n; ++i)
@@ -932,12 +1065,13 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
         }
         for (int s = 0; s < kNumSlots; ++s)
         {
-            if (types[s] == MT_None) continue;
+            if (types[s] == MT_None && slotFade[(size_t) s].left <= 0) continue;
             float tl[kChunk], trr[kChunk];
             std::copy (inL, inL + n, tl);
             std::copy (inR, inR + n, trr);
-            runSlot (s, types[s], tl, trr, n, ctx, transient);
-            const bool latent = modules[(size_t) types[s]]->latencySamples() > 0;
+            if (types[s] != MT_None) runSlot (s, types[s], tl, trr, n, ctx, transient);
+            fadeSlot (s, tl, trr, inL, inR);   // 1.9
+            const bool latent = types[s] != MT_None && modules[(size_t) types[s]]->latencySamples() > 0;
             capture (s, tl, trr, latent ? inDL : inL, latent ? inDR : inR);   // 1.8: Solo hears this branch alone
             float pk = 0;
             for (int i = 0; i < n; ++i)

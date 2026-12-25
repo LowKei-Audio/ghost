@@ -27,7 +27,7 @@ OUT_MD = ROOT / "docs" / "Ghost_User_Guide.md"
 ACCENT = "#1aa39b"
 
 # README sections that go into the guide, in order (## headings, matched by prefix).
-SECTIONS = ["At a glance", "The modules", "Ritual", "Scenes", "Solo and Delta", "Undo and Redo",
+SECTIONS = ["At a glance", "The modules", "Ritual", "Scenes", "Solo and Delta", "Module presets", "Undo and Redo",
             "Conjure", "Key input", "Playing the interface", "Presets"]
 
 
@@ -63,7 +63,7 @@ def strip_history(md: str) -> str:
     md = re.sub(r"(?m)^\| \*\*(\w+)\*\* \| New in 1\.\d+\. ", r"| **\1** | ", md)
     md = re.sub(r"(?m)New in 1\.\d+\. ", "", md)
     for old, new in [(" 1.4 adds a second lane,", " A second lane,"), ("Ectoplasm sounds exactly as before.", "Ectoplasm works across the whole spectrum."),
-                     ("(Speed in hertz, as before)", "(Speed in hertz)"), (" for the category menu, as before.", " for the category menu.")]:
+                     ("(Speed in hertz, as before)", "(Speed in hertz)"), (" Room, Plate, Hall and Chamber sound exactly as before.", ""), (" for the category menu, as before.", " for the category menu.")]:
         md = md.replace(old, new)
     md = md.replace("](docs/images/", "](images/")
     md = re.sub(r"(?m)^---\s*$", "", md)                                       # README's rules between sections
@@ -129,7 +129,7 @@ To update, run the newer installer over the old version: your projects and prese
 ![Easy view](images/guide-easy.jpg)
 
 1. Put Ghost on a vocal, synth or drum loop. It opens in the **Easy** view.
-2. Load a preset such as *Vocal Polish*, *Endless Stairway* or *Medium Seance*, then stop playback and listen to what stays behind.
+2. Load a preset such as *Vocal Polish*, *Ascension* or *Prism Echo*, then stop playback and listen to what stays behind.
 3. Turn **Manifest** up. One knob moves the whole sound from subtle to possessed.
 4. Drag the glowing wisp in **the Room**: left and right pans the effect, up pushes it into the distance.
 5. Hold one of the five special FX (**Banish**, **Possess**, **Grave Grab**, **Spirit Box** or **Rewind**). Right-click a button to latch it.
@@ -152,7 +152,7 @@ Switch views with **EASY / PRO** at the top of the window. Switching never chang
 | Ghost does not appear | Rescan your plugins, and check that your DAW scans `C:\\Program Files\\Common Files\\VST3` |
 | Windows blocks the installer | Choose **More info > Run anyway** |
 | You hear no change | Check that the plugin is not bypassed in your DAW, that the wet or mix amount is above zero, and that no slot is left on **SOLO** or **DELTA** |
-| Medium is silent | Medium needs an input to speak through; in MIDI tuning it sings once you play a note |
+| Medium is silent | Medium needs an input to speak through; in MIDI tuning it sings once you play a note. With Voice on Key Input, route a playing track to Ghost's Key input |
 | The sidechain does nothing | Check the routing for your DAW, and that the source track is playing |
 | MIDI does nothing | Your DAW must send MIDI to the plugin. In FL Studio, match the MIDI input port in the plugin wrapper (cog > **Settings**) to your controller. Serato Studio does not send MIDI to effects |
 

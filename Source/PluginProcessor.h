@@ -79,6 +79,13 @@ public:
     bool saveUserPreset (const juce::String& name);
     bool loadUserPreset (const juce::File& file);
     juce::Array<juce::File> userPresets() const;
+    // 1.9: module presets: one module's settings, saved and loaded on their own (in the user
+    // preset folder, Modules/<module>/<name>.ghostmodule). Loading is one undo step.
+    juce::File modulePresetFolder (int type) const;
+    bool saveModulePreset (int type, const juce::String& name);
+    juce::Array<juce::File> modulePresets (int type) const;
+    bool loadModulePreset (int type, const juce::File& file);
+    void resetModule (int type);   // its defaults, one undo step
 
     /** Ouija corners: A=0 top-left, B=1 top-right, C=2 bottom-left, D=3 bottom-right. */
     void captureCorner (int corner);

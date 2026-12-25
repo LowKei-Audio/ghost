@@ -483,6 +483,43 @@ std::vector<FactoryPreset> build()
         { MD_FEED, FM_Side }, { MD_SCALE, 2 }, { MD_MIX, 0.5f }, { TE_WIDTH, 1.2f }, { W3_SYNC, 4 } }
         + route (0, MS_W3, MD_FORMANT, 0.3f));
 
+    // ---- Added in 1.9 (appended) ----
+    // Ascension: the shimmer reverb.
+    add (ecto, "Ascension", chain ({ MT_Ascension }) + V {
+        { AS_INTERVAL, 0 }, { AS_SHIMMER, 0.55f }, { AS_DECAY, 4.5f }, { AS_SIZE, 0.7f }, { AS_DARK, 0.3f }, { AS_MIX, 0.35f } });
+    add (evp, "Choir Above", chain ({ MT_Banshee, MT_Ascension }) + V {
+        { BN_MIX, 0.25f }, { AS_INTERVAL, 1 }, { AS_SHIMMER, 0.45f }, { AS_DECAY, 4.0f }, { AS_DARK, 0.4f }, { AS_MIX, 0.4f } });
+    add (dp, "Descent", chain ({ MT_Ascension, MT_Shroud }) + V {
+        { AS_INTERVAL, 5 }, { AS_SHIMMER, 0.5f }, { AS_DECAY, 4.0f }, { AS_DARK, 0.55f }, { AS_MIX, 0.4f },
+        { SH_TYPE, 0 }, { SH_CUTOFF, 6000 }, { SH_MIX, 1.0f } });
+    // Specter: the spectral delay.
+    add (ecto, "Prism Echo", chain ({ MT_Specter }) + V {
+        { SP_SYNC, 9 }, { SP_TILT, 0.8f }, { SP_FEEDBACK, 0.35f }, { SP_WIDTH, 0.7f }, { SP_MIX, 0.3f } });
+    add (pg, "Shattered Glass", chain ({ MT_Specter, MT_Crypt }) + V {
+        { SP_SYNC, 0 }, { SP_TIME, 220 }, { SP_TILT, -0.6f }, { SP_SCATTER, 0.8f }, { SP_FEEDBACK, 0.45f }, { SP_BANDS, 2 }, { SP_MIX, 0.35f },
+        { CR_TYPE, 1 }, { CR_MIX, 0.15f } });
+    add (rituals, "Falling Bands", chain ({ MT_Specter }) + V {
+        { SP_SYNC, 6 }, { SP_TILT, -0.9f }, { SP_FEEDBACK, 0.3f }, { SP_MIX, 0.3f } }
+        + route (0, MS_Ritual, SP_TILT, 0.8f) + ritual (5, { 0, 1, 0.3f, 0.8f }));
+    // Crypt's Spring and Gated.
+    add (everyday, "Surf Spring", chain ({ MT_Crypt }) + V {
+        { CR_TYPE, 4 }, { CR_DECAY, 2.5f }, { CR_SIZE, 0.5f }, { CR_MOD, 0.4f }, { CR_MIX, 0.3f } });
+    add (everyday, "Gated Snare Room", chain ({ MT_Rigor, MT_Crypt }) + V {
+        { CR_TYPE, 5 }, { CR_DECAY, 3.0f }, { CR_MIX, 0.3f } });
+    add (combos, "Haunted Tank", chain ({ MT_Wither, MT_Crypt, MT_Echo }) + V {
+        { WI_MODE, 0 }, { WI_DRIVE, 0.25f }, { CR_TYPE, 4 }, { CR_DECAY, 3.5f }, { CR_MIX, 0.35f },
+        { EO_MODE, 1 }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.3f }, { EO_MIX, 0.15f } });
+    // Medium's Key voice, Shade on the beat, Ritual slides.
+    add (keyed, "Sidechain Medium", chain ({ MT_Medium, MT_Crypt }) + V {
+        { MD_CARRIER, 1 }, { MD_BANDS, 2 }, { MD_NOISE, 0.12f }, { MD_MIX, 0.6f }, { CR_TYPE, 1 }, { CR_MIX, 0.2f } });
+    add (rituals, "Stairway on the Beat", chain ({ MT_Shade }) + V {
+        { SD_SYNC, 6 }, { SD_SHIFT, 30 }, { SD_FEEDBACK, 0.6f }, { SD_TONE, 6000 }, { SD_MIX, 0.4f } });
+    add (rituals, "Sliding Ritual", chain ({ MT_Shroud, MT_Echo }) + V {
+        { SH_TYPE, 0 }, { SH_CUTOFF, 1500 }, { SH_RESO, 0.4f }, { SH_MIX, 1.0f }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.25f }, { EO_MIX, 0.15f },
+        { RT_SLIDES, (float) 0x2222 }, { RT_SLIDE, 0.6f } }
+        + ritual (4, { 0.1f, 0.9f, 0.3f, 0.6f, 0.0f, 1.0f, 0.4f, 0.7f, 0.2f, 0.8f, 0.1f, 0.5f, 0.3f, 1.0f, 0.2f, 0.6f })
+        + route (0, MS_Ritual, SH_CUTOFF, 0.6f));
+
     // Output trims so presets land within a couple of dB of the input
     // (measured with the test runner's reference material).
     const std::pair<const char*, float> trims[] = {
@@ -508,6 +545,8 @@ std::vector<FactoryPreset> build()
         { "Octave Fog", 3.5f }, { "Purgatory Choir", 1.5f }, { "Velocity Shroud", -1.0f },
         // 1.8
         { "Whispering Medium", 4.0f }, { "Robot Spirit", -1.0f },
+        // 1.9
+        { "Gated Snare Room", -2.0f },
     };
     for (auto& [name, db] : trims)
         for (auto& preset : p)
@@ -605,25 +644,29 @@ juce::StringArray presetTagsFor (const std::vector<float>& v)
                    || (has[MT_Limbo] && (at (LB_TONE) < 4000.0f || (int) at (LB_VOICE) == 2))
                    || (has[MT_Grave] && at (GV_HIGH_GAIN) < -4.0f);
     const bool bright = tilt > 1.5f || (has[MT_Shroud] && (int) at (SH_TYPE) == 1) || (has[MT_Grave] && at (GV_HIGH_GAIN) > 3.0f)
+                     || (has[MT_Ascension] && (int) at (AS_INTERVAL) != 5 && at (AS_DARK) < 0.3f && at (AS_SHIMMER) >= 0.4f)
                      || (has[MT_Limbo] && (int) at (LB_VOICE) == 1 && at (LB_BLEND) >= 0.4f);
     if (dark && ! bright) tags.add ("Dark");
     if (bright && ! dark) tags.add ("Bright");
     if (has[MT_Haze] || has[MT_Doppelganger] || has[MT_Phantasm] || sideFeed || (has[MT_Tether] && at (TE_WIDTH) >= 1.2f)
-        || (has[MT_Limbo] && at (LB_SPREAD) >= 0.7f && mixOf (MT_Limbo) >= 0.4f) || (has[MT_Shade] && (int) at (SD_DIR) == 2))
+        || (has[MT_Limbo] && at (LB_SPREAD) >= 0.7f && mixOf (MT_Limbo) >= 0.4f) || (has[MT_Shade] && (int) at (SD_DIR) == 2)
+        || (has[MT_Specter] && at (SP_WIDTH) >= 0.6f && mixOf (MT_Specter) >= 0.25f))
         tags.add ("Wide");
-    if (has[MT_Knocker] || has[MT_Pulse] || (has[MT_Breath] && (int) at (BR_SOURCE) == 0) || (has[MT_Wraith] && (int) at (WR_TRIGGER) == 0) || ritualRoute)
+    if (has[MT_Knocker] || has[MT_Pulse] || (has[MT_Breath] && (int) at (BR_SOURCE) == 0) || (has[MT_Wraith] && (int) at (WR_TRIGGER) == 0) || ritualRoute
+        || (has[MT_Crypt] && (int) at (CR_TYPE) == 5 && mixOf (MT_Crypt) >= 0.2f) || (has[MT_Shade] && (int) at (SD_SYNC) > 0))
         tags.add ("Rhythmic");
     if (has[MT_Ectoplasm] || has[MT_Limbo] || has[MT_Wraith] || has[MT_Revenant]
-        || (has[MT_Crypt] && (int) at (CR_TYPE) >= 2 && mixOf (MT_Crypt) >= 0.2f) || (has[MT_Shade] && at (SD_FEEDBACK) >= 0.6f))
+        || (has[MT_Crypt] && ((int) at (CR_TYPE) == 2 || (int) at (CR_TYPE) == 3) && mixOf (MT_Crypt) >= 0.2f) || (has[MT_Shade] && at (SD_FEEDBACK) >= 0.6f)
+        || has[MT_Ascension] || (has[MT_Specter] && at (SP_FEEDBACK) >= 0.55f))
         tags.add ("Ambient");
     if (has[MT_Banshee] || has[MT_Medium] || has[MT_Doppelganger] || (has[MT_Apparition] && at (AP_FORMANT) >= 0.5f)) tags.add ("Vocal");
     if (has[MT_Poltergeist] || (has[MT_Wither] && ((int) at (WI_MODE) == 3 || ((int) at (WI_MODE) == 0 && at (WI_DRIVE) >= 0.3f)))
-        || (has[MT_Veil] && (int) at (VE_MODE) == 3))
+        || (has[MT_Veil] && (int) at (VE_MODE) == 3) || (has[MT_Crypt] && (int) at (CR_TYPE) == 4 && mixOf (MT_Crypt) >= 0.2f))
         tags.add ("Lo-Fi");
     if (has[MT_Shade] || (has[MT_Wither] && (int) at (WI_MODE) == 2) || (has[MT_Hollow] && at (HL_BRIGHT) >= 0.7f)) tags.add ("Metallic");
-    if (has[MT_Hollow] || has[MT_Medium] || has[MT_Apparition]) tags.add ("Tuned");
+    if (has[MT_Hollow] || has[MT_Medium] || has[MT_Apparition] || (has[MT_Ascension] && at (AS_SHIMMER) >= 0.3f)) tags.add ("Tuned");
     const bool extreme = (has[MT_Knocker] && at (KN_DENSITY) >= 0.6f) || (has[MT_Wither] && at (WI_DRIVE) >= 0.6f)
-                      || (has[MT_Poltergeist] && mixOf (MT_Poltergeist) >= 0.6f) || (has[MT_Shade] && at (SD_FEEDBACK) >= 0.75f) || modules >= 4;
+                      || (has[MT_Poltergeist] && mixOf (MT_Poltergeist) >= 0.6f) || (has[MT_Shade] && at (SD_FEEDBACK) >= 0.75f) || (has[MT_Ascension] && at (AS_SHIMMER) >= 0.8f) || modules >= 4;
     if (extreme) tags.add ("Extreme");
     bool gentle = modules > 0 && modules <= 2 && ! extreme;
     for (int t = 1; t < MT_Count && gentle; ++t) if (has[(size_t) t] && mixOf (t) > 0.3f) gentle = false;

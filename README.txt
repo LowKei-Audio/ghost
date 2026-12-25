@@ -30,10 +30,15 @@ because both use the file name Ghost.vst3.
 
 At a glance
 
--   25 modules in an 8-slot chain. Thirteen haunted "Spirit" modules plus twelve everyday "Body"
+-   27 modules in an 8-slot chain. Fifteen haunted "Spirit" modules plus twelve everyday "Body"
     effects. Load any module into any slot; empty and bypassed slots cost no CPU.
 -   Wraith and Doppelganger (new in 1.5). A reverse swell that rises into every beat and cuts off,
     and a drifting, detuned double that wanders the room and sometimes answers late.
+-   Ascension and Specter (new in 1.9). A shimmer reverb whose tail rises an octave or a fifth as it
+    rings (or freezes into a pad), and a spectral delay where every band of the sound echoes at its
+    own time.
+-   Crypt Spring and Gated, module presets, smoother Scene morphs, Ritual slides (new in 1.9), plus
+    Medium speaking through your Key input and Shade's echoes on the beat.
 -   Shade and Medium (new in 1.8). A frequency shifter and ring modulator with a feedback loop that
     climbs or sinks forever, and a vocoder that makes anything you feed it sing a chord in your key,
     or the notes you play.
@@ -78,7 +83,7 @@ At a glance
 -   Manifest. One knob that possesses everything, or only what you route it to.
 -   Five performance effects. Banish, Possess, Grave Grab, Spirit Box and Rewind. Hold to engage,
     right-click to latch.
--   123 factory presets. All level-matched to within about 2 dB of the input. Click the preset name
+-   135 factory presets. All level-matched to within about 2 dB of the input. Click the preset name
     to search them (new in 1.5), star your favourites (new in 1.6) and filter by tag (new in 1.8).
 -   Repeatable renders. Every random choice is seeded from the timeline, so an exported bounce
     matches what you heard.
@@ -106,6 +111,8 @@ Spirit (haunted)
   Knocker        New in 1.7. Knocks on the beat: on some slices of a 1/32 to 1/4 grid, the slice stutters, plays the slice before backwards, or replays it bent up or down. No latency.
   Shade          New in 1.8. A frequency shifter: every frequency moves up or down by the same number of hertz, so the sound turns inharmonic and metallic. Through its feedback loop each echo shifts again, an endless rising or falling stairway. Ring mode is a ring modulator. No latency.
   Medium         New in 1.8. A vocoder. Your input speaks through a chord of saws in the Key and Scale you set, or through the notes you play (MIDI), with a breath of noise (Whisper) for the consonants. No latency.
+  Ascension      New in 1.9. A shimmer reverb: the tail is pitched up (or down) and fed back, so it rises into a choir as it rings. Freeze holds it as a pad. No latency.
+  Specter        New in 1.9. A spectral delay: the sound is split into 8 to 16 bands and each echoes at its own time, so a hit comes back as a sweep or a falling smear. No latency.
   Limbo          New in 1.7. A drifting cloud of grains from the last moment you played. Freeze holds it as a drone that keeps moving. Some grains can sing an octave or a fifth away. No latency.
 
 Body (everyday)
@@ -114,7 +121,7 @@ Body (everyday)
   -------- ------------------------------------------------------------------------------------------------------------------------------------------------
   Shroud   Low-pass, high-pass, band-pass and notch filters at 12 or 24 dB, with drive, plus a one-knob DJ filter.
   Echo     Tempo-synced delay: Digital, Tape (wow and flutter) or Ping-Pong. Filtered feedback and ducking.
-  Crypt    Reverb: Room, Plate, Hall or Chamber.
+  Crypt    Reverb: Room, Plate, Hall or Chamber, plus Spring (a dripping spring tank) and Gated (the 80s drum reverb) (new in 1.9).
   Haze     Chorus, ensemble and vibrato.
   Wither   Tape, Tube, Wavefold and Bitcrush, with optional 2x/4x oversampling.
   Pulse    Synced tremolo, auto-pan and a 16-step trance gate.
@@ -335,7 +342,11 @@ Shade in detail (new in 1.8)
 
 The other sideband is about 49 dB down, so Shift Up really moves everything up (a 1 kHz tone shifted
 100 Hz comes out at 1.1 kHz, not also at 900 Hz). Even at full Feedback the loop stays under
-control. Presets: Endless Stairway, Sinking Voices, Ring of Bells, Haunted Detune, Bar-Locked Drift.
+control. Presets: Endless Stairway, Sinking Voices, Ring of Bells, Haunted Detune, Bar-Locked Drift,
+Stairway on the Beat.
+
+Delay Sync (new in 1.9): Free (the Delay knob) or a note value, so every shifted echo lands on the
+grid. Preset: Stairway on the Beat.
 
 Medium in detail (new in 1.8)
 
@@ -351,10 +362,62 @@ Medium in detail (new in 1.8)
   Spread                 Pans the voice's bands across the stereo field
   Feed, Mix              As every module
 
+Voice (new in 1.9): Saws (the chord above) or Key Input: route another track (a synth pad, a chord
+stab) into Ghost's Key input and your sound speaks through it, like a classic vocoder. Medium levels
+the Key track for you (up to +30 dB), so a quiet pad works. With nothing routed to the Key, it uses
+the saws. Preset: Sidechain Medium (Keyed).
+
 Medium needs something to speak: with silence in, it is silent. Feed it a vocal, drums or a pad.
 Playing it: set Tuning to MIDI and play notes into Ghost (as Hollow). The latest notes make the
 chord; until you play one, Medium sings its Key. Notes 36 to 40 still play the performance pads.
 Presets: Medium Seance, Played Medium, Whispering Medium, Robot Spirit, Side Medium.
+
+Ascension in detail (new in 1.9)
+
+[Ascension in slot 1]
+
+  Control     What it does
+  ----------- ---------------------------------------------------------------------------------------------------------------------------------------------------
+  Interval    What each pass adds: an Octave, a Fifth, a Fourth, Two Octaves, an Octave + Fifth or an Octave Down
+  Shimmer     How much of the pitched tail goes round again. At 0 it is a plain, lush reverb; turned up, each pass climbs again
+  Decay       How long the tail rings, 0.5 to 30 s
+  Size        The size of the space
+  Pre-Delay   A gap before the tail starts, 0 to 250 ms
+  Darken      Dulls the tail and the climbing voices, so they melt away instead of whistling
+  Movement    A slow drift in the tail, for a chorused, living sound
+  Freeze      Holds the tail for as long as it is on: no new input, no decay. Off again, it fades away. Automate it, MIDI-learn it or drive it from a mod route
+  Feed, Mix   As every module
+
+Even at full Shimmer and the longest Decay it stays under control. Presets: Ascension, Choir Above,
+Descent.
+
+Specter in detail (new in 1.9)
+
+  Control      What it does
+  ------------ ------------------------------------------------------------------------------------------------------------------------------------
+  Bands        8, 12 or 16 bands (from about 90 Hz to 11 kHz)
+  Sync, Time   The echo time at the middle band: a note value, or Free and Time in milliseconds
+  Tilt         Spreads the band times: at +1 the highs come back last (up to four times Time), at -1 the lows do. At 0 every band echoes together
+  Scatter      Moves each band's time by a random amount (from the Seed: the same every time), for a shattered echo
+  Feedback     Each band repeats on its own time
+  Tone         Dulls the repeats
+  Width        Pans the bands alternately left and right
+  Feed, Mix    As every module
+
+The times glide when they change, so you can sweep Tilt or Time while it plays. Presets: Prism Echo,
+Shattered Glass, Falling Bands.
+
+Crypt's Spring and Gated (new in 1.9)
+
+-   Spring: two spring tanks (left and right). Every echo comes back as a chirp (the highs a few
+    milliseconds ahead of the lows), the drip of a real spring reverb. It is dark by nature; Damping
+    darkens it further, Movement wobbles the springs, Size sets their length and Decay how long they
+    ring.
+-   Gated: a bright, dense reverb cut off by a gate that your sound opens. Decay sets how long the
+    gate stays open (from about 0.1 s up to 1.2 s): short for a tight 80s snare, long for a big
+    gated tom.
+-   Switching Type to or from them under sound crossfades, so it never clicks. Room, Plate, Hall and
+    Chamber sound exactly as before. Presets: Surf Spring, Gated Snare Room, Haunted Tank.
 
 Revenant in detail
 
@@ -384,28 +447,44 @@ rate and length. Open the RITUAL tab (Pro, next to Haunt):
 
 -   LANE 1 / LANE 2 at the top choose the lane you see and draw (Ritual or Ritual 2). Each lane has
     its own chip, Rate, Steps, Glide and Swing.
+
 -   Draw the pattern. Click or drag across the steps. Double-click a step to reset it. RANDOM draws
     a new pattern; RESET goes back to the default.
+
 -   Drag the chip (RITUAL or RITUAL 2) onto any knob (a filter cutoff, a mix, Banshee's vowel,
     Grave's Mid Freq, the Room position). Both also appear in the Matrix and in every knob's
     Modulate with menu.
+
 -   Rate sets the step length (1/32 to 1 Bar). Steps sets the pattern length (1 to 16). Swing delays
     every second step. Glide slides from step to step instead of jumping.
+
 -   Polyrhythms: give Ritual 2 a different length (it starts at 12 steps) and the two lanes drift
     against each other, meeting again every few bars.
+
 -   CHANCE switches the grid to each step's chance. At 100% (the default) a step always plays.
     Lower, it is sometimes skipped and the last value holds, so a pattern varies without you drawing
     it again. LEVEL switches back. A step that can skip shows a small ring in the Level view.
+
 -   EUCLID (new in 1.7) spreads a number of hits as evenly as they go over the lane's steps (3 in 8
     is the tresillo, x..x..x.; 5 in 8 is x.xx.xx.), with Rotate to move them later. The lane changes
     as you drag, and the whole Euclid box is one undo step. It writes what the view shows: in Level
     the hits are 100% and the rests 0%; in Chance the hits always play and the rests never do; in
-    Ratchet the hits roll (2 pulses).
--   COPY and PASTE (new in 1.7, under Rate) copy a whole lane (steps, chances, ratchets, Rate,
-    Steps, Glide and Swing) onto the other one, for a variation to start from.
+    Ratchet the hits roll (2 pulses). [Ritual with slides (the arrows)]
+
+-   Slides (new in 1.9): shift-click a step to make it slide into the next one (an arrow shows it;
+    shift-click again to stop). A sliding step holds its value, then moves in a straight line to the
+    next step's value over the last part of the step, set by Slide (5 to 100% of the step), arriving
+    just as the next step starts: the classic acid slide. It is locked to the beat like the rest. A
+    slide into a step its Chance skips, or on a ratcheted step, does nothing. Preset: Sliding
+    Ritual.
+
+-   COPY and PASTE (new in 1.7, under Rate) copy a whole lane (steps, chances, ratchets, slides,
+    Rate, Steps, Glide, Swing and Slide) onto the other one, for a variation to start from.
+
 -   RATCHET (new in 1.5) switches the grid to each step's ratchets: drag a step up for 2, 3 or 4
     pulses within it, for rolls and stutters. A ratcheted step pulses between its value and zero,
     and shows small ticks in the Level view.
+
 -   The playing step lights up (outlined while it is skipped), and a line shows where the source is
     right now.
 
@@ -427,9 +506,12 @@ for drops, verses and choruses, or a live set.
     are numbered buttons beside Slot Mix.
 -   When: Switch now, On the next beat or On the next bar (the default). The pad blinks until the
     switch. Ghost makes the switch itself, exactly on the beat, so it is in time in every DAW.
--   Morph: off, or over 1/4, 1/2, 1 bar or 2 bars: the knobs glide to the new Scene. When a Scene
-    changes modules or switches, those change at the start through the same short fade as a preset
-    (it never clicks); with Morph off, the knobs take a 10 ms glide.
+-   Morph: off, or over 1/4, 1/2, 1 bar or 2 bars: the knobs glide to the new Scene. Modules and
+    switches change half way through the morph (new in 1.9) instead of at the start, and when only
+    modules change (a Shroud becomes a Crypt), the slot crossfades the old module into the new one
+    over 120 ms with no dip at all. Anything else stepped (a mode, a Feed, the routing) still goes
+    through the short fade a preset uses, so it never clicks. With Morph off, the knobs take a 10 ms
+    glide.
 -   From your DAW: the Scene parameter (1 to 8) switches Scenes, so you can draw them in an
     automation lane. 0 does nothing.
 -   With the transport stopped, a switch happens at once.
@@ -446,9 +528,10 @@ four corners' Scenes on the right (Scenes 1 to 4 to start), switch MORPH ON, and
 
 -   Knobs blend between the four corners, each by how close the dot is (half way between two corners
     is half way along each knob).
--   Modules and switches come from the nearest corner. When that changes, they change through the
-    same short fade as a preset, so it never clicks (a little hysteresis stops a dot resting on a
-    midline from flickering).
+-   Modules and switches come from the nearest corner. When that changes and only modules differ,
+    the slot crossfades from the old module to the new one (new in 1.9: no dip); when switches
+    differ too, they change through the same short fade as a preset. Either way it never clicks (a
+    little hysteresis stops a dot resting on a midline from flickering).
 -   Scene Morph X and Y are host parameters and mod targets: automate them, or drag a Wanderer,
     Ritual or the MOD chip (the mod wheel) onto them in the Matrix. The ring on the pad is where you
     put the dot; the filled dot is where the sound is, with its modulation.
@@ -475,6 +558,19 @@ Each module panel has SOLO and DELTA beside DICE and BYPASS.
     lit button, to stop. Switching in and out fades over 10 ms, so it never clicks.
 -   They are for listening only: never saved with a project or preset, and a bounce is never soloed
     unless you leave it on while exporting.
+
+----------------------------------------------------------------------------------------------------
+
+Module presets (new in 1.9)
+
+Each module panel has a PRESET button beside DICE:
+
+-   Save as... stores just this module's settings under a name (in your user preset folder,
+    Modules/). Save your favourite Echo, your go-to vocal Crypt.
+-   Your saved ones are listed; pick one to load it into this slot. Only this module's controls
+    change, and loading is one undo step.
+-   Defaults puts the module back to its defaults. Open folder shows the files, to copy them to
+    another computer.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -704,6 +800,11 @@ Presets are organised into these categories:
     Ghost's own input)
 -   Rituals (new in 1.3)
 
+New in 1.9: Ascension, Prism Echo (Ectoplasm); Choir Above (Electronic Voice Phenomena); Descent
+(Demonic Possession); Shattered Glass (Poltergeist); Surf Spring, Gated Snare Room (Everyday);
+Haunted Tank (Combos); Sidechain Medium (Keyed); Falling Bands, Stairway on the Beat, Sliding Ritual
+(Rituals).
+
 New in 1.8: Endless Stairway (Ectoplasm); Sinking Voices, Medium Seance (Electronic Voice
 Phenomena); Ring of Bells (Poltergeist); Haunted Detune, Side Medium (Everyday); Played Medium, Tape
 Stop Knocks (Performance); Whispering Medium (Demonic Possession); Robot Spirit (Combos); Held
@@ -804,6 +905,16 @@ Host notes
     Ritual source were added at the end), so a host automation lane you drew on one of those choice
     parameters may point at a neighbouring choice. Sessions and presets store the choice itself, so
     they are unaffected.
+
+-   New in 1.9. Ascension, Specter, Crypt Spring and Gated, module presets, Medium's Key voice,
+    Shade's Delay Sync, Ritual slides and smoother stepped morphs, plus twelve presets. Presets and
+    projects from 1.8 sound exactly as before (every 1.8 preset and saved session rendered by 1.8.0
+    and by 1.9 and compared), with one deliberate change: a Scene that morphs and changes modules or
+    switches now changes them half way through the morph instead of at its start, and module-only
+    changes crossfade instead of fading the effect out and in. A 1.8 project loads with the new
+    controls at their defaults. Crypt's Type list grew (Spring and Gated at the end), so an
+    automation lane drawn on Crypt Type in an earlier version may land on a different type; the Slot
+    and Route Target lists grew at the end again.
 
 -   New in 1.8. Shade, Medium, Knocker Hold and Tape Stop, Solo and Delta, Wanderer Sync,
     sample-accurate MIDI, preset tags and Scene copy and swap, plus twelve presets. Projects and
@@ -918,6 +1029,16 @@ GhostTests checks the DSP and presets:
     alone with GhostTests static [v].
 -   Functional checks that measure the effect itself: pitch shift, formant fundamental, delay time,
     filter slope, reverb T60, gate pattern, mono-bass and freeze pitch.
+-   1.9 (GhostTests 1.9 runs only these): Ascension (level; Octave, Fifth and Octave Down voices
+    appear in the tail; Freeze holds and releases; finite at full Shimmer and 30 s Decay;
+    bit-identical at any block size); Specter (Tilt sends the highs or the lows back last; Sync 1/4
+    puts every band at 500 ms; level; finite at full Feedback; bit-identical); Crypt Spring (level,
+    dark, the drip) and Gated (the tail gone after the hold while a Hall rings on), and switching to
+    them under sound without a click; Medium's Key voice (and the saws when no Key is routed);
+    Shade's Delay Sync (echoes on 1/8 and 1/4); Ritual slides (the shape, the same on every pass,
+    lane copy); an XY morph that only changes a module crossfades the slot (no gate, no click); a
+    morphing Scene's switches change at its midpoint; module presets (save, load, only that module,
+    one undo step, not into another module, Defaults); the twelve new presets level-matched.
 -   1.8 (GhostTests 1.8 runs only these): Shade (Shift Up and Down move a 1 kHz tone 100 Hz with the
     other sideband 49 dB down; Both; Ring keeps both sidebands and drops the carrier; each feedback
     echo shifts again; level; finite at full Feedback; bit-identical at any block size); Medium
@@ -984,9 +1105,9 @@ GhostTests checks the DSP and presets:
     layouts, Detect Key fed the input = Detect Input sample for sample, no Key routed = Input,
     Afterlife opening in the Key's gaps); Breath Key ducking (and falling back to the beat with no
     Key); Manifest Mode; and a 1.1 session loading with the new controls at their defaults.
--   Release compatibility (run by hand, not in CI): GhostTests compat tests/data/compat_1_7_0.txt
-    renders every 1.7 preset and three saved 1.7 sessions and compares them with renders made by
-    1.7.0 (compatwrite). For 1.8: all 114 identical. (compat_1_6_0.txt to compat_1_1_3.txt hold the
+-   Release compatibility (run by hand, not in CI): GhostTests compat tests/data/compat_1_8_0.txt
+    renders every 1.8 preset and three saved 1.8 sessions and compares them with renders made by
+    1.8.0 (compatwrite). For 1.9: all 126 identical. (compat_1_7_0.txt to compat_1_1_3.txt hold the
     references used for the earlier releases.) It runs on one machine only, because Ghost's feedback
     and pitch detection can grow a last-bit rounding difference between compilers.
 
