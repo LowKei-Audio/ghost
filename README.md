@@ -23,8 +23,10 @@ The installer puts `Ghost.vst3` in `C:\Program Files\Common Files\VST3`, `Ghost.
 
 ## At a glance
 
-- **27 modules in an 8-slot chain.** Fifteen haunted "Spirit" modules plus twelve everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
+- **29 modules in an 8-slot chain.** Fifteen haunted "Spirit" modules plus fourteen everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
 - **Wraith and Doppelganger (new in 1.5).** A reverse swell that rises into every beat and cuts off, and a drifting, detuned double that wanders the room and sometimes answers late.
+- **Vortex and Relic (new in 1.10).** A rotary speaker whose horn and drum speed up and slow down like the real cabinet, and a module that ages your sound like an old record, tape or wax cylinder, with crackle, hiss, wow and flutter.
+- **Factory module presets (new in 1.10):** ready-made settings for every module in its PRESET menu, and new windows open at the size you last chose.
 - **Ascension and Specter (new in 1.9).** A shimmer reverb whose tail rises an octave or a fifth as it rings (or freezes into a pad), and a spectral delay where every band of the sound echoes at its own time.
 - **Crypt Spring and Gated, module presets, smoother Scene morphs, Ritual slides (new in 1.9),** plus Medium speaking through your Key input and Shade's echoes on the beat.
 - **Shade and Medium (new in 1.8).** A frequency shifter and ring modulator with a feedback loop that climbs or sinks forever, and a vocoder that makes anything you feed it sing a chord in your key, or the notes you play.
@@ -50,7 +52,7 @@ The installer puts `Ghost.vst3` in `C:\Program Files\Common Files\VST3`, `Ghost.
 - **Key input (new in 1.2).** Let another track decide when Ghost haunts: its silences, its level and its hits.
 - **Manifest.** One knob that possesses everything, or only what you route it to.
 - **Five performance effects.** Banish, Possess, Grave Grab, Spirit Box and Rewind. Hold to engage, right-click to latch.
-- **135 factory presets.** All level-matched to within about 2 dB of the input. Click the preset name to search them (new in 1.5), star your favourites (new in 1.6) and filter by tag (new in 1.8).
+- **147 factory presets.** All level-matched to within about 2 dB of the input. Click the preset name to search them (new in 1.5), star your favourites (new in 1.6) and filter by tag (new in 1.8).
 - **Repeatable renders.** Every random choice is seeded from the timeline, so an exported bounce matches what you heard.
 - **Easy and Pro views.** Easy shows the essentials around a big Room. Pro shows every control.
 - **A/B compare with morph**, **MIDI learn**, MIDI-played pads, and a **light or dark theme** that follows Windows.
@@ -94,6 +96,8 @@ The installer puts `Ghost.vst3` in `C:\Program Files\Common Files\VST3`, `Ghost.
 | **Rigor** | New in 1.3. Transient shaper: punch up or soften the hits, lengthen or tighten the tails. No latency. |
 | **Casket** | New in 1.4. Compressor: glue a bus, punch a drum, or duck to the Key input (sidechain). No latency. |
 | **Grave** | New in 1.4. 3-band EQ: a low shelf, a sweepable mid with a width, and a high shelf. No latency. |
+| **Vortex** | New in 1.10. A rotary speaker cabinet: a horn and a drum spinning **Slow**, **Fast** or stopped (**Brake**), speeding up and slowing down like the real motors. No latency. |
+| **Relic** | New in 1.10. Records and tapes, aged: **Vinyl**, **Tape** or **Wax Cylinder**, with crackle, hiss, wow, flutter, a narrowing band and wear. One **Age** knob ties them together. |
 | **Hollow** | New in 1.6. Tuned resonator: six ringing combs in your key and scale, or in the notes you play. No latency. |
 
 Every module has a **Feed** switch:
@@ -320,6 +324,41 @@ The times glide when they change, so you can sweep Tilt or Time while it plays. 
 - **Gated:** a bright, dense reverb cut off by a gate that your sound opens. **Decay** sets how long the gate stays open (from about 0.1 s up to 1.2 s): short for a tight 80s snare, long for a big gated tom.
 - Switching Type to or from them under sound crossfades, so it never clicks. Room, Plate, Hall and Chamber sound exactly as before. Presets: *Surf Spring*, *Gated Snare Room*, *Haunted Tank*.
 
+### Vortex in detail (new in 1.10)
+
+![Vortex in slot 1](docs/images/ghost-vortex.png)
+
+| Control | What it does |
+|---|---|
+| Speed | **Slow** (the chorale), **Fast** (the tremolo) or **Brake** (stopped). MIDI-learn it to switch from a pedal or a pad |
+| Inertia | How long the rotors take to change speed: the light horn takes about 0.3 to 1.5 s, the heavy drum 1.2 to 5 s, so they drift apart as they speed up, as on the real cabinet |
+| Horn / Drum | The balance: -1 the horn alone (the highs, the swirl), +1 the drum alone (the lows, the throb) |
+| Doppler | How much the pitch wobbles as the rotors turn |
+| Drive | The preamp: warm when pushed, clean for quiet sounds |
+| Mic Spread | How far apart the two microphones stand around the cabinet. Wider: a bigger left-right swirl |
+| Feed, Mix | As every module (Mix starts at 100%: the whole sound goes through the cabinet) |
+
+Switching speed never clicks: the rotors glide from one speed to the other. Presets: *Rotary Cabinet*, *Haunted Leslie*, *Slow Spin Lift*, *Spinning Spirits*, *Rotary Choir*, *Radio Leslie*.
+
+### Relic in detail (new in 1.10)
+
+![Relic in slot 1](docs/images/ghost-relic.png)
+
+| Control | What it does |
+|---|---|
+| Medium | **Vinyl** (crackle and dust, a little rumble), **Tape** (hiss, more wow, dropouts when worn) or **Wax Cylinder** (a narrow, honky band and heavy crackle) |
+| Age | Ties the rest together: at 50% every knob means what it says; older makes everything stronger and the band narrower, younger the reverse |
+| Crackle | Clicks and a bed of fine dust |
+| Hiss | Noise in the highs |
+| Wow | A slow pitch wobble, and a slow drift |
+| Flutter | A fast pitch wobble |
+| Bandwidth | How much of the sound survives: lower closes the highs and the lows in |
+| Wear | Saturation; on Tape, dropouts too (brief dips in the level) |
+| Noise Follows | On (the default): the crackle, hiss and rumble play while you play and fade out about a second after the sound stops, like a needle lifting. Off: they run all the time |
+| Feed, Mix | As every module (Mix starts at 100%) |
+
+The noise is the same every time you play the project back, and in a bounce. Presets: *Dusty 45*, *Cassette Ghost*, *Wax Phantom*, *Attic Find*, *Broken Jukebox*, *Warped Tape*.
+
 ### Revenant in detail
 
 | Control | What it does |
@@ -401,6 +440,7 @@ Each module panel has **SOLO** and **DELTA** beside **DICE** and **BYPASS**.
 ## Module presets (new in 1.9)
 
 Each module panel has a **PRESET** button beside **DICE**:
+- **Factory (new in 1.10):** ready-made settings for the module, taken from the factory presets that use it (each named after its preset). Pick one to load it into this slot.
 - **Save as...** stores just this module's settings under a name (in your user preset folder, *Modules/<module>*). Save your favourite Echo, your go-to vocal Crypt.
 - Your saved ones are listed; pick one to load it into this slot. Only this module's controls change, and loading is one undo step.
 - **Defaults** puts the module back to its defaults. **Open folder** shows the files, to copy them to another computer.
@@ -535,7 +575,7 @@ Switch views with **EASY / PRO** at the top right. A new instance opens in Easy.
 ![Ghost, light theme](docs/images/ghost-light.png)
 
 - **Theme:** Follow system (the default), Dark or Light. Your choice applies to every Ghost window. The Room and the Spirit Board stay dark in both themes, like a screen.
-- Reduced motion (lower CPU), window size and, on Windows, optional GPU rendering. Software rendering is the default because it behaves the same in every host.
+- Reduced motion (lower CPU), window size (or drag the window's corner) and, on Windows, optional GPU rendering. A new Ghost window opens at the size you last chose (new in 1.10), as long as it fits your screen; a saved project keeps its own size. Software rendering is the default because it behaves the same in every host.
 
 ---
 
@@ -553,6 +593,8 @@ Presets are organised into these categories:
 - **Revenants** (new in 1.2)
 - **Keyed** (new in 1.2: these expect a track routed into the Key input; without one they follow Ghost's own input)
 - **Rituals** (new in 1.3)
+
+New in 1.10: *Rotary Cabinet*, *Radio Leslie*, *Dusty 45* (Everyday); *Haunted Leslie*, *Cassette Ghost* (Combos); *Slow Spin Lift* (Performance); *Spinning Spirits* (Ectoplasm); *Rotary Choir*, *Wax Phantom* (Electronic Voice Phenomena); *Attic Find* (Demonic Possession); *Broken Jukebox* (Poltergeist); *Warped Tape* (Rituals).
 
 New in 1.9: *Ascension*, *Prism Echo* (Ectoplasm); *Choir Above* (Electronic Voice Phenomena); *Descent* (Demonic Possession); *Shattered Glass* (Poltergeist); *Surf Spring*, *Gated Snare Room* (Everyday); *Haunted Tank* (Combos); *Sidechain Medium* (Keyed); *Falling Bands*, *Stairway on the Beat*, *Sliding Ritual* (Rituals).
 
@@ -597,6 +639,7 @@ FL Studio and other hosts also see the factory presets as the plugin's program l
   Your projects and presets are unchanged.
 - **New in 1.2.** Revenant, the Key input (Detect, Breath Key) and Manifest Mode, plus eight presets. Projects and presets from 1.1 sound exactly as before: every 1.1 preset and saved session was rendered by 1.1.3 and by 1.2 and compared, sample for sample. A 1.1 project loads with the new controls at their defaults (Detect Input, Manifest Classic, Breath Beat).
 - **New in 1.3.** Banshee, Rigor, Ritual and Conjure, plus twelve presets. Projects and presets from 1.2 sound exactly as before: every 1.2 preset and saved session was rendered by 1.2.0 and by 1.3 and compared, sample for sample. A 1.2 project loads with the new controls at their defaults. One thing to know: Ghost's Slot, Route Source and Route Target lists grew (new modules and the Ritual source were added at the end), so a host automation lane you drew *on one of those choice parameters* may point at a neighbouring choice. Sessions and presets store the choice itself, so they are unaffected.
+- **New in 1.10.** Vortex, Relic, factory module presets, and new windows open at the size you last chose, plus twelve presets. Projects and presets from 1.9 sound exactly as before: every 1.9 preset and saved session was rendered by 1.9.0 and by 1.10 and compared, sample for sample. The Slot and Route Target lists grew at the end again (the automation-lane note below applies).
 - **New in 1.9.** Ascension, Specter, Crypt Spring and Gated, module presets, Medium's Key voice, Shade's Delay Sync, Ritual slides and smoother stepped morphs, plus twelve presets. Presets and projects from 1.8 sound exactly as before (every 1.8 preset and saved session rendered by 1.8.0 and by 1.9 and compared), with one deliberate change: a Scene that morphs and changes modules or switches now changes them half way through the morph instead of at its start, and module-only changes crossfade instead of fading the effect out and in. A 1.8 project loads with the new controls at their defaults. Crypt's Type list grew (Spring and Gated at the end), so an automation lane drawn on Crypt Type in an earlier version may land on a different type; the Slot and Route Target lists grew at the end again.
 - **New in 1.8.** Shade, Medium, Knocker Hold and Tape Stop, Solo and Delta, Wanderer Sync, sample-accurate MIDI, preset tags and Scene copy and swap, plus twelve presets. Projects and presets from 1.7 sound exactly as before: every 1.7 preset and saved session was rendered by 1.7.0 and by 1.8 and compared, sample for sample. A 1.7 project loads with the Wanderers free and the new controls at their defaults. The Slot and Route Target lists grew at the end again (the automation-lane note below applies). The one change you may hear: MIDI that arrives part-way through an audio block (pads, played Hollow notes, the MIDI sources) now acts on its exact sample instead of at the block's start, up to a few milliseconds earlier.
 - **New in 1.7.** Knocker, Limbo, Scene Morph, Mid/Side Feed, the MIDI sources, Euclid and lane copy, the undo history and the Favourites Style, plus twelve presets. Projects and presets from 1.6 sound exactly as before: every 1.6 preset and saved session was rendered by 1.6.0 and by 1.7 and compared, sample for sample. A 1.6 project loads with Scene Morph off and the new controls at their defaults. The Slot, Route Source, Route Target and Feed lists grew at the end again (the automation-lane note below applies). Ghost now reads the mod wheel and pitch bend from its MIDI input, for the MOD and BEND sources; they do nothing unless routed.
@@ -652,6 +695,7 @@ Two test tools are built alongside the plugin.
 - Runaway safety: every module, at random extreme settings, fades after the input stops (Ectoplasm's deliberate Freeze and Decay 100% hold are the only exceptions).
 - Static: a held tone through the real plug-in while the host loop wraps, playback restarts and the host resets it, for every factory preset; then every preset, host programs, A/B and host state loads switched while playing. None may be sharper than either sound on its own. Run it alone with `GhostTests static [v]`.
 - Functional checks that measure the effect itself: pitch shift, formant fundamental, delay time, filter slope, reverb T60, gate pattern, mono-bass and freeze pitch.
+- 1.10 (`GhostTests 1.10` runs only these): Vortex (level; the horn's speed, Slow, speeding up, Fast and Brake, never jumping; the horn's swing left against right; Horn / Drum at -1 drops the drum; speed changes under sound without a click; bit-identical at any block size); Relic (the level of each Medium; Noise Follows silent after the music stops, and the noise staying when off; the crackle's rate; Wow moves a tone's pitch; Bandwidth and Wax Cylinder close the highs; the noise the same every render, at any block size); factory module presets (every module has at least two; loading one sets only that module, one undo step); the twelve new presets level-matched. `GhostTests cpu [type]` prints each module's CPU alone.
 - 1.9 (`GhostTests 1.9` runs only these): Ascension (level; Octave, Fifth and Octave Down voices appear in the tail; Freeze holds and releases; finite at full Shimmer and 30 s Decay; bit-identical at any block size); Specter (Tilt sends the highs or the lows back last; Sync 1/4 puts every band at 500 ms; level; finite at full Feedback; bit-identical); Crypt Spring (level, dark, the drip) and Gated (the tail gone after the hold while a Hall rings on), and switching to them under sound without a click; Medium's Key voice (and the saws when no Key is routed); Shade's Delay Sync (echoes on 1/8 and 1/4); Ritual slides (the shape, the same on every pass, lane copy); an XY morph that only changes a module crossfades the slot (no gate, no click); a morphing Scene's switches change at its midpoint; module presets (save, load, only that module, one undo step, not into another module, Defaults); the twelve new presets level-matched.
 - 1.8 (`GhostTests 1.8` runs only these): Shade (Shift Up and Down move a 1 kHz tone 100 Hz with the other sideband 49 dB down; Both; Ring keeps both sidebands and drops the carrier; each feedback echo shifts again; level; finite at full Feedback; bit-identical at any block size); Medium (level; silence in, silence out; the chord of the Key and Scale; a played MIDI note; Formant moves the voice; bit-identical); Knocker Tape Stop (the pitch sinks) and Hold (the held slice repeats exactly, then the input again); Solo (exactly the slot alone) and Delta (silence at Mix 0), not saved, no click; Wanderer Sync (the same place on the beat at any tempo and block size); sample-accurate MIDI (identical renders at block sizes 512, 37 and 1024 with events inside blocks; a pad acts from its sample); tags (every preset has one, every tag used); Scene copy and swap; the twelve new presets level-matched.
 - 1.7 (`GhostTests 1.7` runs only these): Knocker (Density 0 is the input; a stutter repeats the slice's start exactly; a reverse is the slice before, backwards, exactly; at Density 0.5 about half the slices knock, all three kinds; level; bit-identical at any block size); Limbo (level; Freeze holds the sound 2 to 4 s after the input stops, without it the cloud is gone; still the held pitch; a new input stays out; Octave Up; Freeze on and off without a click; bit-identical); Mid/Side Feed (Mid: the sides exactly as they were; Side: the centre exactly as it was); the MIDI sources (a pad note is not a note; note, velocity, mod wheel, pitch bend); Scene Morph (knobs blend, the host's values untouched while it plays, off writes the sound and is one undo step, modules follow the nearest corner through the fade, a Scene recall ends it); Euclid (3 in 8, 5 in 8, rotation, one undo step, the Ratchet view) and lane copy and paste; the undo history (named steps, several at once, Redo back); Favourites (Conjure from a starred preset, Dice from one, none starred); the twelve new presets level-matched.
@@ -660,7 +704,7 @@ Two test tools are built alongside the plugin.
 - 1.4 (`GhostTests 1.4` runs only these): Casket's gain curve (4:1 at -18 dB takes 9 dB from -6 dBFS peaks; 20:1, the soft knee, untouched under the threshold and at 1:1), Attack timing, Auto Makeup within 1.5 dB at four settings, Key ducking under a kick and recovering (and falling back to Self with no Key), bit-identical at any block size; Grave's shelves and bell measured within 0.5 dB, untouched at 0 dB, a Ritual-swept bell bit-identical at any block size; Ritual 2 on the beat grid, Chance holding the last value, about half the steps at 50%, the same skips every pass and from any start point, a new Seed for new skips; a 1.3 session loading with the 1.4 controls at their defaults; the twelve new presets level-matched; Conjure Styles (38 draws, all level-matched and safe, each Style leaning its way); Mutate (ten nudges from five presets, the chain kept, no control past the amount, the level within 2 dB, locked slots untouched, Undo exact); the Style, Mutate amount, Ritual lane and tab saved with the project.
 - 1.3 (`GhostTests 1.3` runs only these): Banshee's formants (A at 650 Hz; I at 290 Hz and 1.87 kHz; Voice +12 an octave up), its level within 3 dB of the input, Shriek under 0 dBFS, and Whisper bit-identical at any block size; Rigor's Attack and Sustain (about +10 dB and -10 dB on the onsets and tails), untouched at 0 / 0, Clip under 0 dBFS; Ritual's steps on the beat grid with their values, Swing, and a Ritual route bit-identical at any block size; a 1.2 session loading with the 1.3 controls at their defaults; the twelve new presets level-matched; Conjure (24 draws, all found, all within 2 dB and quiet after the silence; New chain redraws around a locked slot; Keep chain keeps the modules; Undo exact; the background Conjure applies through the timer).
 - 1.2: Revenant (the phrase returns in the silence at the right pitch, repeats and decays, stops within 50 ms of playing again, renders identically at any block size); the Key input (bus layouts, Detect Key fed the input = Detect Input sample for sample, no Key routed = Input, Afterlife opening in the Key's gaps); Breath Key ducking (and falling back to the beat with no Key); Manifest Mode; and a 1.1 session loading with the new controls at their defaults.
-- **Release compatibility** (run by hand, not in CI): `GhostTests compat tests/data/compat_1_8_0.txt` renders every 1.8 preset and three saved 1.8 sessions and compares them with renders made by 1.8.0 (`compatwrite`). For 1.9: all 126 identical. (`compat_1_7_0.txt` to `compat_1_1_3.txt` hold the references used for the earlier releases.) It runs on one machine only, because Ghost's feedback and pitch detection can grow a last-bit rounding difference between compilers.
+- **Release compatibility** (run by hand, not in CI): `GhostTests compat tests/data/compat_1_9_0.txt` renders every 1.9 preset and three saved 1.9 sessions and compares them with renders made by 1.9.0 (`compatwrite`). For 1.10: all 138 identical. (`compat_1_8_0.txt` to `compat_1_1_3.txt` hold the references used for the earlier releases.) It runs on one machine only, because Ghost's feedback and pitch detection can grow a last-bit rounding difference between compilers.
 
 **`GhostHostCheck`** loads the built `Ghost.vst3` through a VST3 host:
 - Scan and instantiation.

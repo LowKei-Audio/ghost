@@ -41,6 +41,8 @@ const ModuleInfo kModules[MT_Count] = {
     { "Medium",      true,  "A vocoder: your sound speaks through a chord, from robot to choir to whisper." },
     { "Ascension",   true,  "A shimmer reverb: the tail rises an octave or a fifth as it rings, or freezes." },
     { "Specter",     true,  "A spectral delay: every band of the sound echoes at its own time." },
+    { "Vortex",      false, "A rotary speaker: a horn and a drum spinning slow or fast, and speeding between." },
+    { "Relic",       false, "Records and tapes, aged: crackle, hiss, wow, flutter and a narrowing band." },
 };
 
 juce::String trimFloat (float v, int decimals)

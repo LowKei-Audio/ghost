@@ -25,6 +25,8 @@
 #include "../dsp/modules/Medium.h"
 #include "../dsp/modules/Ascension.h"
 #include "../dsp/modules/Specter.h"
+#include "../dsp/modules/Vortex.h"
+#include "../dsp/modules/Relic.h"
 
 namespace ghost
 {
@@ -58,6 +60,8 @@ Engine::Engine()
     modules[MT_Medium]      = std::make_unique<Medium>();
     modules[MT_Ascension]   = std::make_unique<Ascension>();   // 1.9
     modules[MT_Specter]     = std::make_unique<Specter>();     // 1.9
+    modules[MT_Vortex]      = std::make_unique<Vortex>();      // 1.10
+    modules[MT_Relic]       = std::make_unique<Relic>();       // 1.10
 
     // Each module's Feed parameter (Full / Transients / Sustain).
     for (int t = 1; t < MT_Count; ++t)

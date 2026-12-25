@@ -45,6 +45,8 @@ enum ModuleType : int
     MT_Medium,                                                               // Spirit (1.8)
     MT_Ascension,                                                            // Spirit (1.9)
     MT_Specter,                                                              // Spirit (1.9)
+    MT_Vortex,                                                               // Body (1.10)
+    MT_Relic,                                                                // Body (1.10)
     MT_Count
 };
 
@@ -603,7 +605,28 @@ constexpr int G = -1; // global (not owned by a module)
     X(RT_SLIDES,  "rt_slides",    "Ritual Slides",   Int, 0, 65535, 0, 0, "", G, F0, "") \
     X(RT_SLIDE,   "rt_slide",     "Ritual Slide Time", Float, 0.05f, 1, 0.5f, 0, "%", G, F0, "") \
     X(R2_SLIDES,  "r2_slides",    "Ritual 2 Slides", Int, 0, 65535, 0, 0, "", G, F0, "") \
-    X(R2_SLIDE,   "r2_slide",     "Ritual 2 Slide Time", Float, 0.05f, 1, 0.5f, 0, "%", G, F0, "")
+    X(R2_SLIDE,   "r2_slide",     "Ritual 2 Slide Time", Float, 0.05f, 1, 0.5f, 0, "%", G, F0, "") \
+    /* ---- 1.10: Vortex (rotary speaker: a horn and a drum, each spinning up and down) ---- */ \
+    X(VX_SPEED,   "vx_speed",     "Speed",        Choice, 0, 1, 0, 0, "", MT_Vortex, F0, "Slow|Fast|Brake") \
+    X(VX_INERTIA, "vx_inertia",   "Inertia",      Float, 0, 1, 0.5f, 0, "%", MT_Vortex, FM, "") \
+    X(VX_BALANCE, "vx_balance",   "Horn / Drum",  Float, -1, 1, 0, 0, "", MT_Vortex, FM, "") \
+    X(VX_DOPPLER, "vx_doppler",   "Doppler",      Float, 0, 1, 0.6f, 0, "%", MT_Vortex, FM, "") \
+    X(VX_DRIVE,   "vx_drive",     "Drive",        Float, 0, 1, 0.2f, 0, "%", MT_Vortex, FM, "") \
+    X(VX_SPREAD,  "vx_spread",    "Mic Spread",   Float, 0, 1, 0.7f, 0, "%", MT_Vortex, FM, "") \
+    X(VX_FEED,    "vx_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Vortex, F0, GHOST_FEED) \
+    X(VX_MIX,     "vx_mix",       "Mix",          Float, 0, 1, 1.0f, 0, "%", MT_Vortex, FM, "") \
+    /* ---- 1.10: Relic (records and tapes, aged) ---- */ \
+    X(RL_MEDIUM,  "rl_medium",    "Medium",       Choice, 0, 1, 0, 0, "", MT_Relic, F0, "Vinyl|Tape|Wax Cylinder") \
+    X(RL_AGE,     "rl_age",       "Age",          Float, 0, 1, 0.5f, 0, "%", MT_Relic, FM, "") \
+    X(RL_CRACKLE, "rl_crackle",   "Crackle",      Float, 0, 1, 0.5f, 0, "%", MT_Relic, FM, "") \
+    X(RL_HISS,    "rl_hiss",      "Hiss",         Float, 0, 1, 0.3f, 0, "%", MT_Relic, FM, "") \
+    X(RL_WOW,     "rl_wow",       "Wow",          Float, 0, 1, 0.3f, 0, "%", MT_Relic, FM, "") \
+    X(RL_FLUTTER, "rl_flutter",   "Flutter",      Float, 0, 1, 0.2f, 0, "%", MT_Relic, FM, "") \
+    X(RL_TONE,    "rl_tone",      "Bandwidth",    Float, 0, 1, 0.6f, 0, "%", MT_Relic, FM, "") \
+    X(RL_WEAR,    "rl_wear",      "Wear",         Float, 0, 1, 0.2f, 0, "%", MT_Relic, FM, "") \
+    X(RL_FOLLOW,  "rl_follow",    "Noise Follows", Bool, 0, 1, 1, 0, "", MT_Relic, FD, "") \
+    X(RL_FEED,    "rl_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Relic, F0, GHOST_FEED) \
+    X(RL_MIX,     "rl_mix",       "Mix",          Float, 0, 1, 1.0f, 0, "%", MT_Relic, FM, "")
 
 enum Pid : int
 {

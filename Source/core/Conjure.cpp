@@ -58,6 +58,8 @@ int chainRank (int type)
         case MT_Shade:       return 13;   // 1.8: shifts the coloured sound, before the spaces
         case MT_Specter:     return 14;   // 1.9: an echo, beside Echo
         case MT_Ascension:   return 18;   // 1.9: a space, beside Crypt
+        case MT_Relic:       return 3;    // 1.10: the source, aged, before the colour
+        case MT_Vortex:      return 12;   // 1.10: a cabinet, after the colour, before the spaces
         case MT_Phantasm:    return 9;
         case MT_Haze:        return 10;
         case MT_Doppelganger:return 11;   // 1.5: the double of the coloured sound
@@ -95,18 +97,20 @@ float styleWeight (int style, int type)
                                           { MT_Phantasm, 2 }, { MT_Crypt, 4 }, { MT_Echo, 2 }, { MT_Pulse, 0.3f }, { MT_Breath, 0.3f },
                                           { MT_Rigor, 0.3f }, { MT_Casket, 0.3f }, { MT_Grave, 0.5f }, { MT_Tether, 0.5f }, { MT_Wither, 0.6f },
                                           { MT_Wraith, 3 }, { MT_Doppelganger, 2 }, { MT_Hollow, 2 }, { MT_Limbo, 3 }, { MT_Shade, 2 }, { MT_Medium, 1 },
-                                          { MT_Ascension, 3 }, { MT_Specter, 2 } };
+                                          { MT_Ascension, 3 }, { MT_Specter, 2 }, { MT_Relic, 1.5f }, { MT_Vortex, 1 } };
     static const std::vector<W> lofi { { MT_Wither, 8 }, { MT_Veil, 4 }, { MT_Poltergeist, 3 }, { MT_Shroud, 3 }, { MT_Haze, 3 }, { MT_Echo, 2 },
-                                       { MT_Grave, 2 }, { MT_Casket, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.8f }, { MT_Banshee, 0.5f }, { MT_Knocker, 2 } };
+                                       { MT_Grave, 2 }, { MT_Casket, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.8f }, { MT_Banshee, 0.5f }, { MT_Knocker, 2 },
+                                       { MT_Relic, 6 }, { MT_Vortex, 2 } };
     static const std::vector<W> ambient { { MT_Ectoplasm, 4 }, { MT_Apparition, 3 }, { MT_Crypt, 6 }, { MT_Echo, 4 }, { MT_Haze, 3 }, { MT_Phantasm, 2 },
                                           { MT_Poltergeist, 0.2f }, { MT_Pulse, 0.3f }, { MT_Rigor, 0.2f }, { MT_Casket, 0.3f }, { MT_Wither, 0.4f },
                                           { MT_Breath, 0.3f }, { MT_Wraith, 2 }, { MT_Hollow, 3 }, { MT_Limbo, 4 }, { MT_Knocker, 0.2f }, { MT_Shade, 2 },
-                                          { MT_Ascension, 5 }, { MT_Specter, 3 } };
+                                          { MT_Ascension, 5 }, { MT_Specter, 3 }, { MT_Relic, 0.5f } };
     static const std::vector<W> rhythmic { { MT_Pulse, 6 }, { MT_Breath, 4 }, { MT_Poltergeist, 4 }, { MT_Rigor, 5 }, { MT_Echo, 3 }, { MT_Revenant, 2 },
-                                           { MT_Casket, 2 }, { MT_Shroud, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.6f }, { MT_Wraith, 2 }, { MT_Knocker, 5 }, { MT_Specter, 2 } };
+                                           { MT_Casket, 2 }, { MT_Shroud, 2 }, { MT_Ectoplasm, 0.3f }, { MT_Crypt, 0.6f }, { MT_Wraith, 2 }, { MT_Knocker, 5 }, { MT_Specter, 2 },
+                                           { MT_Vortex, 0.3f }, { MT_Relic, 0.4f } };
     static const std::vector<W> vocal { { MT_Banshee, 14 }, { MT_Apparition, 3 }, { MT_Haze, 3 }, { MT_Echo, 3 }, { MT_Crypt, 3 }, { MT_Casket, 3 },
                                         { MT_Grave, 3 }, { MT_Veil, 1.5f }, { MT_Poltergeist, 0.3f }, { MT_Pulse, 0.3f }, { MT_Breath, 0.3f },
-                                        { MT_Doppelganger, 3 } };
+                                        { MT_Doppelganger, 3 }, { MT_Vortex, 1 } };
     const std::vector<W>* t = nullptr;
     switch (style)
     {
@@ -159,10 +163,10 @@ float drawParam (int pid, float current, rng::Rand& r, int style = CS_Any)
     // may not be routed).
     // 1.4: Casket's Detect stays as it is (the Key may not be routed), its gain at 0 dB
     // (Auto Makeup gives back the level), Grave's Output at 0 dB (the Output matches).
-    if (idEnds (pid, "_quality") || idIs (pid, "wi_os") || idIs (pid, "ecto_freeze") || idIs (pid, "lb_freeze") || idIs (pid, "kn_hold") || idIs (pid, "md_mode") || idIs (pid, "as_freeze") || idIs (pid, "md_carrier") || idIs (pid, "br_source")
+    if (idEnds (pid, "_quality") || idIs (pid, "wi_os") || idIs (pid, "ecto_freeze") || idIs (pid, "lb_freeze") || idIs (pid, "kn_hold") || idIs (pid, "md_mode") || idIs (pid, "as_freeze") || idIs (pid, "md_carrier") || idIs (pid, "rl_follow") || idIs (pid, "br_source")
         || idIs (pid, "wi_trim") || idIs (pid, "sh_dj") || idIs (pid, "ck_key") || idIs (pid, "ck_makeup") || idIs (pid, "gv_out")
         || idIs (pid, "hl_mode"))
-        return idIs (pid, "ecto_freeze") || idIs (pid, "lb_freeze") || idIs (pid, "kn_hold") || idIs (pid, "md_mode") || idIs (pid, "as_freeze") || idIs (pid, "md_carrier") || idIs (pid, "sh_dj") || idIs (pid, "ck_makeup") || idIs (pid, "gv_out") ? s.def : current;
+        return idIs (pid, "ecto_freeze") || idIs (pid, "lb_freeze") || idIs (pid, "kn_hold") || idIs (pid, "md_mode") || idIs (pid, "as_freeze") || idIs (pid, "md_carrier") || idIs (pid, "rl_follow") || idIs (pid, "sh_dj") || idIs (pid, "ck_makeup") || idIs (pid, "gv_out") ? s.def : current;
     if (const float c = styleChoice (style, pid, r); c >= 0.0f) return c;
 
     if (s.kind == Kind::Choice)

@@ -520,6 +520,37 @@ std::vector<FactoryPreset> build()
         + ritual (4, { 0.1f, 0.9f, 0.3f, 0.6f, 0.0f, 1.0f, 0.4f, 0.7f, 0.2f, 0.8f, 0.1f, 0.5f, 0.3f, 1.0f, 0.2f, 0.6f })
         + route (0, MS_Ritual, SH_CUTOFF, 0.6f));
 
+    // ---- Added in 1.10 (appended) ----
+    // Vortex: the rotary speaker.
+    add (everyday, "Rotary Cabinet", chain ({ MT_Vortex }) + V {
+        { VX_SPEED, 0 }, { VX_DRIVE, 0.25f }, { VX_SPREAD, 0.7f } });
+    add (combos, "Haunted Leslie", chain ({ MT_Wither, MT_Vortex, MT_Crypt }) + V {
+        { WI_MODE, 1 }, { WI_DRIVE, 0.3f }, { VX_SPEED, 1 }, { VX_DRIVE, 0.4f }, { VX_INERTIA, 0.7f }, { CR_TYPE, 3 }, { CR_MIX, 0.2f } });
+    add (perf, "Slow Spin Lift", chain ({ MT_Vortex, MT_Echo }) + V {
+        { VX_SPEED, 1 }, { VX_INERTIA, 1.0f }, { VX_BALANCE, -0.4f }, { VX_DOPPLER, 0.8f }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.25f }, { EO_MIX, 0.12f } });
+    add (ecto, "Spinning Spirits", chain ({ MT_Vortex, MT_Ascension }) + V {
+        { VX_SPEED, 0 }, { VX_SPREAD, 1.0f }, { AS_INTERVAL, 1 }, { AS_SHIMMER, 0.45f }, { AS_DECAY, 4.0f }, { AS_MIX, 0.35f } });
+    add (evp, "Rotary Choir", chain ({ MT_Medium, MT_Vortex }) + V {
+        { MD_SCALE, 1 }, { MD_NOISE, 0.15f }, { MD_MIX, 0.55f }, { VX_SPEED, 1 }, { VX_MIX, 0.8f } });
+    add (everyday, "Radio Leslie", chain ({ MT_Veil, MT_Vortex }) + V {
+        { VE_MODE, 3 }, { VE_MIX, 0.6f }, { VX_SPEED, 0 }, { VX_BALANCE, 0.3f }, { VX_MIX, 0.9f } });
+    // Relic: records and tapes, aged.
+    add (everyday, "Dusty 45", chain ({ MT_Relic }) + V {
+        { RL_MEDIUM, 0 }, { RL_AGE, 0.5f }, { RL_CRACKLE, 0.5f }, { RL_HISS, 0.2f }, { RL_WOW, 0.25f }, { RL_TONE, 0.6f } });
+    add (combos, "Cassette Ghost", chain ({ MT_Relic, MT_Echo }) + V {
+        { RL_MEDIUM, 1 }, { RL_AGE, 0.6f }, { RL_HISS, 0.4f }, { RL_WOW, 0.5f }, { RL_FLUTTER, 0.4f }, { RL_WEAR, 0.5f }, { RL_TONE, 0.5f },
+        { EO_MODE, 1 }, { EO_SYNC, 7 }, { EO_FEEDBACK, 0.3f }, { EO_MIX, 0.18f } });
+    add (evp, "Wax Phantom", chain ({ MT_Relic, MT_Crypt }) + V {
+        { RL_MEDIUM, 2 }, { RL_AGE, 0.7f }, { RL_CRACKLE, 0.6f }, { RL_WOW, 0.4f }, { RL_TONE, 0.5f }, { CR_TYPE, 0 }, { CR_MIX, 0.2f } });
+    add (dp, "Attic Find", chain ({ MT_Relic, MT_Shroud, MT_Crypt }) + V {
+        { RL_MEDIUM, 0 }, { RL_AGE, 0.9f }, { RL_CRACKLE, 0.7f }, { RL_WOW, 0.4f }, { RL_TONE, 0.4f }, { RL_WEAR, 0.4f },
+        { SH_TYPE, 0 }, { SH_CUTOFF, 5000 }, { SH_MIX, 1.0f }, { CR_TYPE, 2 }, { CR_MIX, 0.2f } });
+    add (pg, "Broken Jukebox", chain ({ MT_Relic, MT_Knocker }) + V {
+        { RL_MEDIUM, 0 }, { RL_AGE, 0.7f }, { RL_CRACKLE, 0.8f }, { RL_WOW, 0.6f }, { KN_GRID, 2 }, { KN_DENSITY, 0.25f }, { KN_STOP, 0.4f } });
+    add (rituals, "Warped Tape", chain ({ MT_Relic }) + V {
+        { RL_MEDIUM, 1 }, { RL_AGE, 0.6f }, { RL_WOW, 0.2f }, { RL_FLUTTER, 0.3f }, { RL_HISS, 0.3f }, { RL_TONE, 0.55f } }
+        + route (0, MS_Ritual, RL_WOW, 0.8f) + ritual (6, { 0.0f, 0.0f, 1.0f, 0.3f }));
+
     // Output trims so presets land within a couple of dB of the input
     // (measured with the test runner's reference material).
     const std::pair<const char*, float> trims[] = {
@@ -547,6 +578,8 @@ std::vector<FactoryPreset> build()
         { "Whispering Medium", 4.0f }, { "Robot Spirit", -1.0f },
         // 1.9
         { "Gated Snare Room", -2.0f },
+        // 1.10
+        { "Radio Leslie", 5.0f }, { "Attic Find", 1.0f }, { "Slow Spin Lift", 1.0f },
     };
     for (auto& [name, db] : trims)
         for (auto& preset : p)
@@ -650,7 +683,8 @@ juce::StringArray presetTagsFor (const std::vector<float>& v)
     if (bright && ! dark) tags.add ("Bright");
     if (has[MT_Haze] || has[MT_Doppelganger] || has[MT_Phantasm] || sideFeed || (has[MT_Tether] && at (TE_WIDTH) >= 1.2f)
         || (has[MT_Limbo] && at (LB_SPREAD) >= 0.7f && mixOf (MT_Limbo) >= 0.4f) || (has[MT_Shade] && (int) at (SD_DIR) == 2)
-        || (has[MT_Specter] && at (SP_WIDTH) >= 0.6f && mixOf (MT_Specter) >= 0.25f))
+        || (has[MT_Specter] && at (SP_WIDTH) >= 0.6f && mixOf (MT_Specter) >= 0.25f)
+        || (has[MT_Vortex] && at (VX_SPREAD) >= 0.6f && mixOf (MT_Vortex) >= 0.4f))
         tags.add ("Wide");
     if (has[MT_Knocker] || has[MT_Pulse] || (has[MT_Breath] && (int) at (BR_SOURCE) == 0) || (has[MT_Wraith] && (int) at (WR_TRIGGER) == 0) || ritualRoute
         || (has[MT_Crypt] && (int) at (CR_TYPE) == 5 && mixOf (MT_Crypt) >= 0.2f) || (has[MT_Shade] && (int) at (SD_SYNC) > 0))
@@ -661,7 +695,7 @@ juce::StringArray presetTagsFor (const std::vector<float>& v)
         tags.add ("Ambient");
     if (has[MT_Banshee] || has[MT_Medium] || has[MT_Doppelganger] || (has[MT_Apparition] && at (AP_FORMANT) >= 0.5f)) tags.add ("Vocal");
     if (has[MT_Poltergeist] || (has[MT_Wither] && ((int) at (WI_MODE) == 3 || ((int) at (WI_MODE) == 0 && at (WI_DRIVE) >= 0.3f)))
-        || (has[MT_Veil] && (int) at (VE_MODE) == 3) || (has[MT_Crypt] && (int) at (CR_TYPE) == 4 && mixOf (MT_Crypt) >= 0.2f))
+        || (has[MT_Veil] && (int) at (VE_MODE) == 3) || (has[MT_Crypt] && (int) at (CR_TYPE) == 4 && mixOf (MT_Crypt) >= 0.2f) || (has[MT_Relic] && mixOf (MT_Relic) >= 0.3f))
         tags.add ("Lo-Fi");
     if (has[MT_Shade] || (has[MT_Wither] && (int) at (WI_MODE) == 2) || (has[MT_Hollow] && at (HL_BRIGHT) >= 0.7f)) tags.add ("Metallic");
     if (has[MT_Hollow] || has[MT_Medium] || has[MT_Apparition] || (has[MT_Ascension] && at (AS_SHIMMER) >= 0.3f)) tags.add ("Tuned");
