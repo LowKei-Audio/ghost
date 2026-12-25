@@ -12,6 +12,8 @@
 #include "dsp/modules/Hollow.h"
 #include "dsp/modules/Knocker.h"
 #include "dsp/modules/Limbo.h"
+#include "dsp/modules/Shade.h"
+#include "dsp/modules/Medium.h"
 #include "core/Conjure.h"
 #include <map>
 #include <juce_events/juce_events.h>
@@ -141,13 +143,19 @@ float maxDiff (const Render& a, const Render& b)
 }
 
 /** Frequency of the strongest spectral peak in a 16384-sample window. */
-float dominantHz (const std::vector<float>& x, size_t from, double sr, float minHz = 30.0f, float maxHz = 20000.0f)
+/** 1.8: a saved value is the reload's fixed point, a few float steps away on a skewed
+    range (120.000023 -> 120.000061 Hz), so state checks compare relatively. */
+bool sameValue (float a, float b) { return std::abs (a - b) < std::max (1.0e-5f, 1.0e-6f * std::abs (a)); }
+
+float dominantHz (const std::vector<float>& x, size_t from, double sr, float minHz = 30.0f, float maxHz = 20000.0f, int len = 0)
 {
     constexpr int order = 14, size = 1 << order;
     juce::dsp::FFT fft (order);
     std::vector<float> w ((size_t) size * 2, 0.0f);
-    for (int i = 0; i < size && from + (size_t) i < x.size(); ++i)
-        w[(size_t) i] = x[from + (size_t) i] * (0.5f - 0.5f * std::cos (2.0f * 3.14159265f * (float) i / (float) size));
+    // len (1.8): look at only the first len samples (zero-padded), for a short moment.
+    const int n = len > 0 ? std::min (len, size) : size;
+    for (int i = 0; i < n && from + (size_t) i < x.size(); ++i)
+        w[(size_t) i] = x[from + (size_t) i] * (0.5f - 0.5f * std::cos (2.0f * 3.14159265f * (float) i / (float) n));
     fft.performFrequencyOnlyForwardTransform (w.data());
     int best = 1;
     best = (int) (minHz * size / sr);
@@ -431,6 +439,7 @@ int screenshot (int preset, const juce::String& file, int tab, float manifestAmt
     ed->frameForTest();
     ed->setSize (GhostContent::kWidth, GhostContent::kHeight + (standalone ? GhostContent::kStandaloneBar : 0));
     ed->showTabForTest (tab);
+    if (shotFlags.contains ("solo")) p->toggleListen (slot, 0);   // 1.8: the Solo banner
     if (shotFlags.contains ("lane2")) p->ui.ritualLane = 1;
     if (shotFlags.contains ("chance")) ed->contentForTest().ritualViewForTest (1);
     if (shotFlags.contains ("ratchet")) ed->contentForTest().ritualViewForTest (2);
@@ -728,7 +737,7 @@ int conjureSave (int count, bool background = false)
         auto q = makeProcessor();
         q->setStateInformation (mb.getData(), (int) mb.getSize());
         for (int i = 0; i < NUM_PARAMS; ++i)
-            if (std::abs (p->paramValue (i) - q->paramValue (i)) >= 1.0e-5f)
+            if (! sameValue (p->paramValue (i), q->paramValue (i)))
             {
                 ++bad;
                 std::printf ("  seed %d: %s %.6f saved, %.6f loaded\n", k, spec (i).id, p->paramValue (i), q->paramValue (i));
@@ -1100,7 +1109,7 @@ void tests13()
         q->setStateInformation (mb.getData(), (int) mb.getSize());
         bool same = true;
         for (int i = 0; i < NUM_PARAMS; ++i)
-            if (std::abs (p->paramValue (i) - q->paramValue (i)) >= 1.0e-5f)
+            if (! sameValue (p->paramValue (i), q->paramValue (i)))
             {
                 same = false;
                 std::printf ("    %s: %.6f saved, %.6f loaded\n", spec (i).id, p->paramValue (i), q->paramValue (i));
@@ -2633,14 +2642,14 @@ void tests17()
         check (p->presetPlain ("No Such Preset").empty() && conjureStyleNames()[CS_Favourites] == "Favourites", "Favourites: the Style is listed; an unknown name is skipped");
     }
 
-    check (NUM_PARAMS == 445 && (int) modDestinations().size() - 1 == 171,
+    check (NUM_PARAMS >= 445 && (int) modDestinations().size() - 1 >= 171,
            juce::String (NUM_PARAMS) + " parameters (420 + 25), " + juce::String ((int) modDestinations().size() - 1) + " mod targets (156 + 15)");
 
     std::printf ("\n== 1.7: the new presets (level-matched like the factory set) ==\n");
     {
         const auto& list = factoryPresets();
-        check (list.size() == 111, juce::String ((int) list.size()) + " factory presets (99 + 12 new)");
-        for (int k = 99; k < (int) list.size(); ++k)
+        check (list.size() >= 111, juce::String ((int) list.size()) + " factory presets (99 + 12 new in 1.7)");
+        for (int k = 99; k < 111; ++k)
         {
             auto p = makeProcessor();
             p->loadFactoryPreset (k);
@@ -2653,6 +2662,314 @@ void tests17()
                    juce::String (list[(size_t) k].category) + " / " + list[(size_t) k].name + "  level " + juce::String (gainDb, 1) + " dB  peak "
                    + juce::String (r.peak, 2) + "  tail " + juce::String (tail, 1) + " dB");
         }
+    }
+}
+
+/** 1.8: Shade, Medium, Knocker Hold and Tape Stop, Solo/Delta, Wanderer Sync, sample-accurate
+    MIDI, preset tags, Scene copy and swap (`GhostTests 1.8`). */
+void tests18()
+{
+    const double sr = 48000.0;
+    const auto sine = [] (float hz, float amp = 0.3f) { return [hz, amp] (int64_t i, int) -> float { return amp * (float) std::sin (2.0 * 3.14159265358979 * hz * (double) i / 48000.0); }; };
+    const auto noise = [] (int64_t i, int c) -> float { return (rng::unit (rng::hash64 (17u + (uint32_t) c, i)) * 2.0f - 1.0f) * 0.3f; };
+    const auto dryOf = [sr] (std::function<float (int64_t, int)> in, double seconds)
+    {
+        Render d;
+        for (int64_t i = 0; i < (int64_t) (seconds * sr); ++i) { d.l.push_back (in (i, 0)); d.r.push_back (in (i, 1)); }
+        return d;
+    };
+    const auto only = [&] (int type, std::function<void (GhostProcessor&)> setup, double seconds, std::function<float (int64_t, int)> in, int block = 512)
+    {
+        auto p = makeProcessor (sr, block);
+        setOnly (*p, { type });
+        setup (*p);
+        auto r = render (*p, seconds, block, {}, in);
+        return r;
+    };
+
+    std::printf ("\n== 1.8: Shade (frequency shifter, ring modulator) ==\n");
+    {
+        const auto shade = [] (int mode, int dir, float hz) { return [=] (GhostProcessor& q) { q.setParamValue (SD_MODE, (float) mode); q.setParamValue (SD_DIR, (float) dir);
+                                                                  q.setParamValue (SD_SHIFT, hz); q.setParamValue (SD_FEEDBACK, 0.0f); q.setParamValue (SD_MIX, 1.0f); }; };
+        {
+            const auto r = only (MT_Shade, shade (0, 0, 100.0f), 1.0, sine (1000.0f));
+            const float up = toneLevel (r.l, 24000, 24000, sr, 1100.0f), lo = toneLevel (r.l, 24000, 24000, sr, 900.0f), orig = toneLevel (r.l, 24000, 24000, sr, 1000.0f);
+            check (dbOf (up / lo) > 30.0f && dbOf (up / orig) > 30.0f, "Shade Shift Up 100 Hz: 1 kHz becomes 1.1 kHz (" + juce::String (dbOf (up / lo), 1) + " dB over 900 Hz, "
+                                                                        + juce::String (dbOf (up / orig), 1) + " dB over 1 kHz)");
+        }
+        {
+            const auto r = only (MT_Shade, shade (0, 1, 100.0f), 1.0, sine (1000.0f));
+            const float lo = toneLevel (r.l, 24000, 24000, sr, 900.0f), up = toneLevel (r.l, 24000, 24000, sr, 1100.0f);
+            check (dbOf (lo / up) > 30.0f, "Shade Shift Down 100 Hz: 1 kHz becomes 900 Hz (" + juce::String (dbOf (lo / up), 1) + " dB over 1.1 kHz)");
+        }
+        {
+            const auto r = only (MT_Shade, shade (0, 2, 100.0f), 1.0, sine (1000.0f));
+            const float lu = toneLevel (r.l, 24000, 24000, sr, 1100.0f), rd = toneLevel (r.r, 24000, 24000, sr, 900.0f);
+            check (lu > 0.05f && rd > 0.05f, "Shade Both: left goes up, right goes down");
+        }
+        {
+            const auto r = only (MT_Shade, shade (1, 0, 100.0f), 1.0, sine (1000.0f));
+            const float up = toneLevel (r.l, 24000, 24000, sr, 1100.0f), lo = toneLevel (r.l, 24000, 24000, sr, 900.0f), orig = toneLevel (r.l, 24000, 24000, sr, 1000.0f);
+            check (std::abs (dbOf (up / lo)) < 1.0f && dbOf (up / orig) > 30.0f, "Shade Ring: both sidebands (900 Hz and 1.1 kHz within " + juce::String (std::abs (dbOf (up / lo)), 2) + " dB), the carrier gone");
+        }
+        {
+            // The barber pole: a 1 kHz burst, shifted up 50 Hz each time round a 100 ms loop.
+            const auto burst = [] (int64_t i, int) -> float { return i < 2400 ? 0.3f * (float) std::sin (2.0 * 3.14159265358979 * 1000.0 * (double) i / 48000.0) : 0.0f; };
+            const auto r = only (MT_Shade, [] (GhostProcessor& q) { q.setParamValue (SD_SHIFT, 50.0f); q.setParamValue (SD_DELAY, 100.0f); q.setParamValue (SD_FEEDBACK, 0.7f);
+                                                                    q.setParamValue (SD_TONE, 20000.0f); q.setParamValue (SD_MIX, 1.0f); }, 0.5, burst);
+            // The direct sound is shifted once (1050 Hz), the first echo twice, the second three times.
+            const float hz1 = dominantHz (r.l, 4800 + 600, sr, 600.0f, 2000.0f, 1600), hz2 = dominantHz (r.l, 4800 * 2 + 600, sr, 600.0f, 2000.0f, 1600);
+            check (std::abs (hz1 - 1100.0f) < 15.0f && std::abs (hz2 - 1150.0f) < 15.0f, "Shade Feedback: each echo 50 Hz higher (" + juce::String (hz1, 0) + " Hz, then "
+                                                                                      + juce::String (hz2, 0) + " Hz)");
+        }
+        {
+            const auto in = [] (int64_t i, int c) { return signal (i, c, 48000.0); };
+            const auto r = only (MT_Shade, [] (GhostProcessor&) {}, 6.0, in);
+            const auto d = dryOf (in, 6.0);
+            const float lvl = dbOf (r.rms (24000, r.l.size()) / d.rms (24000, d.l.size()));
+            check (std::abs (lvl) < 2.0f && r.finite && r.peak <= 1.0f, "Shade (defaults): level within 2 dB of the input (" + juce::String (lvl, 1) + " dB)");
+            const auto hot = only (MT_Shade, [] (GhostProcessor& q) { q.setParamValue (SD_FEEDBACK, 0.92f); q.setParamValue (SD_MIX, 1.0f); }, 6.0, in);
+            check (hot.finite && hot.peak <= 1.0f, "Shade at full Feedback: stays finite and under 0 dBFS (peak " + juce::String (hot.peak, 2) + ")");
+            auto set = [] (GhostProcessor& q) { q.setParamValue (SD_DIR, 2.0f); q.addModRoute (MS_W1, SD_SHIFT, 0.3f); };
+            check (maxDiff (only (MT_Shade, set, 3.0, in, 512), only (MT_Shade, set, 3.0, in, 37)) == 0.0f, "Shade: bit-identical at block sizes 512 and 37");
+        }
+    }
+
+    std::printf ("\n== 1.8: Medium (vocoder) ==\n");
+    {
+        const auto in = [] (int64_t i, int c) { return signal (i, c, 48000.0); };
+        {
+            const auto r = only (MT_Medium, [] (GhostProcessor& q) { q.setParamValue (MD_MIX, 1.0f); }, 6.0, in);
+            const auto d = dryOf (in, 6.0);
+            const float lvl = dbOf (r.rms (24000, r.l.size()) / d.rms (24000, d.l.size()));
+            check (std::abs (lvl) < 3.0f && r.finite && r.peak <= 1.0f, "Medium (wet): level within 3 dB of the input (" + juce::String (lvl, 1) + " dB)");
+        }
+        {
+            const auto r = only (MT_Medium, [] (GhostProcessor& q) { q.setParamValue (MD_MIX, 1.0f); q.setParamValue (MD_NOISE, 0.0f); }, 1.0, [] (int64_t, int) { return 0.0f; });
+            check (dbOf (r.rms (24000, r.l.size()) + 1.0e-9f) < -90.0f, "Medium: no input, no voice (the chord speaks only through the input)");
+        }
+        {
+            // Noise in: the chord comes out. C minor, Mid register: C3 (130.8 Hz) is there, 140 Hz is not.
+            const auto r = only (MT_Medium, [] (GhostProcessor& q) { q.setParamValue (MD_MIX, 1.0f); q.setParamValue (MD_NOISE, 0.0f); q.setParamValue (MD_BANDS, 2.0f); }, 2.0, noise);
+            const float c3 = toneLevel (r.l, 48000, 48000, sr, 130.81f), off = toneLevel (r.l, 48000, 48000, sr, 140.0f);
+            const float eb = toneLevel (r.l, 48000, 48000, sr, 155.56f), e = toneLevel (r.l, 48000, 48000, sr, 164.81f);
+            check (dbOf (c3 / off) > 12.0f && dbOf (eb / e) > 10.0f, "Medium Key C Minor: the voice is on the chord (C3 " + juce::String (dbOf (c3 / off), 1)
+                                                                    + " dB over 140 Hz; E-flat " + juce::String (dbOf (eb / e), 1) + " dB over E)");
+        }
+        {
+            auto p = makeProcessor();
+            setOnly (*p, { MT_Medium });
+            p->setParamValue (MD_MIX, 1.0f); p->setParamValue (MD_NOISE, 0.0f); p->setParamValue (MD_MODE, 1.0f);
+            const auto r = renderMidi (*p, 2.0, noise, [] (juce::MidiBuffer& m, int64_t pos) { if (pos == 0) m.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 10); });
+            const float a3 = toneLevel (r.l, 48000, 48000, sr, 220.0f), off = toneLevel (r.l, 48000, 48000, sr, 233.08f);
+            check (dbOf (a3 / off) > 15.0f, "Medium MIDI: A3 played, the voice is at 220 Hz (" + juce::String (dbOf (a3 / off), 1) + " dB over A-sharp)");
+        }
+        {
+            const auto centroid = [&] (float formant)
+            {
+                const auto r = only (MT_Medium, [formant] (GhostProcessor& q) { q.setParamValue (MD_MIX, 1.0f); q.setParamValue (MD_FORMANT, formant); }, 2.0, in);
+                float num = 0, den = 0;
+                for (float hz = 200.0f; hz < 8000.0f; hz *= 1.12f) { const float a = toneLevel (r.l, 48000, 48000, sr, hz); num += a * hz; den += a; }
+                return num / std::max (1.0e-9f, den);
+            };
+            const float down = centroid (-12.0f), up = centroid (12.0f);
+            check (up > down * 1.5f, "Medium Formant: +12 st raises the voice's centre (" + juce::String (down, 0) + " Hz at -12, " + juce::String (up, 0) + " Hz at +12)");
+            auto set = [] (GhostProcessor& q) { q.setParamValue (MD_SCALE, 5.0f); q.addModRoute (MS_W2, MD_FORMANT, 0.3f); };
+            check (maxDiff (only (MT_Medium, set, 2.0, in, 512), only (MT_Medium, set, 2.0, in, 37)) == 0.0f, "Medium: bit-identical at block sizes 512 and 37");
+        }
+    }
+
+    std::printf ("\n== 1.8: Knocker Hold and Tape Stop ==\n");
+    {
+        {
+            const auto r = only (MT_Knocker, [] (GhostProcessor& q) { q.setParamValue (KN_DENSITY, 1.0f); q.setParamValue (KN_STOP, 1.0f); q.setParamValue (KN_GRID, 3.0f); }, 2.0, sine (1000.0f));
+            // 1/4 at 120 bpm: 24000-sample slices. A third of the way in, the tape runs at about 0.4 of its speed.
+            const float hz = dominantHz (r.l, 24000 * 2 + 32 + 7000, sr, 100.0f, 2000.0f, 2048);
+            check (hz < 750.0f && hz > 250.0f, "Knocker Tape Stop: 1 kHz has sunk to " + juce::String (hz, 0) + " Hz a third of the way through the slice");
+        }
+        {
+            // Hold on during slice 4 (1/16: 6000 samples), off during slice 9: slices 5 to 9 replay slice 4.
+            auto p = makeProcessor (sr, 512);
+            setOnly (*p, { MT_Knocker });
+            p->setParamValue (KN_DENSITY, 0.0f);
+            const auto r = render (*p, 2.0, 512, [] (GhostProcessor& q, int64_t pos)
+            {
+                if (pos >= 4 * 6000 + 2000 && pos < 4 * 6000 + 2512) q.setParamValue (KN_HOLD, 1.0f);
+                if (pos >= 9 * 6000 + 2000 && pos < 9 * 6000 + 2512) q.setParamValue (KN_HOLD, 0.0f);
+            }, noise);
+            const auto d = dryOf (noise, 2.0);
+            const size_t L = 32;
+            float heldErr = 0, afterErr = 0;
+            for (int s = 5; s <= 9; ++s)
+                for (int k = 300; k < 5700; ++k) heldErr = std::max (heldErr, std::abs (r.l[(size_t) (s * 6000 + k) + L] - d.l[(size_t) (4 * 6000 + k)]));
+            for (int k = 300; k < 5700; ++k) afterErr = std::max (afterErr, std::abs (r.l[(size_t) (11 * 6000 + k) + L] - d.l[(size_t) (11 * 6000 + k)]));
+            check (heldErr < 1.0e-5f && afterErr < 1.0e-5f, "Knocker Hold: slices 5 to 9 replay slice 4 exactly (worst " + juce::String (heldErr, 7)
+                                                            + "); after Hold, the input again (" + juce::String (afterErr, 7) + ")");
+        }
+    }
+
+    std::printf ("\n== 1.8: Slot Solo and Delta ==\n");
+    {
+        const auto in = [] (int64_t i, int c) { return signal (i, c, 48000.0); };
+        auto chain = [] (GhostProcessor& q)
+        {
+            setOnly (q, { MT_Shroud, MT_Wither });
+            q.setParamValue (SH_CUTOFF, 600.0f); q.setParamValue (SH_MIX, 1.0f);
+            q.setParamValue (WI_DRIVE, 0.6f); q.setParamValue (WI_MIX, 0.5f);
+            q.setParamValue (GL_MIX, 0.3f);
+        };
+        auto p = makeProcessor();
+        chain (*p);
+        p->toggleListen (0, 0);
+        const auto solo = render (*p, 2.0, 512, {}, in);
+        auto ref = makeProcessor();
+        setOnly (*ref, { MT_Shroud });
+        ref->setParamValue (SH_CUTOFF, 600.0f); ref->setParamValue (SH_MIX, 1.0f);
+        const auto alone = render (*ref, 2.0, 512, {}, in);
+        float err = 0;
+        for (size_t i = 4800; i < solo.l.size(); ++i) err = std::max (err, std::abs (solo.l[i] - alone.l[i]));
+        check (err < 1.0e-4f && p->listeningTo() == 0, "Solo slot 1: Ghost plays only slot 1's output, all wet (Mix 30% aside; worst " + juce::String (err, 6) + ")");
+        // Delta of a module at Mix 0 is silence.
+        auto q = makeProcessor();
+        chain (*q);
+        q->setParamValue (WI_MIX, 0.0f);
+        q->toggleListen (1, 1);
+        const auto delta = render (*q, 2.0, 512, {}, in);
+        check (dbOf (delta.rms (24000, delta.l.size()) + 1.0e-9f) < -90.0f && q->listeningTo() == 3, "Delta: a module at Mix 0 adds nothing, so its Delta is silence");
+        q->toggleListen (1, 1);
+        check (q->listeningTo() == -1, "Delta again: stops listening");
+        juce::MemoryBlock st;
+        p->getStateInformation (st);
+        auto fresh = makeProcessor();
+        fresh->setStateInformation (st.getData(), (int) st.getSize());
+        check (fresh->listeningTo() == -1, "Solo and Delta are not saved: a project never opens soloed");
+        // The switch is a 10 ms crossfade: no click.
+        auto c = makeProcessor (StaticRun::fs, StaticRun::block);
+        chain (*c);
+        StaticRun run (*c);
+        run.play (60);
+        const int at = (int) run.l.size();
+        c->toggleListen (0, 1);
+        run.play (60);
+        const int back = (int) run.l.size();
+        c->toggleListen (-1, 0);
+        run.play (60);
+        const float a = run.spike (at, 4 * StaticRun::block, 20000, 20000), b = run.spike (back, 4 * StaticRun::block, 20000, 20000);
+        check (a < 2.5f && b < 2.5f, "Solo and Delta in and out: no click (" + juce::String (a, 2) + ", " + juce::String (b, 2) + "; the limit is 2.5)");
+    }
+
+    std::printf ("\n== 1.8: Wanderer Sync ==\n");
+    {
+        // Synced to 1/4, a Wanderer is a function of the beat: the same place at beat 6.5 at
+        // 120 bpm and at 90 bpm, at any block size.
+        const auto valueAtBeat = [&] (double bpm, int block)
+        {
+            auto p = makeProcessor (sr, block);
+            setOnly (*p, {});
+            p->setParamValue (W1_SYNC, 3.0f);
+            p->setParamValue (GL_BPM, (float) bpm);
+            const int64_t target = (int64_t) (6.5 / (bpm / 60.0) * sr);
+            float v = -1.0f;
+            TestHead head; head.sr = sr; head.bpm = bpm;
+            p->setPlayHead (&head);
+            juce::AudioBuffer<float> buf (2, block);
+            juce::MidiBuffer midi;
+            for (int64_t pos = 0; pos <= target + 64; pos += block)
+            {
+                buf.clear();
+                head.pos = pos;
+                p->processBlock (buf, midi);
+                if (pos <= target && target < pos + block) v = p->engine.feed.wander[0].load();
+            }
+            p->setPlayHead (nullptr);
+            return v;
+        };
+        const float a = valueAtBeat (120.0, 32), b = valueAtBeat (90.0, 32), c = valueAtBeat (120.0, 512);
+        check (std::abs (a - b) < 0.02f && std::abs (a - c) < 0.02f, "Wanderer Sync 1/4: beat 6.5 is the same place at 120 and 90 bpm and any block size ("
+                                                                    + juce::String (a, 3) + ", " + juce::String (b, 3) + ", " + juce::String (c, 3) + ")");
+    }
+
+    std::printf ("\n== 1.8: sample-accurate MIDI ==\n");
+    {
+        // A pad and notes at odd places inside blocks: the render is the same at any block
+        // size (before 1.8 an event took effect at the start of the block it came in).
+        const std::vector<std::pair<int64_t, juce::MidiMessage>> events {
+            { 7001, juce::MidiMessage::noteOn (1, 36, 0.9f) }, { 19333, juce::MidiMessage::noteOff (1, 36) },
+            { 12345, juce::MidiMessage::noteOn (1, 60, 0.7f) }, { 30111, juce::MidiMessage::controllerEvent (1, 1, 90) } };
+        const auto run = [&] (int block)
+        {
+            auto p = makeProcessor (sr, block);
+            setOnly (*p, { MT_Hollow, MT_Crypt });
+            p->setParamValue (HL_MODE, 1.0f);
+            p->addModRoute (MS_ModWheel, SH_CUTOFF, 0.0f);
+            return renderMidi (*p, 1.0, [] (int64_t i, int c) { return signal (i, c, 48000.0); }, [&] (juce::MidiBuffer& m, int64_t pos)
+            {
+                for (auto& [at, msg] : events) if (at >= pos && at < pos + block) m.addEvent (msg, (int) (at - pos));
+            }, block);
+        };
+        const auto a = run (512), b = run (37), c = run (1024);
+        check (maxDiff (a, b) == 0.0f && maxDiff (a, c) == 0.0f, "MIDI events land on their sample: renders identical at block sizes 512, 37 and 1024");
+        // Banish (note 36) acts from its sample, not the block's start.
+        auto p = makeProcessor (sr, 512);
+        setOnly (*p, { MT_Crypt });
+        p->setParamValue (CR_MIX, 0.5f);
+        const auto with = renderMidi (*p, 0.5, [] (int64_t i, int c) { return signal (i, c, 48000.0); }, [] (juce::MidiBuffer& m, int64_t pos) { if (pos == 7168) m.addEvent (juce::MidiMessage::noteOn (1, 36, 0.9f), 300); });
+        auto p2 = makeProcessor (sr, 512);
+        setOnly (*p2, { MT_Crypt });
+        p2->setParamValue (CR_MIX, 0.5f);
+        const auto without = renderMidi (*p2, 0.5, [] (int64_t i, int c) { return signal (i, c, 48000.0); }, {});
+        int first = -1;
+        for (size_t i = 0; i < with.l.size() && first < 0; ++i) if (std::abs (with.l[i] - without.l[i]) > 1.0e-7f) first = (int) i;
+        check (first >= 7168 + 300 && first <= 7168 + 300 + 64, "A pad note 300 samples into a block acts from there (first change at sample " + juce::String (first)
+                                                                 + "; the event is at 7468, plus the 32-sample latency)");
+    }
+
+    std::printf ("\n== 1.8: the new presets (level-matched like the factory set) ==\n");
+    {
+        const auto& list = factoryPresets();
+        check (list.size() == 123 && NUM_PARAMS == 472 && (int) modDestinations().size() - 1 == 185,
+               juce::String ((int) list.size()) + " factory presets (111 + 12 new), " + juce::String (NUM_PARAMS) + " parameters, "
+               + juce::String ((int) modDestinations().size() - 1) + " mod targets");
+        for (int k = 111; k < (int) list.size(); ++k)
+        {
+            auto p = makeProcessor();
+            p->loadFactoryPreset (k);
+            auto in = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+            const auto r = render (*p, 12.0, 512, {}, in);
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, 48000.0)); dry.r.push_back (signal (i, 1, 48000.0)); }
+            const float gainDb = 20.0f * std::log10 (r.rms (0, 48000 * 4) / dry.rms (0, dry.l.size()));
+            const float tail = 20.0f * std::log10 (r.rms (r.l.size() - 48000, r.l.size()) + 1.0e-9f);
+            check (r.finite && r.peak <= 1.0f && std::abs (gainDb) <= 2.0f && tail < -45.0f,
+                   juce::String (list[(size_t) k].category) + " / " + list[(size_t) k].name + "  level " + juce::String (gainDb, 1) + " dB  peak "
+                   + juce::String (r.peak, 2) + "  tail " + juce::String (tail, 1) + " dB");
+        }
+    }
+
+    std::printf ("\n== 1.8: preset tags, Scene copy and swap ==\n");
+    {
+        std::map<juce::String, int> uses;
+        bool every = true;
+        for (const auto& pr : factoryPresets())
+        {
+            const auto t = presetTags (pr);
+            every &= ! t.isEmpty();
+            for (auto& x : t) { ++uses[x]; every &= allPresetTags().contains (x); }
+        }
+        bool allUsed = true;
+        for (auto& t : allPresetTags()) allUsed &= uses[t] > 0;
+        check (every && allUsed, "Tags: every preset has at least one, and every tag is used (Ambient " + juce::String (uses["Ambient"]) + ", Wide " + juce::String (uses["Wide"])
+                                 + ", Rhythmic " + juce::String (uses["Rhythmic"]) + ", Metallic " + juce::String (uses["Metallic"]) + ")");
+        auto p = makeProcessor();
+        p->loadFactoryPreset (5);
+        p->storeScene (0);
+        p->copyScene (0, 3);
+        const bool copied = p->sceneUsed (3) && p->sceneName (3) == p->sceneName (0);
+        p->loadFactoryPreset (6);
+        p->storeScene (1);
+        p->swapScenes (1, 3);
+        check (copied && p->sceneName (1) == factoryPresets()[5].name && p->sceneName (3) == factoryPresets()[6].name, "Scenes: copy to another pad, and swap two pads");
+        p->swapScenes (2, 1);
+        check (p->sceneUsed (2) && ! p->sceneUsed (1), "Scenes: swapping with an empty pad moves the Scene there");
     }
 }
 
@@ -2785,10 +3102,28 @@ int main (int argc, char** argv)
     }
     if (argc > 2 && juce::String (argv[1]) == "conjuresave") return conjureSave (juce::String (argv[2]).getIntValue(), argc > 3);
     if (argc > 3 && juce::String (argv[1]) == "steadymax") return steadyMax (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 1 && juce::String (argv[1]) == "tags")   // 1.8 diagnostic: every factory preset's tags
+    {
+        std::map<juce::String, int> count;
+        for (const auto& pr : factoryPresets())
+        {
+            const auto t = presetTags (pr);
+            for (auto& x : t) ++count[x];
+            std::printf ("%-26s %-28s %s\n", pr.name.toRawUTF8(), pr.category.toRawUTF8(), t.joinIntoString (", ").toRawUTF8());
+        }
+        for (auto& [k, c] : count) std::printf ("  %s: %d\n", k.toRawUTF8(), c);
+        return 0;
+    }
     if (argc > 1 && juce::String (argv[1]) == "limboprobe") return limboProbe();
     if (argc > 2 && juce::String (argv[1]) == "wrapprobe") return wrapProbe (juce::String (argv[2]).getIntValue());
     if (argc > 3 && juce::String (argv[1]) == "stateprobe") return stateProbe (juce::String (argv[2]) == "1", juce::String (argv[3]) == "1");
     if (argc > 3 && juce::String (argv[1]) == "changeprobe") return changeProbe (juce::String (argv[2]).getIntValue(), juce::String (argv[3]).getIntValue());
+    if (argc > 1 && juce::String (argv[1]) == "1.8")
+    {
+        tests18();
+        std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
+        return failures == 0 ? 0 : 1;
+    }
     if (argc > 1 && juce::String (argv[1]) == "1.7")
     {
         tests17();
@@ -3130,7 +3465,9 @@ int main (int argc, char** argv)
         auto b = makeProcessor();
         b->setStateInformation (mb.getData(), (int) mb.getSize());
         bool same = true;
-        for (int i = 0; i < NUM_PARAMS; ++i) same &= std::abs (a->paramValue (i) - b->paramValue (i)) < 1.0e-5f;
+        for (int i = 0; i < NUM_PARAMS; ++i)
+            if (! sameValue (a->paramValue (i), b->paramValue (i)))
+            { same = false; std::printf ("    %s: %.9g -> %.9g\n", spec (i).id, a->paramValue (i), b->paramValue (i)); }
         check (same, "all parameter values restored");
         check (b->cornerValid (0) && ! b->cornerValid (2), "Ouija corners restored");
         check (std::abs (b->engine.corners.values[1][EC_SMEAR].load() - a->engine.corners.values[1][EC_SMEAR].load()) < 1.0e-6f, "corner values restored");
@@ -3286,7 +3623,7 @@ int main (int argc, char** argv)
         c->loadFactoryPreset (0);
         check (c->loadUserPreset (file), "user preset loads");
         bool same = true;
-        for (int i = 0; i < NUM_PARAMS; ++i) same &= std::abs (a->paramValue (i) - c->paramValue (i)) < 1.0e-5f;
+        for (int i = 0; i < NUM_PARAMS; ++i) same &= sameValue (a->paramValue (i), c->paramValue (i));
         check (same, "preset applies every sound parameter");
         check (! c->ui.proMode && c->midiLearn.numMappings() == 0 && c->getActiveSlot() == 0,
                "preset leaves the view, MIDI map and A/B alone");
@@ -3684,6 +4021,7 @@ int main (int argc, char** argv)
     tests15();
     tests16();
     tests17();
+    tests18();
 
     std::printf ("\n== Mono input / stopped transport / other sample rates ==\n");
     {

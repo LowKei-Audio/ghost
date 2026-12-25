@@ -1,4 +1,4 @@
-Ghost: Design Specification (v1.7)
+Ghost: Design Specification (v1.8)
 
 LowKei Audio. VST3 and CLAP plugin plus a Windows standalone. Phase 1 (design) approved 2026-10-26.
 Phase 2 (build) delivered as v1.0.0. v1.1.0 brings Ghost up to the LowKei Audio family baseline:
@@ -15,7 +15,9 @@ Scenes (eight sounds switched on the beat or bar), Paint Sweep, the Lows, Mids a
 sources, Undo and Redo for every edit, Dice per module and preset favourites. v1.7.0 adds Knocker
 (tempo-synced slice glitch), Limbo (granular drone with Freeze), Scene Morph (an XY pad across four
 Scenes), Mid/Side Feed, the MIDI mod sources, Euclidean Ritual with lane copy and paste, a named
-undo history and the Favourites Style for Conjure and Dice.
+undo history and the Favourites Style for Conjure and Dice. v1.8.0 adds Shade (frequency shifter and
+ring modulator with a shifting feedback loop), Medium (vocoder), Knocker Hold and Tape Stop, slot
+Solo and Delta, Wanderer Sync, sample-accurate MIDI, rule-based preset tags and Scene copy and swap.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -68,6 +70,8 @@ Spirit (haunted)
   Doppelganger (1.5)   A mono double (L+R)/2 read from a 1.4 s line by a two-head rotating pitch shifter (50 ms window, Hann-crossfaded heads half a window apart, centred on Delay, so at 0 ct the double is exactly Delay late). Detune and Delay drift by value noise of the timeline (0.17 Hz, 0.13 Hz; Drift scales them up to 80% and 15%); Wander pans it by value noise at 0.09 Hz (equal power). The delay, detune and pan targets glide (30 ms one-pole per chunk), so a loop wrap or seek, which moves the noise to another time, slides the double instead of jolting it. Late Answer: per beat, unit(hash64(seed, beat)) < Late x 0.5 adds 250-600 ms, taken by the other of two voices with a 40 ms crossfade. Tone: one-pole high cut.                                                                                                                                                                            Delay, Detune, Drift, Wander, Late Answer, Tone
   Knocker (1.7)        Slices of Grid (1/32 to 1/4 note) on the timeline; per slice, hash64(Seed ^ salt, slice) decides: knock (< Density), then reverse (< Reverse, the slice before backwards), bend (Pitch > 0 and < 0.25 + 0.5 Chaos: the slice before at 2^(st/12), st up to +-Pitch, Chaos > 0.6 may drop an octave) or stutter (the slice's first 1/R repeated, R from 2, 3, 4, 6, 8 up to Repeats, the largest at Chaos 0; each repeat down 18% x Chaos). Reads a 2-slice (3 s at 40 bpm) stereo record, positions counted in whole samples from the slice's first sample (the boundary is found from the beat, which can wobble back by a hair between chunks: ignored unless the host jumped). 2.5 ms raised-cosine edges on every repeat and on the dry/knock change; a jump keeps the old head 10 ms and crossfades. Linear Mix (a dry slice is the input exactly).                                                  Grid, Density, Chaos, Repeats, Reverse, Pitch
   Limbo (1.7)          A 3 s stereo record; grains (Hann, 24 at most, mono source) scheduled on the sample timeline at k x sr / Density, jittered +-17% by hash64(Seed, k); each reads Drift-scattered positions behind the input (live: 10 ms + the distance a faster grain closes, plus up to 50 ms + 0.7 s x Drift; frozen: anywhere in the held 0.9 s, clear of the last 30 ms). Pitch: +-Drift/4 semitone, and Voice Blend of the grains at the Voice (+12, -12, +7 or either octave). A grain's distance back moves by its rate each sample and by one with each recorded sample, applied with that sample's push (stopping the recording never skips a sample: that was a 1-sample hiccup, heard as a click). Freeze: the recording fades out over 20 ms (raised cosine) and stops; grains close behind the input fade out before they reach its end. Output 1 / sqrt(overlap x 0.375), a 1-pole Tone, equal-power Mix.   Freeze (a mod target), Grain Size, Density, Drift, Voices, Voice Blend, Spread, Tone
+  Shade (1.8)          Single-sideband shifter: a Niemitalo pair of 4-stage all-pass chains (coefficients squared: (c^2 + z^-2) / (1 + c^2 z^-2)), the first chain one sample late, gives re and im 90 degrees apart (the other sideband measured 49 dB down at 1 kHz); y = re cos(wt) + s im sin(wt), s = +1 up, -1 down; Both: left up, right down. Ring: y = x cos(wt). The shifter sits inside a feedback delay (5-800 ms, linear interpolation) with a DC block, a one-pole Tone and a soft clip in the loop, so each echo shifts once more (the barber pole). Spread: the right oscillator starts up to a quarter turn ahead (Shift) or runs up to 50% faster (Ring). Phases advance per sample in double and wrap; a reset or a discontinuity restarts them. Output x0.7. No latency.                                                                                                                                     Mode, Direction, Shift, Feedback, Delay, Tone, Spread
+  Medium (1.8)         Channel vocoder. 12, 20 or 32 log-spaced bands 120 Hz-7.5 kHz; per band two cascaded TPT band-passes on the modulator (the input) and on the carrier, the carrier's centres moved by Formant (2^(st/12)). Envelopes: one-pole rectifier, attack React, release 3 x React. Carrier: six PolyBLEP saws on the chord (Key, Scale, Register, as Hollow; MIDI: the latest notes, the pads 36-40 excluded) plus hash64 noise mixed by Whisper. Brightness tilts the band gains up to +-9 dB at the ends of the bank; Spread pans alternate bands (up to 80% left and right); the sum is scaled by sqrt(20 / bands). Output x9 (measured -0.6 dB wet against the reference material). Silence in is silence out (no carrier leaks). No latency.                                                                                                                                                                  Tuning, Key, Scale, Register, Bands, React, Whisper, Formant, Brightness, Spread
   Revenant (1.2)       "Echo of the Dead". A 12 s stereo memory of what the slot hears. When Silence rises (input or Key), the phrase ending 100 ms after the last sample above the Silence threshold, Length beats long, is frozen and replayed: linear-interpolated varispeed, 10 ms edge fades, a 90 Hz high-pass and the Tone low-pass, each repeat quieter by Decay. Recording pauses while it speaks; sound returning stops it within 30 ms. A phrase is replayed once.                                                                                                                                                                                                                                                                                                                                                                                                                                                    Length (1 beat to 4 bars), Direction, Pitch, Tone, Repeats, Decay
 
 Body (everyday)
@@ -215,6 +219,29 @@ Each undo entry carries a label: a gesture-moment's single control by name (with
 what it changed (Ritual pattern, Spectral Paint, Slot n module, n controls); presets, Scenes,
 Conjure, Mutate, Dice, Euclid, paste and Morph label their own. Undo carries the label to Redo and
 back. undoSteps(n) / redoSteps(n) take several at once.
+
+5g. Solo, Delta, sample-accurate MIDI (1.8)
+
+Solo and Delta are two atomics (slot, mode) set from the panel; the engine captures the chosen
+slot's output (Solo) or output minus input (Delta) in both the series and parallel chains,
+crossfades between the normal output and the capture over 10 ms (smoothstep), and forces the global
+wet to 1 while listening (Mix still applies inside the slot). They are not parameters and not state:
+never saved, never in undo. GuiFeed publishes slot x 2 + mode for the banner.
+
+MIDI: the processor queues every event with its sample offset (up to 512 per block) instead of
+applying it at the block's start. The engine splits a 32-sample chunk at each queued event (pads,
+notes, mod wheel, bend, all notes off) and applies it between the parts. With no events the chunk is
+processed in one call exactly as before, so renders without MIDI are bit-identical with 1.7 (the
+compatibility check). In host bypass, mod wheel, bend and all-off are applied directly so a source
+never sticks.
+
+Wanderer Sync: synced, a Wanderer's phase is beat / cycle (1/16 to 8 bars) taken from the timeline
+each chunk; free, it runs as in 1.7. A jump (the phase more than 0.02 from where it should be)
+glides the output over about 15 ms.
+
+Tags: rules on the sound (active modules, a few settings, Feed, routes from Ritual or a synced
+Wanderer), computed from a full parameter vector, so user presets get them the same way. The browser
+shows presets carrying all the chosen tags.
 
 5d. Undo (1.6)
 
@@ -531,13 +558,38 @@ Right-click a pad to latch it.
     projects; the request copies the starred sounds so the Conjure thread reads nothing shared.
 51. Release compatibility check (v1.7). Every 1.6 preset and three saved 1.6 sessions were rendered
     by 1.6.0 and by 1.7 on one machine: all 102 identical (tests/data/compat_1_6_0.txt).
+52. Shade's Hilbert pair, measured (v1.8). The published coefficients are for z^-2 stages and must
+    be squared, and it is the first chain that is taken one sample late. The first draft had both
+    wrong: the other sideband was only 16-18 dB down. The test now asks for 30 dB; measured 49 dB.
+53. Medium is a vocoder, not a second Banshee (v1.8). Banshee shapes the input with vowels; Medium
+    replaces its pitch with a chord. It needs an input to speak: no carrier leaks through silence,
+    so it never drones on its own.
+54. MIDI splits the chunk only when there is MIDI (v1.8). Moving every event to its sample changes
+    when pads and notes act (earlier by up to a block), which is the point; renders without MIDI
+    keep the exact 1.7 code path, so presets and sessions null against 1.7.0.
+55. Solo and Delta are not saved (v1.8). They are listening tools; a project that opened soloed
+    would sound broken.
+56. Tags are rules, not a hand list (v1.8). A hand list goes stale with every preset and cannot tag
+    the user's own; the rules were tuned until every factory preset had a tag and every tag was
+    used.
+57. Knocker Hold pauses the record (v1.8). The held slice keeps its own clock while recording stops,
+    so a hold of any length replays exactly the slice that was heard, and the release lands on a
+    slice boundary.
+58. Release compatibility check (v1.8). Every 1.7 preset and three saved 1.7 sessions were rendered
+    by 1.7.0 and by 1.8 on one machine: all 114 identical (tests/data/compat_1_7_0.txt).
+59. Saves write the reload's fixed point (v1.8). A plain value reloads through the 0..1 range; on a
+    skewed range it can come back a few float steps away, so save, load, save was not
+    byte-identical. Each saved value is iterated to where a reload lands (at most a few millionths
+    of the value), and the state checks compare relatively.
 
 ----------------------------------------------------------------------------------------------------
 
 9. Parameter rules
 
--   445 parameters, all automatable. v1.7 added 25: Knocker's 8, Limbo's 10 and Scene Morph's 7 (On,
-    X, Y, Corners A-D). The Scenes view, the copied lane and the history are not parameters.
+-   472 parameters, all automatable; 185 mod targets. v1.8 added 27: Shade's 9, Medium's 12, Knocker
+    Hold and Tape Stop, and the four Wanderer Syncs. Solo, Delta and tags are not parameters.
+-   v1.7 added 25: Knocker's 8, Limbo's 10 and Scene Morph's 7 (On, X, Y, Corners A-D). The Scenes
+    view, the copied lane and the history are not parameters.
 -   v1.6 added 11: Hollow's 9, Paint Sweep and the Scene number. Scenes, the undo history and
     favourites are not parameters (session state, the session again, and the user's settings file).
 -   v1.5 added 82: Wraith's 8, Doppelganger's 8, the two Band split crossovers, 32 paint bands and
@@ -563,7 +615,24 @@ Right-click a pad to latch it.
 
 ----------------------------------------------------------------------------------------------------
 
-9b. Verification (1.7.0)
+9b. Verification (1.8.0)
+
+  Check                                                                     Result
+  ------------------------------------------------------------------------- -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  GhostTests, full suite                                                    539 checks, all pass (it includes the 1.3 to 1.8 checks)
+  GhostTests 1.8                                                            40 checks, all pass: Shade (Shift Up and Down move 1 kHz by 100 Hz with the other sideband 49 dB down; Both; Ring keeps both sidebands with the carrier gone; each feedback echo 50 Hz higher; level within 2 dB; finite at full Feedback; bit-identical at block sizes 512 and 37); Medium (wet level within 3 dB; silence in, silence out; the C minor chord; a played A3; Formant raises the voice's centre; bit-identical); Knocker Tape Stop (the pitch sinks) and Hold (slices 5 to 9 replay slice 4 exactly, then the input again); Solo (the slot alone to 1e-4) and Delta (silence at Mix 0), not saved, no click; Wanderer Sync (the same place at beat 6.5 at 120 and 90 bpm and any block size); sample-accurate MIDI (renders identical at block sizes 512, 37 and 1024 with events inside blocks; a pad acts from its sample); tags; Scene copy and swap; 472 parameters, 185 mod targets; the 12 new presets within 2 dB
+  Static (every preset, loop wraps, restarts, host resets, sound changes)   0 clicks over every preset (123) and every change; worst ratios wrap 1.95, restart 1.43, host reset 1.00, sound change 0.98. It caught a synced Wanderer jumping on a restart (2.32 on Bar-Locked Drift); a restart now glides too, over about 30 ms
+  Compatibility with 1.7.0                                                  114 of 114 renders identical (worst difference 1.7e-18)
+  GhostHostCheck (VST3 host)                                                45 checks, all pass (123 programs)
+  pluginval, strictness 10 (Linux VST3)                                     All 25 test groups pass. It caught Shade's Delay showing "10.0 ms" for a value that parses back as 10, fixed (the decimal goes by the rounded value)
+  clap-validator 0.4.1 (Linux CLAP)                                         34 passed, 0 failed. It caught a save, load and save that was not byte-identical (a skewed float coming back a hair different); saves now write the reload's fixed point (decision 59)
+  CPU (one core, build machine)                                             Shade 2.2%, Medium 3.2% (3.17%, under the 4% target after processing band by band), eight heavy modules 13.6%
+
+1.7.0 for reference: 483 checks, 102 of 102 identical with 1.6.0, 111 presets.
+
+----------------------------------------------------------------------------------------------------
+
+9c. Verification (1.7.0)
 
   Check                                                                     Result
   ------------------------------------------------------------------------- ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -591,7 +660,9 @@ Right-click a pad to latch it.
     sources, Undo/Redo, Dice, favourites.
 -   Done in 1.7: Knocker, Limbo, Scene Morph, Mid/Side Feed, MIDI sources, Euclid, lane copy, the
     history list, Conjure from favourites.
--   MIDI sources read at sample accuracy (today at block start, as the pads and Hollow).
--   Knocker: a Hold switch (keep knocking the same slice), and a Tape Stop knock.
+-   Done in 1.8: Shade, Medium, Knocker Hold and Tape Stop, Solo and Delta, Wanderer Sync,
+    sample-accurate MIDI, preset tags, Scene copy and swap.
+-   Medium: a sidechain carrier (the Key input as the voice instead of the saws).
+-   Shade: a tempo-synced shift (Hz per beat) for climbing echoes locked to the bar.
 -   Scene morph for stepped parameters (today they change at the start, through the fade).
 -   A true reversed reverb as an option for offline work (it needs latency equal to its length).

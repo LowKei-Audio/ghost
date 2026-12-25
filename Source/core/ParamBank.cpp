@@ -56,6 +56,9 @@ void ParamBank::setupManifestTargets()
     abs (KN_CHAOS, 1.0f);
     abs (LB_DRIFT, 0.9f);       // 1.7: Limbo's cloud drifts and splits into voices
     abs (LB_BLEND, 0.7f);
+    abs (SD_FEEDBACK, 0.85f);   // 1.8: Shade's echoes climb further
+    abs (MD_NOISE, 0.55f);      // 1.8: Medium whispers
+    abs (KN_STOP, 0.4f);        // 1.8: Knocker stops the tape more often
 }
 
 void ParamBank::snapToBase() noexcept

@@ -443,6 +443,46 @@ std::vector<FactoryPreset> build()
         { SH_TYPE, 0 }, { SH_CUTOFF, 900 }, { SH_RESO, 0.35f }, { HL_MODE, 1 }, { HL_DECAY, 1.0f }, { HL_MIX, 0.3f } }
         + route (0, MS_Velocity, SH_CUTOFF, 0.55f) + route (1, MS_PitchBend, HL_BRIGHT, 0.5f, true));
 
+    // ---- Added in 1.8 (appended) ----
+    // Shade: the frequency shifter, the barber-pole climb, the ring modulator.
+    add (ecto, "Endless Stairway", chain ({ MT_Shade, MT_Crypt }) + V {
+        { SD_MODE, 0 }, { SD_DIR, 0 }, { SD_SHIFT, 8 }, { SD_FEEDBACK, 0.7f }, { SD_DELAY, 260 }, { SD_TONE, 6000 }, { SD_MIX, 0.4f },
+        { CR_TYPE, 2 }, { CR_MIX, 0.2f } });
+    add (evp, "Sinking Voices", chain ({ MT_Shade, MT_Echo }) + V {
+        { SD_DIR, 1 }, { SD_SHIFT, 12 }, { SD_FEEDBACK, 0.6f }, { SD_DELAY, 180 }, { SD_TONE, 4000 }, { SD_MIX, 0.45f },
+        { EO_SYNC, 9 }, { EO_FEEDBACK, 0.2f }, { EO_MIX, 0.1f } });
+    add (pg, "Ring of Bells", chain ({ MT_Shade, MT_Grave }) + V {
+        { SD_MODE, 1 }, { SD_SHIFT, 440 }, { SD_FEEDBACK, 0.0f }, { SD_SPREAD, 0.3f }, { SD_MIX, 0.35f }, { GV_LOW_GAIN, -3 } });
+    add (everyday, "Haunted Detune", chain ({ MT_Shade }) + V {
+        { SD_DIR, 2 }, { SD_SHIFT, 1.5f }, { SD_FEEDBACK, 0.0f }, { SD_MIX, 0.3f } });
+    // Medium: the vocoder.
+    add (evp, "Medium Seance", chain ({ MT_Medium, MT_Crypt }) + V {
+        { MD_KEY, 9 }, { MD_SCALE, 1 }, { MD_REGISTER, 1 }, { MD_NOISE, 0.15f }, { MD_MIX, 0.55f }, { CR_TYPE, 2 }, { CR_MIX, 0.25f } });
+    add (perf, "Played Medium", chain ({ MT_Medium, MT_Echo }) + V {
+        { MD_MODE, 1 }, { MD_BANDS, 2 }, { MD_REACT, 6 }, { MD_NOISE, 0.1f }, { MD_MIX, 0.7f },
+        { EO_SYNC, 7 }, { EO_FEEDBACK, 0.25f }, { EO_MIX, 0.12f } });
+    add (dp, "Whispering Medium", chain ({ MT_Medium, MT_Shroud }) + V {
+        { MD_KEY, 2 }, { MD_SCALE, 5 }, { MD_REGISTER, 0 }, { MD_NOISE, 0.65f }, { MD_FORMANT, -4 }, { MD_MIX, 0.6f },
+        { SH_TYPE, 0 }, { SH_CUTOFF, 3500 }, { SH_MIX, 0.6f } });
+    add (combos, "Robot Spirit", chain ({ MT_Medium, MT_Shade }) + V {
+        { MD_SCALE, 4 }, { MD_REGISTER, 2 }, { MD_BANDS, 0 }, { MD_BRIGHT, 0.75f }, { MD_MIX, 0.6f },
+        { SD_MODE, 1 }, { SD_SHIFT, 60 }, { SD_FEEDBACK, 0.0f }, { SD_MIX, 0.2f } });
+    // Knocker Tape Stop and Hold.
+    add (perf, "Tape Stop Knocks", chain ({ MT_Knocker, MT_Wither }) + V {
+        { KN_GRID, 3 }, { KN_DENSITY, 0.3f }, { KN_STOP, 0.6f }, { KN_CHAOS, 0.3f }, { WI_MODE, 0 }, { WI_DRIVE, 0.2f } });
+    add (rituals, "Held Breath", chain ({ MT_Knocker, MT_Limbo }) + V {
+        { KN_GRID, 1 }, { KN_DENSITY, 0.15f }, { KN_STOP, 0.25f }, { LB_SIZE, 180 }, { LB_DENSITY, 12 }, { LB_MIX, 0.3f } }
+        + ritual (6, { 1, 0, 0, 0, 1, 0, 0, 0 })
+        + route (0, MS_Ritual, KN_HOLD, 1.0f));
+    // Wanderer Sync: the wandering on the beat.
+    add (rituals, "Bar-Locked Drift", chain ({ MT_Shroud, MT_Shade }) + V {
+        { SH_TYPE, 0 }, { SH_CUTOFF, 1800 }, { SH_RESO, 0.3f }, { SD_DIR, 2 }, { SD_SHIFT, 3 }, { SD_FEEDBACK, 0.3f }, { SD_MIX, 0.3f },
+        { W1_SYNC, 5 }, { W2_SYNC, 6 } }
+        + route (0, MS_W1, SH_CUTOFF, 0.5f) + route (1, MS_W2, SD_SHIFT, 0.3f));
+    add (everyday, "Side Medium", chain ({ MT_Medium, MT_Tether }) + V {
+        { MD_FEED, FM_Side }, { MD_SCALE, 2 }, { MD_MIX, 0.5f }, { TE_WIDTH, 1.2f }, { W3_SYNC, 4 } }
+        + route (0, MS_W3, MD_FORMANT, 0.3f));
+
     // Output trims so presets land within a couple of dB of the input
     // (measured with the test runner's reference material).
     const std::pair<const char*, float> trims[] = {
@@ -466,6 +506,8 @@ std::vector<FactoryPreset> build()
         { "Played Resonance", -1.0f }, { "Grave Resonance", -1.0f }, { "Band Possession", -1.0f },
         // 1.7
         { "Octave Fog", 3.5f }, { "Purgatory Choir", 1.5f }, { "Velocity Shroud", -1.0f },
+        // 1.8
+        { "Whispering Medium", 4.0f }, { "Robot Spirit", -1.0f },
     };
     for (auto& [name, db] : trims)
         for (auto& preset : p)
@@ -515,5 +557,86 @@ juce::File userPresetFolder()
 {
     return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
         .getChildFile ("LowKei Audio").getChildFile ("Ghost").getChildFile ("Presets");
+}
+// ---- 1.8: preset tags --------------------------------------------------------------------
+juce::StringArray allPresetTags()
+{
+    return { "Dark", "Bright", "Wide", "Rhythmic", "Ambient", "Vocal", "Lo-Fi", "Metallic", "Tuned", "Subtle", "Extreme" };
+}
+
+juce::StringArray presetTagsFor (const std::vector<float>& v)
+{
+    // From what the sound does: its modules and a few of their settings. Rules, not a
+    // hand list, so a user preset gets tags the same way.
+    if ((int) v.size() < NUM_PARAMS) return {};
+    const auto at = [&v] (int pid) { return v[(size_t) pid]; };
+    std::array<bool, MT_Count> has {};
+    int modules = 0;
+    for (int s = 0; s < kNumSlots; ++s)
+    {
+        const int t = (int) std::lround (at (slotTypePid (s)));
+        if (t > MT_None && t < MT_Count && at (slotBypassPid (s)) < 0.5f && ! has[(size_t) t]) { has[(size_t) t] = true; ++modules; }
+    }
+    const auto mixOf = [&] (int type)
+    {
+        for (int pid : paramsForModule (type))
+            if (juce::String (spec (pid).id).endsWith ("_mix")) return at (pid);
+        return 1.0f;
+    };
+    bool sideFeed = false, ritualRoute = false;
+    for (int s = 0; s < kNumSlots; ++s)
+    {
+        const int t = (int) std::lround (at (slotTypePid (s)));
+        if (t > MT_None && t < MT_Count)
+            for (int pid : paramsForModule (t))
+                if (juce::String (spec (pid).id).endsWith ("_feed") && (int) std::lround (at (pid)) == FM_Side) sideFeed = true;
+    }
+    for (int r = 0; r < kNumRoutes; ++r)
+    {
+        const int src = (int) std::lround (at (routePid (r, 0)));
+        const bool beatSource = src == MS_Ritual || src == MS_Ritual2
+                             || (src >= MS_W1 && src <= MS_W4 && (int) std::lround (at (wandererSyncPid (src - MS_W1))) > 0);   // a Wanderer on the beat
+        ritualRoute |= beatSource && std::abs (at (routePid (r, 2))) > 0.05f && (int) std::lround (at (routePid (r, 1))) > 0;
+    }
+    const float tilt = at (GL_TILT);
+    juce::StringArray tags;
+    const bool dark = (has[MT_Shroud] && (int) at (SH_TYPE) == 0 && at (SH_CUTOFF) < 2500.0f && mixOf (MT_Shroud) >= 0.5f)
+                   || (has[MT_Veil] && (int) at (VE_MODE) != 3) || tilt < -1.5f
+                   || (has[MT_Limbo] && (at (LB_TONE) < 4000.0f || (int) at (LB_VOICE) == 2))
+                   || (has[MT_Grave] && at (GV_HIGH_GAIN) < -4.0f);
+    const bool bright = tilt > 1.5f || (has[MT_Shroud] && (int) at (SH_TYPE) == 1) || (has[MT_Grave] && at (GV_HIGH_GAIN) > 3.0f)
+                     || (has[MT_Limbo] && (int) at (LB_VOICE) == 1 && at (LB_BLEND) >= 0.4f);
+    if (dark && ! bright) tags.add ("Dark");
+    if (bright && ! dark) tags.add ("Bright");
+    if (has[MT_Haze] || has[MT_Doppelganger] || has[MT_Phantasm] || sideFeed || (has[MT_Tether] && at (TE_WIDTH) >= 1.2f)
+        || (has[MT_Limbo] && at (LB_SPREAD) >= 0.7f && mixOf (MT_Limbo) >= 0.4f) || (has[MT_Shade] && (int) at (SD_DIR) == 2))
+        tags.add ("Wide");
+    if (has[MT_Knocker] || has[MT_Pulse] || (has[MT_Breath] && (int) at (BR_SOURCE) == 0) || (has[MT_Wraith] && (int) at (WR_TRIGGER) == 0) || ritualRoute)
+        tags.add ("Rhythmic");
+    if (has[MT_Ectoplasm] || has[MT_Limbo] || has[MT_Wraith] || has[MT_Revenant]
+        || (has[MT_Crypt] && (int) at (CR_TYPE) >= 2 && mixOf (MT_Crypt) >= 0.2f) || (has[MT_Shade] && at (SD_FEEDBACK) >= 0.6f))
+        tags.add ("Ambient");
+    if (has[MT_Banshee] || has[MT_Medium] || has[MT_Doppelganger] || (has[MT_Apparition] && at (AP_FORMANT) >= 0.5f)) tags.add ("Vocal");
+    if (has[MT_Poltergeist] || (has[MT_Wither] && ((int) at (WI_MODE) == 3 || ((int) at (WI_MODE) == 0 && at (WI_DRIVE) >= 0.3f)))
+        || (has[MT_Veil] && (int) at (VE_MODE) == 3))
+        tags.add ("Lo-Fi");
+    if (has[MT_Shade] || (has[MT_Wither] && (int) at (WI_MODE) == 2) || (has[MT_Hollow] && at (HL_BRIGHT) >= 0.7f)) tags.add ("Metallic");
+    if (has[MT_Hollow] || has[MT_Medium] || has[MT_Apparition]) tags.add ("Tuned");
+    const bool extreme = (has[MT_Knocker] && at (KN_DENSITY) >= 0.6f) || (has[MT_Wither] && at (WI_DRIVE) >= 0.6f)
+                      || (has[MT_Poltergeist] && mixOf (MT_Poltergeist) >= 0.6f) || (has[MT_Shade] && at (SD_FEEDBACK) >= 0.75f) || modules >= 4;
+    if (extreme) tags.add ("Extreme");
+    bool gentle = modules > 0 && modules <= 2 && ! extreme;
+    for (int t = 1; t < MT_Count && gentle; ++t) if (has[(size_t) t] && mixOf (t) > 0.3f) gentle = false;
+    if (gentle) tags.add ("Subtle");
+    if (tags.isEmpty()) tags.add (modules <= 2 ? "Subtle" : "Extreme");   // every preset has one
+    return tags;
+}
+
+juce::StringArray presetTags (const FactoryPreset& preset)
+{
+    std::vector<float> v ((size_t) NUM_PARAMS);
+    for (int i = 0; i < NUM_PARAMS; ++i) v[(size_t) i] = spec (i).def;
+    for (auto& [pid, value] : preset.values) v[(size_t) pid] = value;
+    return presetTagsFor (v);
 }
 } // namespace ghost

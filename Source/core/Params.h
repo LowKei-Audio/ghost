@@ -41,11 +41,14 @@ enum ModuleType : int
     MT_Hollow,                                                               // Body (1.6)
     MT_Knocker,                                                              // Spirit (1.7)
     MT_Limbo,                                                                // Spirit (1.7)
+    MT_Shade,                                                                // Spirit (1.8)
+    MT_Medium,                                                               // Spirit (1.8)
     MT_Count
 };
 
 constexpr int G = -1; // global (not owned by a module)
 
+#define GHOST_WSYNC "Free (Hz)|1/16|1/8|1/4|1/2|1 Bar|2 Bars|4 Bars|8 Bars"   /* 1.8: a Wanderer's step on the beat */
 #define GHOST_FEED  "Full|Transients|Sustain|Lows|Mids|Highs|M/S Mid|M/S Side"   /* 1.5: the bands; 1.7: mid/side, appended */
 #define GHOST_NOTES "Free|1/32|1/16T|1/16|1/16D|1/8T|1/8|1/8D|1/4T|1/4|1/4D|1/2|1/1"
 #define GHOST_LFOSYNC "Free|4 Bars|2 Bars|1 Bar|1/2|1/4|1/8|1/16"
@@ -538,7 +541,38 @@ constexpr int G = -1; // global (not owned by a module)
     X(SM_A,       "smorph_a",     "Morph Corner A", Int, 1, 8, 1, 0, "", G, F0, "") \
     X(SM_B,       "smorph_b",     "Morph Corner B", Int, 1, 8, 2, 0, "", G, F0, "") \
     X(SM_C,       "smorph_c",     "Morph Corner C", Int, 1, 8, 3, 0, "", G, F0, "") \
-    X(SM_D,       "smorph_d",     "Morph Corner D", Int, 1, 8, 4, 0, "", G, F0, "")
+    X(SM_D,       "smorph_d",     "Morph Corner D", Int, 1, 8, 4, 0, "", G, F0, "") \
+    /* ---- 1.8: Shade (frequency shifter and ring modulator, with a feedback delay) ---- */ \
+    X(SD_MODE,    "sd_mode",      "Mode",         Choice, 0, 1, 0, 0, "", MT_Shade, F0, "Shift|Ring") \
+    X(SD_DIR,     "sd_dir",       "Direction",    Choice, 0, 1, 0, 0, "", MT_Shade, F0, "Up|Down|Both") \
+    X(SD_SHIFT,   "sd_shift",     "Shift",        Float, 0.1f, 2000, 6, 40, "Hz", MT_Shade, FM, "") \
+    X(SD_FEEDBACK,"sd_feedback",  "Feedback",     Float, 0, 0.92f, 0.55f, 0, "%", MT_Shade, FM, "") \
+    X(SD_DELAY,   "sd_delay",     "Delay",        Float, 5, 800, 180, 120, "ms", MT_Shade, FM, "") \
+    X(SD_TONE,    "sd_tone",      "Tone",         Float, 500, 20000, 7000, 3000, "Hz", MT_Shade, FM, "") \
+    X(SD_SPREAD,  "sd_spread",    "Spread",       Float, 0, 1, 0.5f, 0, "%", MT_Shade, FM, "") \
+    X(SD_FEED,    "sd_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Shade, F0, GHOST_FEED) \
+    X(SD_MIX,     "sd_mix",       "Mix",          Float, 0, 1, 0.45f, 0, "%", MT_Shade, FM, "") \
+    /* ---- 1.8: Medium (vocoder: the sound speaks through a chord) ---- */ \
+    X(MD_MODE,    "md_mode",      "Tuning",       Choice, 0, 1, 0, 0, "", MT_Medium, F0, "Key|MIDI") \
+    X(MD_KEY,     "md_key",       "Key",          Choice, 0, 1, 0, 0, "", MT_Medium, F0, "C|C#|D|D#|E|F|F#|G|G#|A|A#|B") \
+    X(MD_SCALE,   "md_scale",     "Scale",        Choice, 0, 1, 1, 0, "", MT_Medium, F0, "Major|Minor|Pentatonic|Minor Pentatonic|Octaves|Fifths") \
+    X(MD_REGISTER,"md_register",  "Register",     Choice, 0, 1, 1, 0, "", MT_Medium, F0, "Low|Mid|High") \
+    X(MD_BANDS,   "md_bands",     "Bands",        Choice, 0, 1, 1, 0, "", MT_Medium, F0, "12|20|32") \
+    X(MD_REACT,   "md_react",     "React",        Float, 2, 100, 12, 15, "ms", MT_Medium, FM, "") \
+    X(MD_NOISE,   "md_noise",     "Whisper",      Float, 0, 1, 0.15f, 0, "%", MT_Medium, FM, "") \
+    X(MD_FORMANT, "md_formant",   "Formant",      Float, -12, 12, 0, 0, "st", MT_Medium, FM, "") \
+    X(MD_BRIGHT,  "md_bright",    "Brightness",   Float, 0, 1, 0.5f, 0, "%", MT_Medium, FM, "") \
+    X(MD_SPREAD,  "md_spread",    "Spread",       Float, 0, 1, 0.5f, 0, "%", MT_Medium, FM, "") \
+    X(MD_FEED,    "md_feed",      "Feed",         Choice, 0, 1, 0, 0, "", MT_Medium, F0, GHOST_FEED) \
+    X(MD_MIX,     "md_mix",       "Mix",          Float, 0, 1, 0.6f, 0, "%", MT_Medium, FM, "") \
+    /* ---- 1.8: Knocker Hold and Tape Stop ---- */ \
+    X(KN_HOLD,    "kn_hold",      "Hold",         Bool, 0, 1, 0, 0, "", MT_Knocker, FD, "") \
+    X(KN_STOP,    "kn_stop",      "Tape Stop",    Float, 0, 1, 0, 0, "%", MT_Knocker, FM, "") \
+    /* ---- 1.8: Wanderer tempo sync (Off: Speed in Hz) ---- */ \
+    X(W1_SYNC,    "w1_sync",      "Wanderer 1 Sync", Choice, 0, 1, 0, 0, "", G, F0, GHOST_WSYNC) \
+    X(W2_SYNC,    "w2_sync",      "Wanderer 2 Sync", Choice, 0, 1, 0, 0, "", G, F0, GHOST_WSYNC) \
+    X(W3_SYNC,    "w3_sync",      "Wanderer 3 Sync", Choice, 0, 1, 0, 0, "", G, F0, GHOST_WSYNC) \
+    X(W4_SYNC,    "w4_sync",      "Wanderer 4 Sync", Choice, 0, 1, 0, 0, "", G, F0, GHOST_WSYNC)
 
 enum Pid : int
 {
@@ -623,6 +657,7 @@ inline int slotTypePid (int slot)   { return S1_TYPE + slot * 2; }
 inline int slotBypassPid (int slot) { return S1_BYP + slot * 2; }
 inline int routePid (int route, int field) { return M1_SRC + route * 4 + field; } // field: 0 src,1 dst,2 amt,3 bi
 inline int wandererPid (int w, int field)  { return W1_RATE + w * 4 + field; }    // field: 0 rate,1 min,2 max,3 nerve
+inline int wandererSyncPid (int w)         { return W1_SYNC + w; }               // 1.8
 constexpr int kRitualSteps = 16;
 inline int ritualStepPid (int step) { return RT_S1 + step; }
 // 1.4: two lanes. Lane 0 is the 1.3 Ritual, lane 1 is Ritual 2.
