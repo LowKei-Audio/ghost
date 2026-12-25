@@ -33,7 +33,7 @@ public:
     /** Analyses one chunk of dry input. Fills `sources` (MS_Count values) and the
         per-sample transient amount used by the Feed split. */
     void analyse (const float* L, const float* R, int n, const ParamBank& p, int64_t samplePos,
-                  bool discontinuity, uint32_t seed, float* sources, float* transientOut) noexcept
+                  bool discontinuity, uint32_t seed, float* sources, float* transientOut, double beat = 0.0) noexcept
     {
         evp.set (p.get (HA_EVP_ATTACK) * 0.001f, p.get (HA_EVP_RELEASE) * 0.001f, sr);
         specHp.set (p.get (HA_SPEC_LOW), 0.707f, sr);
@@ -81,18 +81,42 @@ public:
         // changes never jump, and is re-anchored to the timeline after a seek so
         // a render from any point matches playback from that point.
         const double t = (double) samplePos / sr, dt = (double) n / sr;
+        // 1.8: Sync locks a Wanderer to the beat: one new place per division, the phase a
+        // pure function of the beat (so it lines up with the music and any render). A jump
+        // in the beat (a loop, a seek) glides to the new value over about 30 ms.
+        static constexpr double kSyncBeats[] = { 0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0 };
         for (int w = 0; w < kNumWanderers; ++w)
         {
+            const int sync = std::clamp (p.getInt (wandererSyncPid (w)), 0, 8);
             const double rate = p.get (wandererPid (w, 0));
-            if (discontinuity || wanderPhase[(size_t) w] < 0) wanderPhase[(size_t) w] = t * rate;
-            else wanderPhase[(size_t) w] += rate * dt;
-            const double ph = wanderPhase[(size_t) w];
+            double& phase = wanderPhase[(size_t) w];
+            if (sync > 0)
+            {
+                const double next = std::max (0.0, beat) / kSyncBeats[sync];
+                const double expected = phase + (double) n * (lastBpm / 60.0 / sr) / kSyncBeats[sync];
+                if (phase >= 0 && (discontinuity || std::abs (next - expected) > 0.02)) wanderGlide[(size_t) w] = 1.0f;   // a restart glides too
+                phase = next;
+            }
+            else if (discontinuity || phase < 0 || wasSynced[(size_t) w]) phase = t * rate;
+            else phase += rate * dt;
+            wasSynced[(size_t) w] = sync > 0;
+            const double ph = phase;
             const float nerve = p.get (wandererPid (w, 3));
             const uint32_t ws = rng::hash (seed, 0xC0FFEEu + (uint32_t) w);
             float v = rng::valueNoise (ws, ph) * (1.0f - nerve * 0.5f) + rng::valueNoise (ws ^ 0x55AA55u, ph * 5.3) * nerve * 0.5f;
             v = dsp::clamp01 (v);
             const float lo = p.get (wandererPid (w, 1)), hi = p.get (wandererPid (w, 2));
-            sources[MS_W1 + w] = lo + (hi - lo) * v;
+            float out = lo + (hi - lo) * v;
+            if (wanderGlide[(size_t) w] > 0.0f)
+            {
+                // Ease from the last value to the new place (an exponential over ~30 ms).
+                const float k = std::exp (-(float) n / (0.01f * (float) sr));
+                wanderGlide[(size_t) w] *= k;
+                if (wanderGlide[(size_t) w] < 1.0e-3f) wanderGlide[(size_t) w] = 0.0f;
+                out = out + (lastWander[(size_t) w] - out) * wanderGlide[(size_t) w];
+            }
+            lastWander[(size_t) w] = out;
+            sources[MS_W1 + w] = out;
         }
     }
 
@@ -107,5 +131,11 @@ private:
     float silenceSm = 1.0f, trHold = 0, pulse = 0;
     uint32_t hits = 0;
     std::array<double, kNumWanderers> wanderPhase {};
+    std::array<float, kNumWanderers> wanderGlide {}, lastWander {};   // 1.8
+    std::array<bool, kNumWanderers> wasSynced {};
+    double lastBpm = 120.0;
+public:
+    /** 1.8: the tempo the beat moves at (for telling a jump from normal progress). */
+    void setTempo (double bpm) noexcept { lastBpm = bpm; }
 };
 } // namespace ghost

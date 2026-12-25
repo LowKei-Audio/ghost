@@ -168,6 +168,18 @@ public:
     /** Stores the live sound in Scene k. */
     void storeScene (int k);
     void clearScene (int k);
+    /** 1.8: Solo (mode 0) or Delta (mode 1) a slot; the same again, or slot -1, stops.
+        Monitoring only: not a parameter, not saved. listeningTo(): slot * 2 + mode, or -1. */
+    void toggleListen (int slot, int mode)
+    {
+        const bool same = engine.listenSlot.load() == slot && engine.listenMode.load() == mode;
+        engine.listenMode = mode;
+        engine.listenSlot = (slot < 0 || same) ? -1 : slot;
+    }
+    int listeningTo() const { const int s = engine.listenSlot.load(); return s < 0 ? -1 : s * 2 + engine.listenMode.load(); }
+    /** 1.8: copy a stored Scene over another pad; swap two pads (empty ones too). */
+    void copyScene (int from, int to);
+    void swapScenes (int a, int b);
     /** 1.7: Scene Morph. Hands the engine the four corners' Scenes (when they changed), and
         writes the morphed sound to the parameters when Morph is switched off. The timer
         calls both; the tests too. */

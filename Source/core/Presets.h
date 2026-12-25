@@ -17,6 +17,13 @@ struct FactoryPreset
 const std::vector<FactoryPreset>& factoryPresets();
 juce::StringArray presetCategories();
 
+/** 1.8: the tags a preset gets from what it does (Dark, Bright, Wide, Rhythmic, Ambient, Vocal,
+    Lo-Fi, Metallic, Tuned, Subtle, Extreme). Every factory preset has at least one. */
+juce::StringArray presetTags (const FactoryPreset& preset);
+/** 1.8: tags for a preset's full plain values (also used for user presets). */
+juce::StringArray presetTagsFor (const std::vector<float>& plain);
+juce::StringArray allPresetTags();
+
 /** Resets every parameter to its default, then applies the preset's values.
     Call on the message thread. Momentary FX are always released. */
 void applyPreset (juce::AudioProcessorValueTreeState& state, const FactoryPreset& preset);

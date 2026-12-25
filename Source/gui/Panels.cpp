@@ -40,6 +40,11 @@ void HauntPanel::showWanderer (int w)
     const char* names[] = { "Speed", "Min", "Max", "Nerve" };
     for (int f = 0; f < 4; ++f)
         addAndMakeVisible (wanderKnobs.add (new ParamKnob (proc, wandererPid (w, f), names[f])));
+    // 1.8: Sync: Off (Speed in Hz) or a beat division (one new place each).
+    wanderSync = std::make_unique<ParamCombo> (proc, wandererSyncPid (w), "-");
+    wanderSync->box.setTooltip ("Sync: Off follows Speed (Hz). A note value moves the Wanderer to a new place on every one, "
+                                "in time with your project (Speed is then ignored).");
+    addAndMakeVisible (*wanderSync);
     history.fill (0.0f);
     resized();
     repaint();
@@ -67,7 +72,10 @@ void HauntPanel::resized()
     tabs.removeFromRight (52);   // "DETECT" caption (painted)
     tabs.removeFromLeft (90);
     for (auto* b : wanderTabs) b->setBounds (tabs.removeFromLeft (44).reduced (2, 0));
-    wander.removeFromLeft (156); // scope
+    {
+        auto scopeCol = wander.removeFromLeft (156);   // the scope (painted), and Sync under it (1.8)
+        if (wanderSync != nullptr) wanderSync->setBounds (scopeCol.removeFromBottom (26).reduced (2, 1));
+    }
     const int ww = wander.getWidth() / 4;
     for (auto* k : wanderKnobs) k->setBounds (wander.removeFromLeft (ww));
     r.removeFromTop (16);
@@ -84,7 +92,7 @@ void HauntPanel::paint (juce::Graphics& g)
     auto w = r.removeFromTop (kWanderH);
     theme::drawLabel (g, "Wanderers", w.removeFromTop (24));
     // Scope of the selected Wanderer's recent motion.
-    auto scope = w.removeFromLeft (150).reduced (2, 6).toFloat();
+    auto scope = w.removeFromLeft (150).withTrimmedBottom (26).reduced (2, 4).toFloat();   // 1.8: Sync sits below
     g.setColour (theme::panelHi);
     g.fillRoundedRectangle (scope, 5.0f);
     juce::Path path;
@@ -431,6 +439,18 @@ ModulePanel::ModulePanel (GhostProcessor& p) : proc (p)
     diceButton.setTooltip ("Dice: new settings for this module only, level-kept, in the Conjure Style. Undo steps back.");
     diceButton.onClick = [this] { proc.setFavourites (favouritePresets()); proc.dice (shownSlot); };
     addChildComponent (diceButton);
+    // 1.8: Solo and Delta. One slot at a time; click again to stop. Monitoring only: never
+    // saved with a preset or project.
+    soloButton.setTooltip ("Solo: hear only what comes out of this slot (in Seance, the chain up to and including it; "
+                           "in Parallel, this branch alone). Click again to stop. Not saved.");
+    deltaButton.setTooltip ("Delta: hear only what this module adds (what comes out minus what went in). Click again to stop. Not saved.");
+    for (auto* b : { &soloButton, &deltaButton })
+    {
+        b->getProperties().set ("accent", (juce::int64) theme::ecto.getARGB());
+        addChildComponent (b);
+    }
+    soloButton.onClick = [this] { proc.toggleListen (shownSlot, 0); refresh(); };
+    deltaButton.onClick = [this] { proc.toggleListen (shownSlot, 1); refresh(); };
 }
 
 bool ModulePanel::feedIsBand() const
@@ -451,6 +471,9 @@ void ModulePanel::rebuild()
     paintView.reset();
     paintButton.setVisible (false);
     diceButton.setVisible (false);
+    soloButton.setVisible (false);
+    deltaButton.setVisible (false);
+    shownListen = -2;
     shownSlot = proc.ui.selectedSlot;
     shownType = (int) proc.paramValue (slotTypePid (shownSlot));
 
@@ -484,6 +507,8 @@ void ModulePanel::rebuild()
         split->setVisible (shownSplit);
         paintButton.setVisible (shownType == MT_Ectoplasm);
         diceButton.setVisible (true);
+        soloButton.setVisible (true);
+        deltaButton.setVisible (true);
         if (shownType != MT_Ectoplasm) painting = false;
         paintButton.setToggleState (painting, juce::dontSendNotification);
         if (painting)
@@ -581,6 +606,8 @@ void ModulePanel::resized()
 
 void ModulePanel::layoutHeader (juce::Rectangle<int>& head)
 {
+    if (deltaButton.isVisible()) { head.removeFromRight (4); deltaButton.setBounds (head.removeFromRight (56).reduced (0, 2)); }
+    if (soloButton.isVisible()) { head.removeFromRight (4); soloButton.setBounds (head.removeFromRight (50).reduced (0, 2)); }
     if (diceButton.isVisible()) { head.removeFromRight (4); diceButton.setBounds (head.removeFromRight (56).reduced (0, 2)); }
     if (paintButton.isVisible()) { head.removeFromRight (4); paintButton.setBounds (head.removeFromRight (70).reduced (0, 2)); }
     if (split != nullptr && split->isVisible()) { head.removeFromRight (6); split->setBounds (head.removeFromRight (210)); }
@@ -600,7 +627,7 @@ void ModulePanel::paint (juce::Graphics& g)
     const auto status = statusLine();
     g.drawText (t > 0 ? (status.isNotEmpty() ? status : juce::String (moduleInfo (t).tagline))
                       : juce::String ("Choose a module. Spirit modules haunt; Body modules are everyday tools."),
-                head.withTrimmedRight (t > 0 ? 90 + (diceButton.isVisible() ? 60 : 0) + (paintButton.isVisible() ? 74 : 0) + (split != nullptr && split->isVisible() ? 216 : 0) : 0),
+                head.withTrimmedRight (t > 0 ? 90 + (diceButton.isVisible() ? 60 : 0) + (soloButton.isVisible() ? 114 : 0) + (paintButton.isVisible() ? 74 : 0) + (split != nullptr && split->isVisible() ? 216 : 0) : 0),
                 juce::Justification::centredLeft, true);
     if (t <= 0)
     {
@@ -627,6 +654,12 @@ void ModulePanel::refresh()
         rebuild();
     for (auto* k : knobs) k->refresh();
     if (paintView != nullptr) paintView->refresh();
+    if (const int l = proc.listeningTo(); l != shownListen)   // 1.8
+    {
+        shownListen = l;
+        soloButton.setToggleState (l == shownSlot * 2, juce::dontSendNotification);
+        deltaButton.setToggleState (l == shownSlot * 2 + 1, juce::dontSendNotification);
+    }
     if (split != nullptr && feedIsBand() != shownSplit)
     {
         shownSplit = feedIsBand();
@@ -837,6 +870,12 @@ ChainStrip::ChainStrip (GhostProcessor& p) : proc (p)
     undo.onMenu = [this] { showHistory (false); };   // 1.7: jump back (or forward) several steps
     redo.onMenu = [this] { showHistory (true); };
     addAndMakeVisible (redo);
+    listenBanner.setTooltip ("You are listening to one slot (Solo or Delta). Click to hear the whole of Ghost again.");
+    listenBanner.getProperties().set ("accent", (juce::int64) theme::ecto.getARGB());
+    listenBanner.setClickingTogglesState (false);
+    listenBanner.setToggleState (true, juce::dontSendNotification);
+    listenBanner.onClick = [this] { proc.toggleListen (-1, 0); refresh(); };
+    addChildComponent (listenBanner);
     // 1.4: Style steers Conjure; Mutate nudges the sound you have.
     for (int k = 0; k < conjureStyleNames().size(); ++k) style.addItem ("Style: " + conjureStyleNames()[k], k + 1);
     style.setSelectedItemIndex (juce::jlimit (0, (int) CS_Count - 1, proc.ui.conjureStyle.load()), juce::dontSendNotification);
@@ -921,6 +960,8 @@ void ChainStrip::resized()
     conjure.setBounds (head.removeFromRight (84).withTrimmedBottom (2));
     head.removeFromRight (4);
     style.setBounds (head.removeFromRight (124).withTrimmedBottom (2));
+    head.removeFromRight (8);
+    listenBanner.setBounds (head.withTrimmedBottom (2));   // over the Chain label while listening
     r.removeFromTop (4);
     const int gap = 12;
     const int w = (r.getWidth() - gap * (kNumSlots - 1)) / kNumSlots;
@@ -932,7 +973,8 @@ void ChainStrip::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().reduced (10, 6);
     const bool parallel = proc.paramValue (GL_ROUTING) >= 0.5f;
-    theme::drawLabel (g, parallel ? "Chain: parallel" : "Chain: seance (series)", r.removeFromTop (18).withTrimmedRight (576));
+    if (! listenBanner.isVisible())
+        theme::drawLabel (g, parallel ? "Chain: parallel" : "Chain: seance (series)", r.removeFromTop (18).withTrimmedRight (576));
     // Connectors between tiles.
     g.setColour (theme::textDim.withAlpha (0.7f));
     for (int s = 0; s + 1 < kNumSlots; ++s)
@@ -956,6 +998,16 @@ void ChainStrip::paint (juce::Graphics& g)
 void ChainStrip::refresh()
 {
     for (auto* t : tiles) t->refresh();
+    // 1.8: the listening banner.
+    const int listening = proc.listeningTo();
+    if (listening != shownListening)
+    {
+        shownListening = listening;
+        listenBanner.setVisible (listening >= 0);
+        if (listening >= 0)
+            listenBanner.setButtonText ("LISTENING: SLOT " + juce::String (listening / 2 + 1) + (listening % 2 == 1 ? " DELTA" : " SOLO") + "  (CLICK TO STOP)");
+        repaint();
+    }
     if (style.getSelectedItemIndex() != proc.ui.conjureStyle.load())   // a project loaded
         style.setSelectedItemIndex (juce::jlimit (0, (int) CS_Count - 1, proc.ui.conjureStyle.load()), juce::dontSendNotification);
     const int routing = (int) proc.paramValue (GL_ROUTING);
@@ -1401,6 +1453,18 @@ void ScenePads::showMenu (int k)
     m.addItem ("Store the current sound in Scene " + juce::String (k + 1), [this, k] { proc.storeScene (k); repaint(); });
     m.addItem ("Switch to Scene " + juce::String (k + 1), proc.sceneUsed (k), false, [this, k] { proc.recallScene (k); repaint(); });
     m.addItem ("Clear Scene " + juce::String (k + 1), proc.sceneUsed (k), false, [this, k] { proc.clearScene (k); repaint(); });
+    // 1.8: copy to another pad, or swap with one.
+    juce::PopupMenu copyTo, swapWith;
+    for (int j = 0; j < kNumScenes; ++j)
+    {
+        if (j == k) continue;
+        const juce::String label = "Scene " + juce::String (j + 1) + (proc.sceneUsed (j) ? "  (" + proc.sceneName (j) + ")" : juce::String ("  (empty)"));
+        copyTo.addItem (label, [this, k, j] { proc.copyScene (k, j); repaint(); });
+        swapWith.addItem (label, [this, k, j] { proc.swapScenes (k, j); repaint(); });
+    }
+    m.addSeparator();
+    m.addSubMenu ("Copy Scene " + juce::String (k + 1) + " to", copyTo, proc.sceneUsed (k));
+    m.addSubMenu ("Swap Scene " + juce::String (k + 1) + " with", swapWith);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
 }
 
@@ -1927,8 +1991,18 @@ public:
     {
         search.setText (query, false);
         const auto& list = factoryPresets();
-        for (int i = 0; i < (int) list.size(); ++i) all.push_back ({ list[(size_t) i].name, list[(size_t) i].category, i, {} });
-        for (auto& f : proc.userPresets()) all.push_back ({ f.getFileNameWithoutExtension(), "User", -1, f });
+        for (int i = 0; i < (int) list.size(); ++i) all.push_back ({ list[(size_t) i].name, list[(size_t) i].category, i, {}, presetTags (list[(size_t) i]) });
+        for (auto& f : proc.userPresets()) all.push_back ({ f.getFileNameWithoutExtension(), "User", -1, f, presetTagsFor (proc.presetPlain (f.getFileNameWithoutExtension())) });
+        // 1.8: tag chips. Chosen chips must all match (and the search text, and FAVOURITES).
+        for (auto& t : allPresetTags())
+        {
+            auto* chip = tagChips.add (new juce::TextButton (t.toUpperCase()));
+            chip->setClickingTogglesState (true);
+            chip->setTooltip ("Show presets tagged " + t + " (with every other chip you pick). Tags come from what each preset does.");
+            chip->getProperties().set ("tag", t);
+            chip->onClick = [this] { filter(); };
+            addAndMakeVisible (chip);
+        }
         search.setTextToShowWhenEmpty ("Search presets (name or category)", theme::textDim);
         search.setColour (juce::TextEditor::backgroundColourId, theme::panelHi);
         search.setColour (juce::TextEditor::textColourId, theme::text);
@@ -1947,7 +2021,7 @@ public:
         folder.onClick = [] { userPresetFolder().createDirectory(); userPresetFolder().startAsProcess(); };
         for (auto* c : std::initializer_list<juce::Component*> { &search, &list_, &folder }) addAndMakeVisible (c);
         filter();
-        setSize (400, 440);
+        setSize (420, 500);
     }
 
     void visibilityChanged() override
@@ -1963,6 +2037,17 @@ public:
         top.removeFromRight (6);
         search.setBounds (top);
         r.removeFromTop (6);
+        // 1.8: the tag chips, in two rows.
+        for (int row = 0, first = 0; row < 2; ++row)
+        {
+            const int count = row == 0 ? 6 : tagChips.size() - 6;
+            auto line = r.removeFromTop (22);
+            for (int i = 0; i < count; ++i)
+                tagChips[first + i]->setBounds (line.removeFromLeft (line.getWidth() / (count - i)).reduced (2, 0));
+            first += count;
+            r.removeFromTop (4);
+        }
+        r.removeFromTop (2);
         folder.setBounds (r.removeFromBottom (26).removeFromRight (190));
         r.removeFromBottom (6);
         list_.setBounds (r);
@@ -1971,7 +2056,7 @@ public:
     void paint (juce::Graphics& g) override { g.fillAll (theme::panel); }
 
 private:
-    struct Entry { juce::String name, category; int factory; juce::File file; };
+    struct Entry { juce::String name, category; int factory; juce::File file; juce::StringArray tags; };
 
     void filter()
     {
@@ -1980,9 +2065,12 @@ private:
         for (int i = 0; i < (int) all.size(); ++i)
         {
             bool ok = true;
+            const auto& e = all[(size_t) i];
             for (auto& w : words)
-                ok &= all[(size_t) i].name.containsIgnoreCase (w) || all[(size_t) i].category.containsIgnoreCase (w);
-            if (favs.getToggleState()) ok &= favourites.contains (all[(size_t) i].name);
+                ok &= e.name.containsIgnoreCase (w) || e.category.containsIgnoreCase (w) || e.tags.contains (w, true);   // 1.8: a tag typed works too
+            if (favs.getToggleState()) ok &= favourites.contains (e.name);
+            for (auto* chip : tagChips)
+                if (chip->getToggleState()) ok &= e.tags.contains (chip->getProperties()["tag"].toString());
             if (ok) shown.push_back (i);
         }
         list_.updateContent();
@@ -2023,6 +2111,10 @@ private:
         g.setColour (theme::textDim);
         g.setFont (theme::font (11.0f));
         g.drawText (e.category, w - 150, 0, 142, h, juce::Justification::centredRight, true);
+        // 1.8: its tags, small, after the name.
+        g.setFont (theme::font (10.0f));
+        const int nameW = juce::jmin (w - 178, (int) std::ceil (juce::TextLayout::getStringWidth (theme::font (13.0f, current), e.name)) + 10);
+        g.drawText (e.tags.joinIntoString (" . ").toLowerCase(), 28 + nameW, 0, w - 178 - nameW, h, juce::Justification::centredLeft, true);
     }
     void listBoxItemClicked (int row, const juce::MouseEvent& e) override
     {
@@ -2064,6 +2156,7 @@ private:
     juce::ListBox list_;
     juce::TextButton folder { "OPEN USER PRESET FOLDER" }, favs { "FAVOURITES" };
     juce::StringArray favourites;
+    juce::OwnedArray<juce::TextButton> tagChips;   // 1.8
     std::vector<Entry> all;
     std::vector<int> shown;
 public:

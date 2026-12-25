@@ -102,6 +102,17 @@ public:
     enum MidiPad { PadBanish, PadPossess, PadGrab, PadSpirit, PadRewind, kNumMidiPads };
     std::array<std::atomic<bool>, kNumMidiPads> midiPads {};
 
+    // ---- 1.8: Solo and Delta (monitoring: not a parameter, never saved) -------------------------
+    /** The slot to listen to (-1: none) and how: 0 Solo (what comes out of it), 1 Delta (only
+        what it adds). Message thread writes; the engine crossfades. */
+    std::atomic<int> listenSlot { -1 }, listenMode { 0 };
+
+    // ---- 1.8: sample-accurate MIDI ------------------------------------------------------------
+    enum class MidiKind : uint8_t { Pad, Note, ModWheel, Bend, AllOff };
+    /** Audio thread, before process(): an event `offset` samples into the coming block. It
+        takes effect at exactly that sample (the chunk is split there), whatever the block size. */
+    void queueMidi (int offset, MidiKind kind, int number, float value) noexcept;
+
 #if GHOST_TEST_BUILD
     Module* moduleForTest (int type) { return modules[(size_t) type].get(); }
     int64_t timelineForTest() const { return timeline; }
@@ -109,6 +120,17 @@ public:
 
 private:
     void processChunk (float* L, float* R, int n, int64_t pos, double beat, bool discontinuity, bool jumped) noexcept;
+    /** 1.8: one 32-sample chunk, split at the MIDI events that fall inside it. */
+    void processChunkWithMidi (float* L, float* R, int64_t chunkStart, double beatsPerSample, bool discontinuity, bool jumped) noexcept;
+    void applyMidi (MidiKind kind, int number, float value) noexcept;
+    struct QueuedMidi { int64_t at = 0; int offset = 0; bool placed = false; MidiKind kind = MidiKind::Note; int number = 0; float value = 0.0f; };
+    std::array<QueuedMidi, 512> midiQueue {};
+    int midiQueued = 0;
+    const float* chunkKeyLp = chunkKeyL;   // 1.8: the Key at the sub-chunk being processed
+    int activeListen = -1, activeListenMode = 0;   // 1.8
+    float listenAmount = 0.0f;
+    float listenMixBuf[kChunk] {};
+    const float* chunkKeyRp = chunkKeyR;
     void beginBlockSoundChange() noexcept;
     void runScene (double beat, int n) noexcept;    // 1.6
     void takeSceneSwap() noexcept;                  // 1.6: at the gated swap

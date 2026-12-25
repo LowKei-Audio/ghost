@@ -1,5 +1,5 @@
 #pragma once
-// Base class for the 23 slot modules.
+// Base class for the 25 slot modules.
 
 #include "../core/ParamBank.h"
 #include "DspUtils.h"

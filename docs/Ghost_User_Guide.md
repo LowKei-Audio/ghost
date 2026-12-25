@@ -1,7 +1,5 @@
 # Ghost User Guide
 
-**Haunted multi-effect by LowKei Audio.** Stop playing, and the sound lingers.
-
 **Haunted modulation, combo and special effects by LowKei Audio.**
 VST3 and CLAP plugin plus a Windows standalone app, for Serato Studio, FL Studio, Ableton Live, Bitwig Studio, Reaper and other hosts.
 
@@ -9,16 +7,16 @@ Most effects work while you play. Ghost does its best work in the silence: stop 
 
 | | |
 |---|---|
-| Version | 1.5.0 |
+| Version | 1.8.0 |
 | Formats | VST3, CLAP and standalone app |
 | System | Windows, 64-bit |
-| Factory presets | 87 |
+| Factory presets | 123 |
 | Latency | 32 samples (0.7 ms at 48 kHz); more when Ectoplasm is in the chain |
 | Sidechain input | Yes (optional) |
 
 ## Install
 
-1. Close your DAW and run **Ghost-1.5.0-Windows-Setup.exe**.
+1. Close your DAW and run **Ghost-1.8.0-Windows-Setup.exe**.
 2. Choose the plugins with the standalone app, or the plugins only.
 3. Open your DAW and rescan your plugins. Ghost is listed under **LowKei Audio**.
 
@@ -29,8 +27,9 @@ Windows may show a SmartScreen notice the first time. Choose **More info > Run a
 | VST3 | `Ghost.vst3` in `C:\Program Files\Common Files\VST3` |
 | CLAP | `Ghost.clap` in `C:\Program Files\Common Files\CLAP` |
 | Standalone app (optional) | `C:\Program Files\LowKei\Ghost` |
+| This guide | `Ghost_User_Guide.pdf` in `C:\Program Files\LowKei\Ghost`, and **Ghost User Guide** in the Start menu |
 
-To update, run the newer installer over the old version. To remove Ghost, open **Windows Settings > Apps > Installed apps**.
+To update, run the newer installer over the old version: your projects and presets keep working and sound the same. To remove Ghost, open **Windows Settings > Apps > Installed apps**.
 
 ### Add Ghost to your DAW
 
@@ -43,13 +42,12 @@ To update, run the newer installer over the old version. To remove Ghost, open *
 
 **Coming from Ghost 1.0?** Your DAW lists this version as a new plugin, and the installer replaces 1.0. Projects saved with Ghost 1.0 still need version 1.0, and the two cannot be installed side by side.
 
-
 ## Quick start
 
 ![Easy view](images/guide-easy.jpg)
 
 1. Put Ghost on a vocal, synth or drum loop. It opens in the **Easy** view.
-2. Load a preset such as *Vocal Polish*, *Dusty Breaks* or *Telephone From Beyond*, then stop playback and listen to what stays behind.
+2. Load a preset such as *Vocal Polish*, *Endless Stairway* or *Medium Seance*, then stop playback and listen to what stays behind.
 3. Turn **Manifest** up. One knob moves the whole sound from subtle to possessed.
 4. Drag the glowing wisp in **the Room**: left and right pans the effect, up pushes it into the distance.
 5. Hold one of the five special FX (**Banish**, **Possess**, **Grave Grab**, **Spirit Box** or **Rewind**). Right-click a button to latch it.
@@ -61,13 +59,22 @@ Switch to **Pro** when you want every control.
 
 ![Pro view](images/guide-pro.jpg)
 
-
 Switch views with **EASY / PRO** at the top of the window. Switching never changes the sound.
 
 ## At a glance
 
-- **20 modules in an 8-slot chain.** Nine haunted "Spirit" modules plus eleven everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
+- **25 modules in an 8-slot chain.** Thirteen haunted "Spirit" modules plus twelve everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
 - **Wraith and Doppelganger.** A reverse swell that rises into every beat and cuts off, and a drifting, detuned double that wanders the room and sometimes answers late.
+- **Shade and Medium.** A frequency shifter and ring modulator with a feedback loop that climbs or sinks forever, and a vocoder that makes anything you feed it sing a chord in your key, or the notes you play.
+- **Solo and Delta.** Hear one slot on its own, or only what it adds, with one click.
+- **Knocker Hold and Tape Stop, Wanderer Sync, preset tags, Scene copy and swap,** and MIDI that lands on its exact sample.
+- **Knocker and Limbo.** Slices that stutter, reverse or bend on the beat, and a drifting cloud of grains that Freeze holds as a drone.
+- **Scene Morph.** An XY pad that blends four Scenes: drag it, automate it, or let a Wanderer or the mod wheel move it.
+- **Mid/Side Feed and MIDI sources.** Haunt only the centre or only the sides, and play the haunting from your keyboard: note, velocity, mod wheel and pitch bend are mod sources.
+- **Euclidean Ritual, undo history and Conjure from favourites.**
+- **Scenes.** Store eight sounds and switch between them exactly on the next beat or bar, with an optional morph. Your DAW can switch them too.
+- **Hollow.** A tuned resonator: drums and noise ring in your key, or in the notes you play.
+- **Undo and Redo for every edit,** plus **Dice** for one module, and **favourite presets**.
 - **Band Feed and Spectral Paint.** Haunt only the lows, mids or highs with any module, and paint exactly which frequencies Ectoplasm freezes.
 - **Casket and Grave.** A compressor that can duck to the Key input (a real sidechain, in FL Studio too), and a musical 3-band EQ.
 - **Conjure.** One click, a new sound: a fresh chain and settings, level-matched to your input. Pick a Style to steer it, or Mutate the sound you have. Lock the slots you like; Undo steps back.
@@ -76,12 +83,12 @@ Switch views with **EASY / PRO** at the top of the window. Switching never chang
 - **Two routings.** Seance runs the slots in series; Parallel lets every slot hear the input.
 - **The Room.** Drag or fling the wisp to place the sound in space. Hold the mist to freeze the moment.
 - **Spirit Board.** Morph between four captured sounds with a planchette, or let the spirits move it.
-- **Haunt modulation.** Four Wanderers, an EVP follower, a spectral trigger, silence and hit detection, eight mod routes. Drag a source onto any knob.
+- **Haunt modulation.** Four Wanderers (free or synced to the beat), an EVP follower, a spectral trigger, silence and hit detection, the level of the lows, mids and highs, MIDI note, velocity, mod wheel and pitch bend, eight mod routes. Drag a source onto any knob.
 - **Ritual.** Two 16-step patterns locked to the beat, as mod sources: draw them, then drag them onto any knob. Steps can skip by chance, the same way on every bounce, and roll with ratchets.
 - **Key input.** Let another track decide when Ghost haunts: its silences, its level and its hits.
 - **Manifest.** One knob that possesses everything, or only what you route it to.
 - **Five performance effects.** Banish, Possess, Grave Grab, Spirit Box and Rewind. Hold to engage, right-click to latch.
-- **87 factory presets.** All level-matched to within about 2 dB of the input. Click the preset name to search them.
+- **123 factory presets.** All level-matched to within about 2 dB of the input. Click the preset name to search them, star your favourites and filter by tag.
 - **Repeatable renders.** Every random choice is seeded from the timeline, so an exported bounce matches what you heard.
 - **Easy and Pro views.** Easy shows the essentials around a big Room. Pro shows every control.
 - **A/B compare with morph**, **MIDI learn**, MIDI-played pads, and a **light or dark theme** that follows Windows.
@@ -101,6 +108,10 @@ Switch views with **EASY / PRO** at the top of the window. Switching never chang
 | **Banshee** | A singing, vowel-shaped resonance: the sound talks (A-E-I-O-U), whispers or shrieks. |
 | **Wraith** | A reverse swell: a reverb that rises into every beat (or after every hit) and cuts off. No latency. |
 | **Doppelganger** | Your double: a detuned, delayed copy that drifts, wanders around the room and now and then answers late. |
+| **Knocker** | Knocks on the beat: on some slices of a 1/32 to 1/4 grid, the slice stutters, plays the slice before backwards, or replays it bent up or down. No latency. |
+| **Shade** | A frequency shifter: every frequency moves up or down by the same number of hertz, so the sound turns inharmonic and metallic. Through its feedback loop each echo shifts again, an endless rising or falling stairway. **Ring** mode is a ring modulator. No latency. |
+| **Medium** | A vocoder. Your input speaks through a chord of saws in the Key and Scale you set, or through the notes you play (MIDI), with a breath of noise (**Whisper**) for the consonants. No latency. |
+| **Limbo** | A drifting cloud of grains from the last moment you played. **Freeze** holds it as a drone that keeps moving. Some grains can sing an octave or a fifth away. No latency. |
 
 ### Body (everyday)
 
@@ -117,11 +128,13 @@ Switch views with **EASY / PRO** at the top of the window. Switching never chang
 | **Rigor** | Transient shaper: punch up or soften the hits, lengthen or tighten the tails. No latency. |
 | **Casket** | Compressor: glue a bus, punch a drum, or duck to the Key input (sidechain). No latency. |
 | **Grave** | 3-band EQ: a low shelf, a sweepable mid with a width, and a high shelf. No latency. |
+| **Hollow** | Tuned resonator: six ringing combs in your key and scale, or in the notes you play. No latency. |
 
 Every module has a **Feed** switch:
 - **Full** processes the whole signal.
 - **Transients** processes only the hits.
 - **Sustain** processes everything except the hits.
+- **M/S Mid** and **M/S Side**. *Mid*: the module hears only the centre (what is the same in both speakers), and the sides pass around it untouched. *Side*: the module hears only the sides, and only the side part of what it makes is kept, so the centre (kick, bass, lead vocal) is never touched. Reverb or a double on the sides only widens without washing out the middle; saturation on the mid only thickens the centre.
 - **Lows**, **Mids** and **Highs** process one band only. The rest of the sound passes around the module, time-aligned. When a slot's Feed is a band, **BANDS** appears beside the module name with the two split points (250 Hz and 2.5 kHz by default; drag left or right, double-click to reset). They are shared by every slot.
 
 For example, send the drum hits to Poltergeist and only the tails to Ectoplasm, or reverb only the highs and keep the low end dry. The three bands add back flat in level; like any crossover they shift the phase a little, so a band-fed module at Mix 0 is not quite the same as an empty slot.
@@ -200,7 +213,7 @@ Casket's panel shows its gain reduction as it works, and what it is listening to
 | Control | What it does |
 |---|---|
 | Low, Low Freq | A low shelf: -15 to +15 dB, from 20 Hz to 1 kHz |
-| Mid, Mid Freq, Mid Width | A bell: -15 to +15 dB, from 100 Hz to 10 kHz; Mid Width from wide to narrow |
+| Mid, Mid Freq, Mid Width | A bell: -15 to +15 dB, from 100 Hz to 10 kHz; Mid Width from wide (0.3) to narrow (8) |
 | High, High Freq | A high shelf: -15 to +15 dB, from 1 kHz to 20 kHz |
 | Output | -12 to +12 dB after the EQ |
 | Feed, Mix | As every module |
@@ -214,7 +227,89 @@ Click **PAINT** in Ectoplasm's panel to paint where it works. The view shows 32 
 - **Double-click** a band to reset it. **RESET** paints every band back to 100%; **INVERT** swaps painted and unpainted.
 - Click **PAINT** again to return to the knobs.
 
-The paint is saved in presets and projects. At 100% everywhere (the default), Ectoplasm sounds exactly. Presets: *Painted Mist*, *Spectral Air*.
+The paint is saved in presets and projects. At 100% everywhere (the default), Ectoplasm works across the whole spectrum. Presets: *Painted Mist*, *Spectral Air*.
+
+**Paint Sweep** slides the whole painted curve up or down, up to 4 octaves each way. It is a modulation target: drag RITUAL or a Wanderer onto it (it is in every knob's *Modulate with* menu and the Matrix as *Paint Sweep*) and the painted region moves through the spectrum. Presets: *Sweeping Mist*, *Ritual Spectrum*.
+
+### Hollow in detail
+
+| Control | What it does |
+|---|---|
+| Tuning | **Key:** six notes from Key, Scale and Register. **MIDI:** the notes you play (see below) |
+| Key | C to B |
+| Scale | Major, Minor (the default), Pentatonic, Minor Pentatonic, Octaves or Fifths: the chord the six combs ring at |
+| Register | Low, Mid or High: the octave of the root (C2, C3 or C4 for C) |
+| Decay | How long it rings (50 ms to 6 s) |
+| Brightness | Dark and woody to bright and metallic |
+| Spread | The six combs from the centre out to both sides |
+| Feed, Mix | As every module |
+
+**Playing it.** Set Tuning to **MIDI** and play notes into Ghost (in FL Studio, route your controller or a Piano Roll to Ghost; in other DAWs, send MIDI to Ghost's track). The latest six notes tune the combs, and the chord keeps ringing after you let go. Fewer than six notes are doubled an octave up. Notes 36 to 40 (C1 to E1) still play the five performance pads and are never Hollow notes. Until you play a note, Hollow rings in its Key. Retuning glides over 20 ms, so a new chord slides in. Presets: *Hollow Body*, *Tuned Drums*, *Haunted Strings*, *Played Resonance*, *Grave Resonance*, *Phantom Sitar*, *Bell Tower*.
+
+### Knocker in detail
+
+| Control | What it does |
+|---|---|
+| Grid | The slice length: 1/32, 1/16 (the default), 1/8 or 1/4, on your project's beat |
+| Density | How many slices knock (0: none, 100%: every one) |
+| Chaos | How varied the knocks are: the number of repeats, repeats that fade, bends that drop an octave |
+| Repeats | The most a stutter repeats (2 to 8). At Chaos 0 every stutter uses this many |
+| Reverse | How many of the knocks play the slice before backwards |
+| Pitch | How far a bent replay goes up or down (0 to 12 semitones). At 0 nothing bends |
+| Feed, Mix | As every module. At Mix 100% (the default) a knocking slice replaces the dry one |
+
+A **stutter** repeats the start of the slice; a **reverse** plays the slice before it backwards; a **bend** replays the slice before faster or slower. Which slices knock, and how, follows the Seed and the slice's place on the timeline: a loop knocks the same way each time round, and a bounce matches what you heard. Every repeat has short faded edges, so nothing clicks. Presets: *Knock Knock*, *Stutter Edit*, *Backwards Spirits*, *Tape Ghost Knocks*.
+
+**Hold and Tape Stop.**
+- **Hold** (a switch, also a mod target): from the next slice, Knocker repeats the slice you just heard, over and over, until you let go; at the next slice after that it is back to the live input. Drag **RITUAL** onto it for rhythmic holds (*Held Breath*), or MIDI-learn it.
+- **Tape Stop** (0 to 100%): how many of the knocks are tape stops, the slice slowing to a halt as it fades. Presets: *Tape Stop Knocks*, *Held Breath*.
+
+### Limbo in detail
+
+| Control | What it does |
+|---|---|
+| Freeze | Stops recording and holds the last second as a drone. It can be automated, MIDI-learned, or driven by a mod route (above half way it holds): drag **RITUAL** onto it for rhythmic holds |
+| Grain Size | 40 to 400 ms |
+| Density | Grains per second (4 to 40) |
+| Drift | How far the grains wander: in time (further back) and in pitch (up to a quarter tone) |
+| Voices | Unison, Octave Up, Octave Down, Fifth Up or Octaves (either) |
+| Voice Blend | How many grains play the voice (0: none) |
+| Spread | How wide the grains are panned |
+| Tone | The cloud's high cut |
+| Feed, Mix | As every module |
+
+Live, Limbo is a soft, smeared double of what you play, a few hundred milliseconds behind. Frozen, it keeps playing the held second for as long as you like, with its texture moving (Ectoplasm's Freeze is different: it holds a still spectrum). The grains follow the Seed and the timeline, so a bounce matches. Presets: *Limbo Drone*, *Ritual Freeze*, *Purgatory Choir*, *Octave Fog*.
+
+### Shade in detail
+
+| Control | What it does |
+|---|---|
+| Mode | **Shift** (a frequency shifter) or **Ring** (a ring modulator: both sidebands, the original gone) |
+| Direction | **Up**, **Down** or **Both** (left up, right down). Shift mode only |
+| Shift | 0.1 Hz to 2 kHz. A few hertz is a slow, phasey swirl; tens of hertz detune and clang; hundreds turn anything into bells |
+| Feedback | How much of the shifted echo goes round again. Each time round it shifts once more, so echoes climb (or sink) like a barber pole |
+| Delay | The echo time, 5 to 800 ms |
+| Tone | The feedback loop's high cut, so climbing echoes fade as they rise |
+| Spread | Left and right drift apart: their shifters start out of phase (Shift) or run at slightly different rates (Ring) |
+| Feed, Mix | As every module |
+
+The other sideband is about 49 dB down, so Shift Up really moves everything up (a 1 kHz tone shifted 100 Hz comes out at 1.1 kHz, not also at 900 Hz). Even at full Feedback the loop stays under control. Presets: *Endless Stairway*, *Sinking Voices*, *Ring of Bells*, *Haunted Detune*, *Bar-Locked Drift*.
+
+### Medium in detail
+
+| Control | What it does |
+|---|---|
+| Tuning | **Key** (the chord from Key, Scale and Register) or **MIDI** (the notes you play) |
+| Key, Scale, Register | The chord in Key mode: Major, Minor, Pentatonic, Minor Pentatonic, Octaves or Fifths, low, mid or high |
+| Bands | 12 (rough and robotic), 20 or 32 (clearer words) |
+| React | How fast the voice follows the input, 2 to 100 ms |
+| Whisper | Noise blended into the voice, so consonants and breath come through. At 100% it is all whisper |
+| Formant | Moves the voice's character up or down (up to 12 semitones) without changing the chord |
+| Brightness | Tilts the voice darker or brighter |
+| Spread | Pans the voice's bands across the stereo field |
+| Feed, Mix | As every module |
+
+Medium needs something to speak: with silence in, it is silent. Feed it a vocal, drums or a pad. **Playing it:** set Tuning to MIDI and play notes into Ghost (as Hollow). The latest notes make the chord; until you play one, Medium sings its Key. Notes 36 to 40 still play the performance pads. Presets: *Medium Seance*, *Played Medium*, *Whispering Medium*, *Robot Spirit*, *Side Medium*.
 
 ### Revenant in detail
 
@@ -234,7 +329,7 @@ The paint is saved in presets and projects. At 100% everywhere (the default), Ec
 
 ## Ritual
 
-Ritual is a 16-step pattern that moves any knob in time with the beat. It is a mod source like the Wanderers, but rhythmic instead of drifting. A second lane, **Ritual 2**, has its own pattern, rate and length. Open the **RITUAL** tab (Pro, next to Haunt):
+Ritual is a 16-step pattern that moves any knob in time with the beat. It is a mod source like the Wanderers, but rhythmic instead of drifting. A second lane, **Ritual 2**, with its own pattern, rate and length. Open the **RITUAL** tab (Pro, next to Haunt):
 
 - **LANE 1 / LANE 2** at the top choose the lane you see and draw (Ritual or Ritual 2). Each lane has its own chip, Rate, Steps, Glide and Swing.
 - **Draw the pattern.** Click or drag across the steps. Double-click a step to reset it. **RANDOM** draws a new pattern; **RESET** goes back to the default.
@@ -242,10 +337,54 @@ Ritual is a 16-step pattern that moves any knob in time with the beat. It is a m
 - **Rate** sets the step length (1/32 to 1 Bar). **Steps** sets the pattern length (1 to 16). **Swing** delays every second step. **Glide** slides from step to step instead of jumping.
 - **Polyrhythms:** give Ritual 2 a different length (it starts at 12 steps) and the two lanes drift against each other, meeting again every few bars.
 - **CHANCE** switches the grid to each step's chance. At 100% (the default) a step always plays. Lower, it is sometimes skipped and the last value holds, so a pattern varies without you drawing it again. **LEVEL** switches back. A step that can skip shows a small ring in the Level view.
+- **EUCLID** spreads a number of hits as evenly as they go over the lane's steps (3 in 8 is the tresillo, x..x..x.; 5 in 8 is x.xx.xx.), with **Rotate** to move them later. The lane changes as you drag, and the whole Euclid box is one undo step. It writes what the view shows: in **Level** the hits are 100% and the rests 0%; in **Chance** the hits always play and the rests never do; in **Ratchet** the hits roll (2 pulses).
+- **COPY** and **PASTE** copy a whole lane (steps, chances, ratchets, Rate, Steps, Glide and Swing) onto the other one, for a variation to start from.
 - **RATCHET** switches the grid to each step's ratchets: drag a step up for 2, 3 or 4 pulses within it, for rolls and stutters. A ratcheted step pulses between its value and zero, and shows small ticks in the Level view.
 - The playing step lights up (outlined while it is skipped), and a line shows where the source is right now.
 
 Ritual counts its steps from the start of your project's timeline, so a bounce matches playback, and with 16 steps of 1/16 (or any pattern that fills whole bars) every bar starts on step 1. Which steps skip is worked out from the step's place on the timeline and the **Seed**, so the same steps skip on every pass and in every bounce, from any start point. **RESEED** gives new skips. Presets: the **Rituals** category, and *Rigor Mortis*.
+
+## Scenes
+
+Scenes hold up to eight whole sounds in your project and switch between them in time with the music: for drops, verses and choruses, or a live set.
+
+- **SCENES** tab (Pro): eight pads. **Click an empty pad** to store the sound you hear. **Click a stored pad** to switch to it. **Right-click** a pad to store over it or clear it. In **Easy**, the same eight Scenes are numbered buttons beside *Slot Mix*.
+- **When:** *Switch now*, *On the next beat* or *On the next bar* (the default). The pad blinks until the switch. Ghost makes the switch itself, exactly on the beat, so it is in time in every DAW.
+- **Morph:** *off*, or over 1/4, 1/2, 1 bar or 2 bars: the knobs glide to the new Scene. When a Scene changes modules or switches, those change at the start through the same short fade as a preset (it never clicks); with Morph off, the knobs take a 10 ms glide.
+- **From your DAW:** the **Scene** parameter (1 to 8) switches Scenes, so you can draw them in an automation lane. 0 does nothing.
+- With the transport stopped, a switch happens at once.
+- Scenes are saved with your project (not in presets).
+- **Copy and swap:** right-click a stored pad for **Copy Scene N to** and **Swap Scene N with**. Swapping with an empty pad moves the Scene there. Both are undo steps.
+
+### Scene Morph
+
+![Scene Morph](images/ghost-scenemorph.png)
+
+Click **XY MORPH** (top right of the Scenes tab) for an XY pad with a Scene in each corner. Choose the four corners' Scenes on the right (Scenes 1 to 4 to start), switch **MORPH ON**, and drag the dot:
+- **Knobs blend** between the four corners, each by how close the dot is (half way between two corners is half way along each knob).
+- **Modules and switches** come from the nearest corner. When that changes, they change through the same short fade as a preset, so it never clicks (a little hysteresis stops a dot resting on a midline from flickering).
+- **Scene Morph X** and **Y** are host parameters and mod targets: automate them, or drag a Wanderer, Ritual or the **MOD** chip (the mod wheel) onto them in the Matrix. The ring on the pad is where you put the dot; the filled dot is where the sound is, with its modulation.
+- **MORPH OFF** writes the morphed sound into the controls (one undo step), so it stays as you hear it. Recalling a Scene switches Morph off.
+- While Morph plays, the host's parameters keep their own values (the morph sits on top), as a Scene does until it is taken.
+- Different from the **Spirit Board**, which morphs four captured *knob* settings within the current chain: Scene Morph blends whole Scenes, modules included. The host's parameters show a Scene's values a moment after Ghost starts playing it.
+
+## Solo and Delta
+
+![Medium soloed in slot 1, with the Listening banner](images/ghost-medium.png)
+
+Each module panel has **SOLO** and **DELTA** beside **DICE** and **BYPASS**.
+- **SOLO** plays only that slot's output, fully wet, so you hear exactly what it makes.
+- **DELTA** plays only what the slot adds: its output minus what went into it. A slot at Mix 0 is silent.
+- One slot at a time. While you listen, the chain strip shows **LISTENING: SLOT N**; click it, or the lit button, to stop. Switching in and out fades over 10 ms, so it never clicks.
+- They are for listening only: never saved with a project or preset, and a bounce is never soloed unless you leave it on while exporting.
+
+## Undo and Redo
+
+**UNDO** and **REDO** (in the chain strip) step back and forward through your edits: knob moves, module changes, Ritual and paint drawing, presets, Scenes, Conjure, Mutate and Dice, 64 steps deep. **Ctrl+Z** undoes and **Ctrl+Shift+Z** or **Ctrl+Y** redoes, when your DAW passes the keys to Ghost's window. Host automation, modulation and MIDI-learned controllers are not edits, so they never fill the history. A/B switching is not an undo step (it is its own compare). The history lasts until you close the project.
+
+**History:** right-click **UNDO** for the list of steps, newest first, each named (*Hollow Decay*, *Preset: Bell Tower*, *Scene 3*, *Euclid (lane 1)*, *Conjure*...). Pick one to go back that far in one move. Right-click **REDO** for the steps ahead.
+
+**DICE** gives the module fresh settings, as Conjure would draw them (in the chosen Style), and keeps the sound's level. Nothing else changes. Undo takes it back.
 
 ## Conjure
 
@@ -256,7 +395,8 @@ Ritual counts its steps from the start of your project's timeline, so a bounce m
 - **Lock a slot** to keep it exactly as it is: right-click a slot (or click it, in Easy) and choose **Lock for Conjure**. A padlock appears on the slot. The lock moves with the module when you reorder the chain.
 - **Style** (the menu to the left of CONJURE) steers the draw: **Any**, **Haunted** (spectral, granular and reverb), **Lo-Fi** (saturation, old radios, tape), **Ambient** (long washes, wetter), **Rhythmic** (gates, pumps and transients, moved by Ritual) or **Vocal** (Banshee, formant-true pitch, plates). A Style leans the odds; any module can still turn up.
 - **MUTATE** nudges the sound you have instead of replacing it: every unlocked control moves a little, and so do the modulation depths and the Ritual steps that drive them. The chain, the locked slots and the Spirit Board corners stay. Its level is matched to the sound before. Click again to keep wandering. **Right-click MUTATE** to choose how far: **Subtle**, **Medium** (the default) or **Wild**.
-- **UNDO** steps back through the last 16 sounds, conjured or mutated.
+- **Favourites** (Style) starts from one of your starred presets (star them in the preset search box) and gives it a Medium Mutate, matched to the preset's level. Locked slots stay. With nothing starred it draws as Any. **DICE** in this Style takes the module's settings from a starred preset that uses that module.
+- **UNDO** steps back, as for any edit (see *Undo and Redo*).
 
 Every conjured sound is level-safe. Ghost test-plays it in the background, sets its Output so it sits within about 2 dB of your input, and checks that it stays under 0 dBFS and falls quiet after you stop. Feedback stays well clear of runaway, Freeze is never switched on, and Quality and Oversampling are left as you set them. The change fades like a preset change, so it never clicks.
 
@@ -282,19 +422,21 @@ Ghost has an optional second input, **Key (Sidechain)**. It is off until your DA
 | DAW | How |
 |---|---|
 | FL Studio | Route the source track's mixer insert to Ghost's track with **Sidechain to this track**. In Ghost's wrapper (cog > **Processing**), set the sidechain input to that track. |
-| Serato Studio | Serato Studio 2.1.2 and later can feed a deck or pad into a plugin's sidechain input. Choose the deck or pad as Ghost's sidechain source. |
+| Serato Studio | Serato Studio 2.1.2 and later can feed a deck or pad into a plug-in's sidechain input. Choose the deck or pad as Ghost's sidechain source. |
 | Ableton Live | Show Ghost's device I/O (the triangle in its title bar) and set **Sidechain** to the source track. |
 | Reaper | Open Ghost's pin connector and send the source track to inputs 3/4. |
-| Studio One, Bitwig, Cubase | Use the plugin's sidechain selector and choose the source track. |
+| Studio One, Bitwig, Cubase | Use the plug-in's sidechain selector and choose the source track. |
 
 ## Playing the interface
 
 **Easy and Pro**
 
+![Ghost, Pro view](images/ghost-main.png)
+
 Switch views with **EASY / PRO** at the top right. A new instance opens in Easy. The choice is saved with your project, is not automatable and is never stored in a preset.
 
-- **Easy:** a larger Room, Manifest and the five special FX, one **Mix** knob per slot, the chain and the output. Clicking a chain slot opens its module menu.
-- **Pro:** everything. The selected module's full panel, the Spirit Board, Haunt, Ritual and the Matrix, around a smaller Room.
+- **Easy:** a larger Room, Manifest and the five special FX, one **Mix** knob per slot, the eight Scenes, the chain and the output. Clicking a chain slot opens its module menu.
+- **Pro:** everything. The selected module's full panel, the Spirit Board, Haunt, Ritual, Scenes and the Matrix, around a smaller Room.
 
 **The Room**
 - Drag the wisp left and right to pan the processed sound. Drag it up to push it into the distance.
@@ -313,6 +455,7 @@ Switch views with **EASY / PRO** at the top right. A new instance opens in Easy.
 **Haunt**
 - Drag any source chip onto any knob to modulate it. The knob shows a coloured ring for each route and a dot where it is right now.
 - The Wanderers drift smoothly and never repeat. *Nerve* adds jitter.
+- **Sync**, under the scope: *Free (Hz)* (Speed in hertz) or one cycle per 1/16 up to 8 bars. Synced, a Wanderer is locked to your project's beat: it is in the same place every time the loop comes round, at any tempo, and a bounce matches. On a loop jump or seek it glides to its new place in about 15 ms instead of jumping.
 - The EVP follower tracks loudness (its inverse is loud in the gaps). The Spectral trigger listens to one frequency band. *Silence* is high when the room is empty, and *Hit* pulses on transients.
 - Right-click any knob for *Modulate with*, *Remove* and *Reset*.
 
@@ -323,7 +466,7 @@ Switch views with **EASY / PRO** at the top right. A new instance opens in Easy.
 - In Pro, click a slot to edit it. Click its name again (or right-click) to change the module. In Easy, a click opens the module menu.
 - Drag a slot onto another to reorder. The dot bypasses the slot.
 - **Seance / Parallel** (top right of the strip) chooses the routing.
-- **Style**, **CONJURE**, **MUTATE** and **UNDO** sit next to them, in Easy and Pro. See *Conjure* above.
+- **Style**, **CONJURE**, **MUTATE**, **UNDO** and **REDO** sit next to them, in Easy and Pro. See *Conjure* and *Undo and Redo* above.
 - A Casket slot shows its gain reduction as a small bar along its bottom edge, in Easy and Pro.
 
 **Manifest and special FX**
@@ -347,10 +490,14 @@ Switch views with **EASY / PRO** at the top right. A new instance opens in Easy.
 **MIDI**
 - **MIDI learn:** right-click any knob or switch, choose **MIDI Learn**, then move a knob or fader on your controller. Right-click again to **Forget** it. One controller drives one control, and learned moves are recorded as normal automation.
 - **Pads from notes:** notes 36 to 40 (C1 to E1 in most DAWs, any channel) hold Banish, Possess, Grave Grab, Spirit Box and Rewind. The pad lights while its note is held.
+- **On the sample:** every note, pad, mod wheel and pitch bend now acts on its exact sample, not at the start of the audio block it arrived in, so played and drawn MIDI is tight at any buffer size.
+- **MIDI sources:** the **NOTE**, **VEL**, **MOD** and **BEND** chips (Haunt) follow the last note you played (low to high), its velocity (held until the next note), the mod wheel (CC 1) and pitch bend (centre is half way; route it bipolar). Drag them onto any knob, as any source. Pad notes (36 to 40) do not count as notes. A learned mod wheel still drives its control too. Presets: *Mod Wheel Haunting* (the wheel is Manifest), *Velocity Shroud*.
 - The MIDI map is saved with your project. **Settings > Forget all MIDI mappings** clears it.
-- In FL Studio, route your controller to Ghost's MIDI input (or play it from a Piano Roll). In Ableton Live, send MIDI to Ghost's track. In Serato Studio, use the mouse or automation.
+- In FL Studio, route your controller to Ghost's MIDI input (or play it from a Piano Roll). In Serato Studio and Ableton Live, send MIDI to Ghost's track.
 
 **Settings**
+
+![Ghost, light theme](images/ghost-light.png)
 
 - **Theme:** Follow system (the default), Dark or Light. Your choice applies to every Ghost window. The Room and the Spirit Board stay dark in both themes, like a screen.
 - Reduced motion (lower CPU), window size and, on Windows, optional GPU rendering. Software rendering is the default because it behaves the same in every host.
@@ -370,11 +517,11 @@ Presets are organised into these categories:
 - **Keyed**
 - **Rituals**
 
-*Reverse Swell*, *Double Tracker*, *Grit in the Middle* (Everyday); *Rising Dead* (Demonic Possession); *Breath of the Dead* (Combos); *Doppelganger Vocal* (Electronic Voice Phenomena); *Someone Behind You* (Revenants); *Haunted Highs*, *Painted Mist*, *Spectral Air* (Ectoplasm); *Ratchet Gate*, *Stutter Swell* (Rituals).
+![Preset search with tag chips](images/ghost-tags.png)
 
-*Glue Bus*, *Kick Duck*, *Vocal Polish*, *Dusty Breaks* (Everyday); *Coffin Crush*, *Grave Robber* (Combos); *Telephone From Beyond*, *Choir in a Box* (Electronic Voice Phenomena); *Ritual Wah*, *Polyrhythm Seance*, *Broken Ritual*, *Random Throws* (Rituals). *Kick Duck* expects a kick on the Key input; without one it compresses Ghost's own input.
+**Tags.** Every preset carries tags for what it does: *Dark*, *Bright*, *Wide*, *Rhythmic*, *Ambient*, *Vocal*, *Lo-Fi*, *Metallic*, *Tuned*, *Subtle*, *Extreme*. In the search box, click tag chips to show only presets with all the chosen tags (typing a tag word works too); each result shows its tags. The tags come from the sound itself (its modules and a few settings), so your own presets get them too.
 
-*Ritual Filter Gate*, *Ritual Vowels*, *Possessed Panning*, *Gliding Seance* (Rituals); *Banshee Choir*, *Whispering Walls* (Electronic Voice Phenomena); *Banshee Wail*, *Demon Throat* (Demonic Possession); *Punch Drums*, *Tight Room*, *Long Tails* (Everyday); *Rigor Mortis* (Combos).
+**Favourites.** In the search box, click the star beside a preset to make it a favourite, and **FAVOURITES** to show only those. Favourites are yours: they apply in every project and every Ghost.
 
 **Finding a preset.** Click the preset name to open the search box. Type part of a name or a category (*ritual*, *vocal*, *everyday reverse*): every word must match. One click on a result plays it, so you can audition; **Enter** loads the selected one and closes; the arrow keys move through the results. **Right-click** the preset name for the category menu. The arrows beside the name step through the list. A preset holds the sound only: every parameter and the Spirit Board corners. The view, the MIDI map and the A/B slots stay with your project. **Save** stores your own presets as `.ghostpreset` files in:
 
@@ -388,7 +535,8 @@ FL Studio and other hosts also see the factory presets as the plugin's program l
 |---|---|
 | Ghost does not appear | Rescan your plugins, and check that your DAW scans `C:\Program Files\Common Files\VST3` |
 | Windows blocks the installer | Choose **More info > Run anyway** |
-| You hear no change | Check that the plugin is not bypassed in your DAW, and that the wet or mix amount is above zero |
+| You hear no change | Check that the plugin is not bypassed in your DAW, that the wet or mix amount is above zero, and that no slot is left on **SOLO** or **DELTA** |
+| Medium is silent | Medium needs an input to speak through; in MIDI tuning it sings once you play a note |
 | The sidechain does nothing | Check the routing for your DAW, and that the source track is playing |
 | MIDI does nothing | Your DAW must send MIDI to the plugin. In FL Studio, match the MIDI input port in the plugin wrapper (cog > **Settings**) to your controller. Serato Studio does not send MIDI to effects |
 

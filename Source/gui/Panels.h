@@ -25,6 +25,7 @@ private:
     juce::OwnedArray<ModChip> chips;
     juce::OwnedArray<juce::TextButton> wanderTabs;
     juce::OwnedArray<ParamKnob> wanderKnobs, sourceKnobs;
+    std::unique_ptr<ParamCombo> wanderSync;   // 1.8
     ParamCombo detect;                 // 1.2: Detect From (Input / Key)
     int shownKeyState = -1, shownKeyDb = 0;
     int selected = 0;
@@ -235,6 +236,8 @@ private:
     std::unique_ptr<SpectralPaintView> paintView;    // 1.5 (Ectoplasm)
     juce::TextButton paintButton { "PAINT" };
     juce::TextButton diceButton { "DICE" };          // 1.6: re-roll this module
+    juce::TextButton soloButton { "SOLO" }, deltaButton { "DELTA" };   // 1.8: listen to this slot
+    int shownListen = -2;
     bool painting = false, shownSplit = false;
     juce::OwnedArray<juce::Component> controls;
     juce::Array<ParamKnob*> knobs;
@@ -276,6 +279,8 @@ private:
     ConjureButton mutate { "MUTATE" };          // 1.4: a click nudges the sound; a right-click picks how far
     juce::ComboBox style;                       // 1.4: what Conjure leans towards
     ConjureButton undo { "UNDO" }, redo { "REDO" };      // 1.6: every edit; 1.7: right-click for the history
+    juce::TextButton listenBanner;                       // 1.8: "LISTENING: SLOT 2 SOLO" (click to stop)
+    int shownListening = -2;
     void showHistory (bool redoSide);
     void showConjureMenu();
     void showMutateMenu();

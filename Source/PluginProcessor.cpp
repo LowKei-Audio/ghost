@@ -175,36 +175,42 @@ void GhostProcessor::crossfade (juce::AudioBuffer<float>& buffer, bool towardsDr
 
 void GhostProcessor::handleMidi (const juce::MidiBuffer& midi, bool playPads)
 {
-    // Notes 36-40 (C1 to E1 in most DAWs, any channel) hold the five pads.
+    // Notes 36-40 (C1 to E1 in most DAWs, any channel) hold the five pads; every other note
+    // tunes Hollow and Medium and sets the Note and Velocity sources. 1.8: they reach the
+    // engine with their place in the block and take effect at that exact sample.
+    using K = Engine::MidiKind;
     constexpr int kFirstPadNote = 36;
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
+        const int at = meta.samplePosition;
         if (m.isController())
         {
             midiLearn.handleCc (m.getControllerNumber(), m.getControllerValue());
             if (m.getControllerNumber() == 1)   // 1.7: the Mod Wheel source
-                engine.midiModWheel01.store ((float) m.getControllerValue() / 127.0f, std::memory_order_relaxed);
+            {
+                if (playPads) engine.queueMidi (at, K::ModWheel, 1, (float) m.getControllerValue() / 127.0f);
+                else engine.midiModWheel01.store ((float) m.getControllerValue() / 127.0f, std::memory_order_relaxed);
+            }
         }
         else if (m.isPitchWheel())              // 1.7: the Pitch Bend source (0.5 is centre)
-            engine.midiBend01.store ((float) m.getPitchWheelValue() / 16383.0f, std::memory_order_relaxed);
+        {
+            if (playPads) engine.queueMidi (at, K::Bend, 0, (float) m.getPitchWheelValue() / 16383.0f);
+            else engine.midiBend01.store ((float) m.getPitchWheelValue() / 16383.0f, std::memory_order_relaxed);
+        }
         else if (playPads && (m.isNoteOn() || m.isNoteOff()))
         {
             const int pad = m.getNoteNumber() - kFirstPadNote;
             if (juce::isPositiveAndBelow (pad, (int) Engine::kNumMidiPads))
-                engine.midiPads[(size_t) pad].store (m.isNoteOn(), std::memory_order_relaxed);
+                engine.queueMidi (at, K::Pad, pad, m.isNoteOn() ? 1.0f : 0.0f);
             else
-            {
-                engine.hollowNote (m.getNoteNumber(), m.isNoteOn());   // 1.6: every other note tunes Hollow (MIDI)
-                if (m.isNoteOn())   // 1.7: the Note and Velocity sources (held after release)
-                {
-                    engine.midiNote01.store ((float) m.getNoteNumber() / 127.0f, std::memory_order_relaxed);
-                    engine.midiVelocity01.store (m.getFloatVelocity(), std::memory_order_relaxed);
-                }
-            }
+                engine.queueMidi (at, K::Note, m.getNoteNumber(), m.isNoteOn() ? juce::jmax (1.0e-3f, m.getFloatVelocity()) : 0.0f);
         }
         else if (m.isAllNotesOff() || m.isAllSoundOff())
-            for (auto& p : engine.midiPads) p.store (false, std::memory_order_relaxed);
+        {
+            if (playPads) engine.queueMidi (at, K::AllOff, 0, 0.0f);
+            else for (auto& p : engine.midiPads) p.store (false, std::memory_order_relaxed);
+        }
     }
 }
 
@@ -656,6 +662,34 @@ void GhostProcessor::clearScene (int k)
     syncMorphCorners();
 }
 
+// ---- 1.8: Scene copy and swap ----------------------------------------------------------
+void GhostProcessor::copyScene (int from, int to)
+{
+    if (! juce::isPositiveAndBelow (from, kNumScenes) || ! juce::isPositiveAndBelow (to, kNumScenes) || from == to) return;
+    {
+        const juce::ScopedLock sl (sessionLock);
+        if (scenes[(size_t) from].empty()) return;
+        scenes[(size_t) to] = scenes[(size_t) from];
+        sceneNames[(size_t) to] = sceneNames[(size_t) from];
+        ++scenesVersion;
+    }
+    syncMorphCorners();
+}
+
+void GhostProcessor::swapScenes (int a, int b)
+{
+    if (! juce::isPositiveAndBelow (a, kNumScenes) || ! juce::isPositiveAndBelow (b, kNumScenes) || a == b) return;
+    {
+        const juce::ScopedLock sl (sessionLock);
+        std::swap (scenes[(size_t) a], scenes[(size_t) b]);
+        std::swap (sceneNames[(size_t) a], sceneNames[(size_t) b]);
+        const int act = activeSceneIdx.load();   // the lit pad follows its Scene
+        if (act == a) activeSceneIdx = b; else if (act == b) activeSceneIdx = a;
+        ++scenesVersion;
+    }
+    syncMorphCorners();
+}
+
 // ---- 1.7: Scene Morph -------------------------------------------------------------------
 void GhostProcessor::syncMorphCorners()
 {
@@ -927,6 +961,23 @@ juce::ValueTree GhostProcessor::soundTree()
     auto tree = state.copyState();
     for (auto* tag : { "OUIJA", "UI", "MIDIMAP", "COMPARE", "SCENES" })   // 1.6: Scenes stay with the session
         tree.removeChild (tree.getChildWithName (tag), nullptr);
+    // 1.8: save each value as the one a reload lands on. APVTS reloads a plain value
+    // through the 0..1 range; on a skewed range a float can come back a hair different
+    // (786.74292 -> 786.74323 Hz), so a save, load and save again was not byte-identical
+    // (clap-validator's binary state check). Iterate to the round trip's fixed point.
+    for (auto child : tree)
+        if (child.hasType ("PARAM"))
+            if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (state.getParameter (child.getProperty ("id").toString())))
+            {
+                float v = (float) child.getProperty ("value");
+                for (int k = 0; k < 4; ++k)
+                {
+                    const float next = prm->convertFrom0to1 (prm->convertTo0to1 (v));
+                    if (next == v) break;
+                    v = next;
+                }
+                child.setProperty ("value", v, nullptr);
+            }
     tree.appendChild (cornersToTree(), nullptr);
     tree.setProperty ("presetName", getPresetName(), nullptr);
     tree.setProperty ("version", JucePlugin_VersionString, nullptr);

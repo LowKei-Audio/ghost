@@ -37,6 +37,8 @@ const ModuleInfo kModules[MT_Count] = {
     { "Hollow",      false, "Tuned resonator: the sound rings in your key, or in the notes you play." },
     { "Knocker",     true,  "Knocks on the beat: slices repeat, reverse or bend, sometimes, on the grid." },
     { "Limbo",       true,  "A drifting cloud of grains from the last moment; Freeze holds it as a drone." },
+    { "Shade",       true,  "Shifts every frequency up or down: endless rising echoes, or ring-modulated metal." },
+    { "Medium",      true,  "A vocoder: your sound speaks through a chord, from robot to choir to whisper." },
 };
 
 juce::String trimFloat (float v, int decimals)
@@ -127,6 +129,10 @@ const std::vector<int>& paramsForModule (int type)
         for (int i = 0; i < NUM_PARAMS; ++i)
             if (kSpecs[i].module > 0)
                 l[(size_t) kSpecs[i].module].push_back (i);
+        // 1.8: Knocker's Hold and Tape Stop came after its Mix; Mix stays the last knob.
+        auto& kn = l[(size_t) MT_Knocker];
+        kn.erase (std::remove (kn.begin(), kn.end(), (int) KN_MIX), kn.end());
+        kn.push_back (KN_MIX);
         return l;
     }();
     return lists[(size_t) juce::jlimit (0, (int) MT_Count - 1, type)];
@@ -195,10 +201,12 @@ juce::String formatValue (int pid, float v, int)
     // and the text always parses back to the same text.
     if (unit == "Hz")
         return v >= 999.5f ? trimFloat (v / 1000.0f, 2) + " kHz"
-                            : (v < 10.0f ? trimFloat (v, 2) : juce::String ((int) std::lround (v))) + " Hz";
+                            : (v < 9.995f ? trimFloat (v, 2) : juce::String ((int) std::lround (v))) + " Hz";
     if (unit == "ms")
+        // 1.8: the decimal goes by the rounded value (9.97 shows "10 ms", not "10.0 ms"),
+        // so the text parses back to the same text.
         return v >= 999.5f ? trimFloat (v / 1000.0f, 2) + " s"
-                            : (v < 10.0f ? trimFloat (v, 1) : juce::String ((int) std::lround (v))) + " ms";
+                            : (v < 9.95f ? trimFloat (v, 1) : juce::String ((int) std::lround (v))) + " ms";
     if (unit == "s")   return trimFloat (v, 2) + " s";
     if (unit == "st")  return (v > 0.05f ? "+" : "") + trimFloat (v, 1) + " st";
     if (unit == "x")   return trimFloat (v, 1) + "x";

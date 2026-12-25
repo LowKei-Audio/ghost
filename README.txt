@@ -30,10 +30,16 @@ because both use the file name Ghost.vst3.
 
 At a glance
 
--   23 modules in an 8-slot chain. Eleven haunted "Spirit" modules plus twelve everyday "Body"
+-   25 modules in an 8-slot chain. Thirteen haunted "Spirit" modules plus twelve everyday "Body"
     effects. Load any module into any slot; empty and bypassed slots cost no CPU.
 -   Wraith and Doppelganger (new in 1.5). A reverse swell that rises into every beat and cuts off,
     and a drifting, detuned double that wanders the room and sometimes answers late.
+-   Shade and Medium (new in 1.8). A frequency shifter and ring modulator with a feedback loop that
+    climbs or sinks forever, and a vocoder that makes anything you feed it sing a chord in your key,
+    or the notes you play.
+-   Solo and Delta (new in 1.8). Hear one slot on its own, or only what it adds, with one click.
+-   Knocker Hold and Tape Stop, Wanderer Sync, preset tags, Scene copy and swap (new in 1.8), and
+    MIDI that lands on its exact sample.
 -   Knocker and Limbo (new in 1.7). Slices that stutter, reverse or bend on the beat, and a drifting
     cloud of grains that Freeze holds as a drone.
 -   Scene Morph (new in 1.7). An XY pad that blends four Scenes: drag it, automate it, or let a
@@ -60,9 +66,10 @@ At a glance
 -   The Room. Drag or fling the wisp to place the sound in space. Hold the mist to freeze the
     moment.
 -   Spirit Board. Morph between four captured sounds with a planchette, or let the spirits move it.
--   Haunt modulation. Four Wanderers, an EVP follower, a spectral trigger, silence and hit
-    detection, the level of the lows, mids and highs (new in 1.6), MIDI note, velocity, mod wheel
-    and pitch bend (new in 1.7), eight mod routes. Drag a source onto any knob.
+-   Haunt modulation. Four Wanderers (free or synced to the beat, new in 1.8), an EVP follower, a
+    spectral trigger, silence and hit detection, the level of the lows, mids and highs (new in 1.6),
+    MIDI note, velocity, mod wheel and pitch bend (new in 1.7), eight mod routes. Drag a source onto
+    any knob.
 -   Ritual (new in 1.3; a second lane and step Chance new in 1.4). Two 16-step patterns locked to
     the beat, as mod sources: draw them, then drag them onto any knob. Steps can skip by chance, the
     same way on every bounce, and roll with ratchets (new in 1.5).
@@ -71,8 +78,8 @@ At a glance
 -   Manifest. One knob that possesses everything, or only what you route it to.
 -   Five performance effects. Banish, Possess, Grave Grab, Spirit Box and Rewind. Hold to engage,
     right-click to latch.
--   111 factory presets. All level-matched to within about 2 dB of the input. Click the preset name
-    to search them (new in 1.5) and star your favourites (new in 1.6).
+-   123 factory presets. All level-matched to within about 2 dB of the input. Click the preset name
+    to search them (new in 1.5), star your favourites (new in 1.6) and filter by tag (new in 1.8).
 -   Repeatable renders. Every random choice is seeded from the timeline, so an exported bounce
     matches what you heard.
 -   Easy and Pro views. Easy shows the essentials around a big Room. Pro shows every control.
@@ -86,7 +93,7 @@ The modules
 Spirit (haunted)
 
   Module         What it does
-  -------------- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  -------------- --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
   Ectoplasm      Spectral freeze and smear. Haunt Silence keeps it short while you play and lets it bloom when you stop. Eco, HQ and Low Latency quality.
   Apparition     Granular pitch shadows quantised to a scale. Reverse probability, scatter and feedback. Formant mode detects the pitch and keeps vocals natural when shifted.
   Phantasm       Through-zero flanger and asymmetric phaser. Pass-Through walks the sound past and through the listener.
@@ -97,6 +104,8 @@ Spirit (haunted)
   Wraith         New in 1.5. A reverse swell: a reverb that rises into every beat (or after every hit) and cuts off. No latency.
   Doppelganger   New in 1.5. Your double: a detuned, delayed copy that drifts, wanders around the room and now and then answers late.
   Knocker        New in 1.7. Knocks on the beat: on some slices of a 1/32 to 1/4 grid, the slice stutters, plays the slice before backwards, or replays it bent up or down. No latency.
+  Shade          New in 1.8. A frequency shifter: every frequency moves up or down by the same number of hertz, so the sound turns inharmonic and metallic. Through its feedback loop each echo shifts again, an endless rising or falling stairway. Ring mode is a ring modulator. No latency.
+  Medium         New in 1.8. A vocoder. Your input speaks through a chord of saws in the Key and Scale you set, or through the notes you play (MIDI), with a breath of noise (Whisper) for the consonants. No latency.
   Limbo          New in 1.7. A drifting cloud of grains from the last moment you played. Freeze holds it as a drone that keeps moving. Some grains can sing an octave or a fifth away. No latency.
 
 Body (everyday)
@@ -284,6 +293,14 @@ slice's place on the timeline: a loop knocks the same way each time round, and a
 you heard. Every repeat has short faded edges, so nothing clicks. Presets: Knock Knock, Stutter
 Edit, Backwards Spirits, Tape Ghost Knocks.
 
+Hold and Tape Stop (new in 1.8).
+
+-   Hold (a switch, also a mod target): from the next slice, Knocker repeats the slice you just
+    heard, over and over, until you let go; at the next slice after that it is back to the live
+    input. Drag RITUAL onto it for rhythmic holds (Held Breath), or MIDI-learn it.
+-   Tape Stop (0 to 100%): how many of the knocks are tape stops, the slice slowing to a halt as it
+    fades. Presets: Tape Stop Knocks, Held Breath.
+
 Limbo in detail (new in 1.7)
 
   Control       What it does
@@ -302,6 +319,42 @@ Live, Limbo is a soft, smeared double of what you play, a few hundred millisecon
 it keeps playing the held second for as long as you like, with its texture moving (Ectoplasm's
 Freeze is different: it holds a still spectrum). The grains follow the Seed and the timeline, so a
 bounce matches. Presets: Limbo Drone, Ritual Freeze, Purgatory Choir, Octave Fog.
+
+Shade in detail (new in 1.8)
+
+  Control     What it does
+  ----------- ----------------------------------------------------------------------------------------------------------------------------------
+  Mode        Shift (a frequency shifter) or Ring (a ring modulator: both sidebands, the original gone)
+  Direction   Up, Down or Both (left up, right down). Shift mode only
+  Shift       0.1 Hz to 2 kHz. A few hertz is a slow, phasey swirl; tens of hertz detune and clang; hundreds turn anything into bells
+  Feedback    How much of the shifted echo goes round again. Each time round it shifts once more, so echoes climb (or sink) like a barber pole
+  Delay       The echo time, 5 to 800 ms
+  Tone        The feedback loop's high cut, so climbing echoes fade as they rise
+  Spread      Left and right drift apart: their shifters start out of phase (Shift) or run at slightly different rates (Ring)
+  Feed, Mix   As every module
+
+The other sideband is about 49 dB down, so Shift Up really moves everything up (a 1 kHz tone shifted
+100 Hz comes out at 1.1 kHz, not also at 900 Hz). Even at full Feedback the loop stays under
+control. Presets: Endless Stairway, Sinking Voices, Ring of Bells, Haunted Detune, Bar-Locked Drift.
+
+Medium in detail (new in 1.8)
+
+  Control                What it does
+  ---------------------- --------------------------------------------------------------------------------------------------------
+  Tuning                 Key (the chord from Key, Scale and Register) or MIDI (the notes you play)
+  Key, Scale, Register   The chord in Key mode: Major, Minor, Pentatonic, Minor Pentatonic, Octaves or Fifths, low, mid or high
+  Bands                  12 (rough and robotic), 20 or 32 (clearer words)
+  React                  How fast the voice follows the input, 2 to 100 ms
+  Whisper                Noise blended into the voice, so consonants and breath come through. At 100% it is all whisper
+  Formant                Moves the voice's character up or down (up to 12 semitones) without changing the chord
+  Brightness             Tilts the voice darker or brighter
+  Spread                 Pans the voice's bands across the stereo field
+  Feed, Mix              As every module
+
+Medium needs something to speak: with silence in, it is silent. Feed it a vocal, drums or a pad.
+Playing it: set Tuning to MIDI and play notes into Ghost (as Hollow). The latest notes make the
+chord; until you play one, Medium sings its Key. Notes 36 to 40 still play the performance pads.
+Presets: Medium Seance, Played Medium, Whispering Medium, Robot Spirit, Side Medium.
 
 Revenant in detail
 
@@ -381,6 +434,8 @@ for drops, verses and choruses, or a live set.
     automation lane. 0 does nothing.
 -   With the transport stopped, a switch happens at once.
 -   Scenes are saved with your project (not in presets).
+-   Copy and swap (new in 1.8): right-click a stored pad for Copy Scene N to and Swap Scene N with.
+    Swapping with an empty pad moves the Scene there. Both are undo steps.
 
 Scene Morph (new in 1.7)
 
@@ -404,6 +459,22 @@ four corners' Scenes on the right (Scenes 1 to 4 to start), switch MORPH ON, and
 -   Different from the Spirit Board, which morphs four captured knob settings within the current
     chain: Scene Morph blends whole Scenes, modules included. The host's parameters show a Scene's
     values a moment after Ghost starts playing it.
+
+----------------------------------------------------------------------------------------------------
+
+Solo and Delta (new in 1.8)
+
+[Medium soloed in slot 1, with the Listening banner]
+
+Each module panel has SOLO and DELTA beside DICE and BYPASS.
+
+-   SOLO plays only that slot's output, fully wet, so you hear exactly what it makes.
+-   DELTA plays only what the slot adds: its output minus what went into it. A slot at Mix 0 is
+    silent.
+-   One slot at a time. While you listen, the chain strip shows LISTENING: SLOT N; click it, or the
+    lit button, to stop. Switching in and out fades over 10 ms, so it never clicks.
+-   They are for listening only: never saved with a project or preset, and a bounce is never soloed
+    unless you leave it on while exporting.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -537,6 +608,10 @@ Haunt
 -   Drag any source chip onto any knob to modulate it. The knob shows a coloured ring for each route
     and a dot where it is right now.
 -   The Wanderers drift smoothly and never repeat. Nerve adds jitter.
+-   Sync (new in 1.8), under the scope: Free (Hz) (Speed in hertz, as before) or one cycle per 1/16
+    up to 8 bars. Synced, a Wanderer is locked to your project's beat: it is in the same place every
+    time the loop comes round, at any tempo, and a bounce matches. On a loop jump or seek it glides
+    to its new place in about 15 ms instead of jumping.
 -   The EVP follower tracks loudness (its inverse is loud in the gaps). The Spectral trigger listens
     to one frequency band. Silence is high when the room is empty, and Hit pulses on transients.
 -   Right-click any knob for Modulate with, Remove and Reset.
@@ -590,6 +665,9 @@ MIDI
     are recorded as normal automation.
 -   Pads from notes: notes 36 to 40 (C1 to E1 in most DAWs, any channel) hold Banish, Possess, Grave
     Grab, Spirit Box and Rewind. The pad lights while its note is held.
+-   On the sample (new in 1.8): every note, pad, mod wheel and pitch bend now acts on its exact
+    sample, not at the start of the audio block it arrived in, so played and drawn MIDI is tight at
+    any buffer size.
 -   MIDI sources (new in 1.7): the NOTE, VEL, MOD and BEND chips (Haunt) follow the last note you
     played (low to high), its velocity (held until the next note), the mod wheel (CC 1) and pitch
     bend (centre is half way; route it bipolar). Drag them onto any knob, as any source. Pad notes
@@ -625,6 +703,18 @@ Presets are organised into these categories:
 -   Keyed (new in 1.2: these expect a track routed into the Key input; without one they follow
     Ghost's own input)
 -   Rituals (new in 1.3)
+
+New in 1.8: Endless Stairway (Ectoplasm); Sinking Voices, Medium Seance (Electronic Voice
+Phenomena); Ring of Bells (Poltergeist); Haunted Detune, Side Medium (Everyday); Played Medium, Tape
+Stop Knocks (Performance); Whispering Medium (Demonic Possession); Robot Spirit (Combos); Held
+Breath, Bar-Locked Drift (Rituals).
+
+[Preset search with tag chips]
+
+Tags (new in 1.8). Every preset carries tags for what it does: Dark, Bright, Wide, Rhythmic,
+Ambient, Vocal, Lo-Fi, Metallic, Tuned, Subtle, Extreme. In the search box, click tag chips to show
+only presets with all the chosen tags (typing a tag word works too); each result shows its tags. The
+tags come from the sound itself (its modules and a few settings), so your own presets get them too.
 
 New in 1.7: Knock Knock, Ritual Freeze (Rituals); Stutter Edit, Mod Wheel Haunting, Velocity Shroud
 (Performance); Backwards Spirits, Purgatory Choir (Electronic Voice Phenomena); Tape Ghost Knocks
@@ -714,6 +804,15 @@ Host notes
     Ritual source were added at the end), so a host automation lane you drew on one of those choice
     parameters may point at a neighbouring choice. Sessions and presets store the choice itself, so
     they are unaffected.
+
+-   New in 1.8. Shade, Medium, Knocker Hold and Tape Stop, Solo and Delta, Wanderer Sync,
+    sample-accurate MIDI, preset tags and Scene copy and swap, plus twelve presets. Projects and
+    presets from 1.7 sound exactly as before: every 1.7 preset and saved session was rendered by
+    1.7.0 and by 1.8 and compared, sample for sample. A 1.7 project loads with the Wanderers free
+    and the new controls at their defaults. The Slot and Route Target lists grew at the end again
+    (the automation-lane note below applies). The one change you may hear: MIDI that arrives
+    part-way through an audio block (pads, played Hollow notes, the MIDI sources) now acts on its
+    exact sample instead of at the block's start, up to a few milliseconds earlier.
 
 -   New in 1.7. Knocker, Limbo, Scene Morph, Mid/Side Feed, the MIDI sources, Euclid and lane copy,
     the undo history and the Favourites Style, plus twelve presets. Projects and presets from 1.6
@@ -819,6 +918,16 @@ GhostTests checks the DSP and presets:
     alone with GhostTests static [v].
 -   Functional checks that measure the effect itself: pitch shift, formant fundamental, delay time,
     filter slope, reverb T60, gate pattern, mono-bass and freeze pitch.
+-   1.8 (GhostTests 1.8 runs only these): Shade (Shift Up and Down move a 1 kHz tone 100 Hz with the
+    other sideband 49 dB down; Both; Ring keeps both sidebands and drops the carrier; each feedback
+    echo shifts again; level; finite at full Feedback; bit-identical at any block size); Medium
+    (level; silence in, silence out; the chord of the Key and Scale; a played MIDI note; Formant
+    moves the voice; bit-identical); Knocker Tape Stop (the pitch sinks) and Hold (the held slice
+    repeats exactly, then the input again); Solo (exactly the slot alone) and Delta (silence at Mix
+    0), not saved, no click; Wanderer Sync (the same place on the beat at any tempo and block size);
+    sample-accurate MIDI (identical renders at block sizes 512, 37 and 1024 with events inside
+    blocks; a pad acts from its sample); tags (every preset has one, every tag used); Scene copy and
+    swap; the twelve new presets level-matched.
 -   1.7 (GhostTests 1.7 runs only these): Knocker (Density 0 is the input; a stutter repeats the
     slice's start exactly; a reverse is the slice before, backwards, exactly; at Density 0.5 about
     half the slices knock, all three kinds; level; bit-identical at any block size); Limbo (level;
@@ -875,9 +984,9 @@ GhostTests checks the DSP and presets:
     layouts, Detect Key fed the input = Detect Input sample for sample, no Key routed = Input,
     Afterlife opening in the Key's gaps); Breath Key ducking (and falling back to the beat with no
     Key); Manifest Mode; and a 1.1 session loading with the new controls at their defaults.
--   Release compatibility (run by hand, not in CI): GhostTests compat tests/data/compat_1_6_0.txt
-    renders every 1.6 preset and three saved 1.6 sessions and compares them with renders made by
-    1.6.0 (compatwrite). For 1.7: all 102 identical. (compat_1_5_0.txt to compat_1_1_3.txt hold the
+-   Release compatibility (run by hand, not in CI): GhostTests compat tests/data/compat_1_7_0.txt
+    renders every 1.7 preset and three saved 1.7 sessions and compares them with renders made by
+    1.7.0 (compatwrite). For 1.8: all 114 identical. (compat_1_6_0.txt to compat_1_1_3.txt hold the
     references used for the earlier releases.) It runs on one machine only, because Ghost's feedback
     and pitch detection can grow a last-bit rounding difference between compilers.
 
@@ -915,7 +1024,7 @@ Project layout
       state/       MIDI learn
       standalone/  file player for the standalone app
     tests/         GhostTests (DSP), HostCheck (VST3 host), Compat.h and data/ (release compatibility)
-    tools/         build_docs.py (the .txt and .pdf versions of the docs)
+    tools/         build_docs.py (the .txt and .pdf versions of the docs), build_guide.py (the customer User Guide, .md, .txt and .pdf)
     installer/     Inno Setup script for the Windows installer
     docs/          design spec and screenshots
 

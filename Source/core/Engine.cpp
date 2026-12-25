@@ -21,6 +21,8 @@
 #include "../dsp/modules/Hollow.h"
 #include "../dsp/modules/Knocker.h"
 #include "../dsp/modules/Limbo.h"
+#include "../dsp/modules/Shade.h"
+#include "../dsp/modules/Medium.h"
 
 namespace ghost
 {
@@ -50,6 +52,8 @@ Engine::Engine()
     modules[MT_Hollow]      = std::make_unique<Hollow>();
     modules[MT_Knocker]     = std::make_unique<Knocker>();
     modules[MT_Limbo]       = std::make_unique<Limbo>();
+    modules[MT_Shade]       = std::make_unique<Shade>();
+    modules[MT_Medium]      = std::make_unique<Medium>();
 
     // Each module's Feed parameter (Full / Transients / Sustain).
     for (int t = 1; t < MT_Count; ++t)
@@ -87,6 +91,7 @@ void Engine::prepare (double sampleRate, int)
 
 void Engine::reset()
 {
+    midiQueued = 0;   // 1.8
     for (int t = 1; t < MT_Count; ++t)
         modules[(size_t) t]->reset();
     for (auto& b : bandSplit) b.reset();
@@ -223,6 +228,9 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr, const 
     hostWasPlaying = hostPlaying;
     hostPlayingNow = hostPlaying;
     const int64_t pos = timeline;
+    // 1.8: this block's MIDI gets its place on the timeline.
+    for (int q = 0; q < midiQueued; ++q)
+        if (! midiQueue[(size_t) q].placed) { midiQueue[(size_t) q].at = pos + midiQueue[(size_t) q].offset; midiQueue[(size_t) q].placed = true; }
 
     // Beat time as a pure function of the timeline sample (anchored to the host's
     // musical position only on a seek or tempo change), so it is identical
@@ -284,8 +292,7 @@ void Engine::process (float* L, float* R, int n, const TransportInfo& tr, const 
             std::copy (std::begin (fifoInR), std::end (fifoInR), fifoOutR);
             std::copy (std::begin (fifoKeyL), std::end (fifoKeyL), chunkKeyL);
             std::copy (std::begin (fifoKeyR), std::end (fifoKeyR), chunkKeyR);
-            processChunk (fifoOutL, fifoOutR, kChunk, chunkStart,
-                          beatOffset + (double) chunkStart * beatsPerSample, pendingDiscontinuity, pendingJump);
+            processChunkWithMidi (fifoOutL, fifoOutR, chunkStart, beatsPerSample, pendingDiscontinuity, pendingJump);
             pendingDiscontinuity = pendingJump = false;
         }
     }
@@ -635,6 +642,79 @@ void Engine::runMorph (int n) noexcept
     for (int i = 0; i < NUM_PARAMS; ++i) morphOut[(size_t) i].store (bank.base (i), std::memory_order_relaxed);
 }
 
+// ---- 1.8: sample-accurate MIDI ----------------------------------------------------------------
+void Engine::queueMidi (int offset, MidiKind kind, int number, float value) noexcept
+{
+    if (midiQueued == (int) midiQueue.size())
+    {
+        // Full (a flood of events in one block): the oldest takes effect now.
+        applyMidi (midiQueue[0].kind, midiQueue[0].number, midiQueue[0].value);
+        std::move (midiQueue.begin() + 1, midiQueue.end(), midiQueue.begin());
+        --midiQueued;
+    }
+    auto& e = midiQueue[(size_t) midiQueued++];
+    e.offset = std::max (0, offset);
+    e.placed = false;
+    e.kind = kind;
+    e.number = number;
+    e.value = value;
+}
+
+void Engine::applyMidi (MidiKind kind, int number, float value) noexcept
+{
+    switch (kind)
+    {
+        case MidiKind::Pad:
+            if (juce::isPositiveAndBelow (number, (int) kNumMidiPads)) midiPads[(size_t) number].store (value > 0.5f, std::memory_order_relaxed);
+            break;
+        case MidiKind::Note:
+            hollowNote (number, value > 0.0f);   // 1.6: every other note tunes Hollow (and 1.8: Medium)
+            if (value > 0.0f)                    // 1.7: the Note and Velocity sources (held after release)
+            {
+                midiNote01.store ((float) number / 127.0f, std::memory_order_relaxed);
+                midiVelocity01.store (value, std::memory_order_relaxed);
+            }
+            break;
+        case MidiKind::ModWheel: midiModWheel01.store (value, std::memory_order_relaxed); break;
+        case MidiKind::Bend:     midiBend01.store (value, std::memory_order_relaxed); break;
+        case MidiKind::AllOff:   for (auto& p : midiPads) p.store (false, std::memory_order_relaxed); break;
+    }
+}
+
+void Engine::processChunkWithMidi (float* L, float* R, int64_t chunkStart, double beatsPerSample, bool discontinuity, bool jumped) noexcept
+{
+    // The events inside this chunk split it: the part before each event plays with what
+    // was there, the event takes effect, the rest plays with it. No events: one call, as
+    // before 1.8 (so a session without MIDI renders exactly as it did).
+    int cursor = 0, taken = 0;
+    bool firstPart = true;
+    const auto run = [&] (int to)
+    {
+        if (to <= cursor) return;
+        chunkKeyLp = chunkKeyL + cursor;
+        chunkKeyRp = chunkKeyR + cursor;
+        processChunk (L + cursor, R + cursor, to - cursor, chunkStart + cursor,
+                      beatOffset + (double) (chunkStart + cursor) * beatsPerSample, firstPart && discontinuity, firstPart && jumped);
+        firstPart = false;
+        cursor = to;
+    };
+    while (taken < midiQueued && midiQueue[(size_t) taken].placed && midiQueue[(size_t) taken].at < chunkStart + kChunk)
+    {
+        const auto& e = midiQueue[(size_t) taken];
+        run ((int) juce::jlimit<int64_t> (0, kChunk, e.at - chunkStart));
+        applyMidi (e.kind, e.number, e.value);
+        ++taken;
+    }
+    run (kChunk);
+    chunkKeyLp = chunkKeyL;
+    chunkKeyRp = chunkKeyR;
+    if (taken > 0)
+    {
+        std::move (midiQueue.begin() + taken, midiQueue.begin() + midiQueued, midiQueue.begin());
+        midiQueued -= taken;
+    }
+}
+
 void Engine::hollowNote (int note, bool on) noexcept
 {
     if (on)
@@ -698,7 +778,8 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     for (int i = 0; i < n; ++i) peakIn = std::max (peakIn, std::max (std::abs (L[i]), std::abs (R[i])));
 
     // 1. Modulation sources from the dry input, then effective parameters.
-    modSystem.analyse (dryL, dryR, n, bank, pos, discontinuity, seed, sources.data(), transient);
+    modSystem.setTempo (bpm);
+    modSystem.analyse (dryL, dryR, n, bank, pos, discontinuity, seed, sources.data(), transient, beat);
     // Detect From: Key (1.2). Silence, EVP, the spectral trigger and Hit (and with them
     // Afterlife, Haunt Silence and Revenant) follow the Key. The Feed splits and the
     // Wanderers stay on the input. With no Key routed, Input is used.
@@ -709,13 +790,13 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     {
         std::array<float, MS_Count> keySources {};
         float keyTransient[kChunk];
-        keySystem.analyse (chunkKeyL, chunkKeyR, n, bank, pos, discontinuity, seed, keySources.data(), keyTransient);
+        keySystem.analyse (chunkKeyLp, chunkKeyRp, n, bank, pos, discontinuity, seed, keySources.data(), keyTransient, beat);
         if (fromKey)
             for (int s : { MS_EVP, MS_EVPInv, MS_Spectral, MS_Silence, MS_Transient })
                 sources[(size_t) s] = keySources[(size_t) s];
     }
     const float silenceNow = fromKey ? keySystem.silence() : modSystem.silence();
-    for (int i = 0; i < n; ++i) chunkKeyPeak[i] = std::max (std::abs (chunkKeyL[i]), std::abs (chunkKeyR[i]));
+    for (int i = 0; i < n; ++i) chunkKeyPeak[i] = std::max (std::abs (chunkKeyLp[i]), std::abs (chunkKeyRp[i]));
     for (int s = 0; s < kNumSlots; ++s)
         sources[(size_t) (MS_Slot1 + s)] = dsp::levelTo01 (slotEnv[(size_t) s]);
     // Ritual (1.3) and Ritual 2 (1.4): read from the beat, so they are locked to the timeline.
@@ -753,6 +834,7 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     if (chordChanged)
     {
         static_cast<Hollow*> (modules[MT_Hollow].get())->setNotes (chord.data(), chordCount);
+        static_cast<Medium*> (modules[MT_Medium].get())->setNotes (chord.data(), chordCount);   // 1.8: the same chord
         chordChanged = false;
     }
     const auto held = [this] (int pid, int pad) { return bank.base (pid) >= 0.5f || midiPads[(size_t) pad].load (std::memory_order_relaxed); };
@@ -793,6 +875,31 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
     }
     const int lat = chainLatency;
 
+    // 1.8: Solo and Delta. The slot being listened to is captured as the chain runs (the
+    // chain itself carries on as usual, so nothing restarts when you stop listening);
+    // at the end the output crossfades to it over 10 ms. Switching slots fades out first.
+    const int wantListen = listenSlot.load (std::memory_order_relaxed);
+    const int wantMode = listenMode.load (std::memory_order_relaxed);
+    if (wantListen != activeListen || wantMode != activeListenMode)
+    {
+        if (listenAmount <= 0.0f) { activeListen = wantListen; activeListenMode = wantMode; }
+    }
+    const bool listenSame = wantListen == activeListen && wantMode == activeListenMode;
+    const float listenTarget = activeListen >= 0 && listenSame ? 1.0f : 0.0f;
+    const float listenStep = 1.0f / (0.01f * (float) sr);   // 10 ms either way
+    float monL[kChunk], monR[kChunk];
+    bool captured = false;
+    const auto capture = [&] (int s, const float* outL, const float* outR, const float* inL, const float* inR)
+    {
+        if (s != activeListen) return;
+        for (int i = 0; i < n; ++i)
+        {
+            monL[i] = activeListenMode == 1 ? outL[i] - inL[i] : outL[i];
+            monR[i] = activeListenMode == 1 ? outR[i] - inR[i] : outR[i];
+        }
+        captured = true;
+    };
+
     if (bank.getInt (GL_ROUTING) == 0) // Seance: serial
     {
         for (int s = 0; s < kNumSlots; ++s)
@@ -803,6 +910,7 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
             std::copy (L, L + n, before);
             std::copy (R, R + n, before + kChunk);
             runSlot (s, types[s], L, R, n, ctx, transient);
+            capture (s, L, R, before, before + kChunk);   // 1.8: Solo hears the chain up to here
             float pk = 0;
             for (int i = 0; i < n; ++i)
                 pk = std::max (pk, std::max (std::abs (L[i] - before[i]), std::abs (R[i] - before[kChunk + i])));
@@ -830,6 +938,7 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
             std::copy (inR, inR + n, trr);
             runSlot (s, types[s], tl, trr, n, ctx, transient);
             const bool latent = modules[(size_t) types[s]]->latencySamples() > 0;
+            capture (s, tl, trr, latent ? inDL : inL, latent ? inDR : inR);   // 1.8: Solo hears this branch alone
             float pk = 0;
             for (int i = 0; i < n; ++i)
             {
@@ -849,6 +958,22 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
             R[i] = inDR[i] + ar + latR[i];
         }
     }
+
+    // 1.8: the monitored slot replaces the chain's output (an empty slot is silence).
+    if (activeListen >= 0 || listenAmount > 0.0f)
+    {
+        if (! captured) { std::fill (monL, monL + n, 0.0f); std::fill (monR, monR + n, 0.0f); }
+        for (int i = 0; i < n; ++i)
+        {
+            listenAmount = juce::jlimit (0.0f, 1.0f, listenAmount + juce::jlimit (-listenStep, listenStep, listenTarget - listenAmount));
+            const float a = listenAmount * listenAmount * (3.0f - 2.0f * listenAmount);
+            L[i] += (monL[i] - L[i]) * a;
+            R[i] += (monR[i] - R[i]) * a;
+            listenMixBuf[i] = a;
+        }
+    }
+    else std::fill (listenMixBuf, listenMixBuf + n, 0.0f);
+    feed.listening.store (activeListen >= 0 && listenSame ? activeListen * 2 + activeListenMode : -1, std::memory_order_relaxed);
 
     // 3. Room: the wisp's position pans and distances the processed sound.
     {
@@ -894,7 +1019,8 @@ void Engine::processChunk (float* L, float* R, int n, int64_t pos, double beat, 
             }
             alignedDryL[i] = dl; alignedDryR[i] = dr;
             peakWet = std::max (peakWet, std::max (std::abs (L[i] - dl), std::abs (R[i] - dr)));
-            const float w = wetAmount.next();
+            float w = wetAmount.next();
+            w += (1.0f - w) * listenMixBuf[i];   // 1.8: listening to a slot is all wet (Mix and Afterlife aside)
             L[i] = dl + (L[i] - dl) * w;
             R[i] = dr + (R[i] - dr) * w;
         }
