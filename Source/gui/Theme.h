@@ -97,6 +97,20 @@ inline void saveChoice (Choice c)
     f.saveIfNeeded();
 }
 
+/** 1.10: the window size last chosen in any Ghost (0 = never chosen): new instances open at it. */
+inline float loadScale()
+{
+    juce::PropertiesFile f (settingsOptions());
+    return (float) f.getDoubleValue ("scale", 0.0);
+}
+
+inline void saveScale (float s)
+{
+    juce::PropertiesFile f (settingsOptions());
+    f.setValue ("scale", (double) s);
+    f.saveIfNeeded();
+}
+
 /** Resolves a choice against the OS setting. */
 inline bool wantsDark (Choice c)
 {

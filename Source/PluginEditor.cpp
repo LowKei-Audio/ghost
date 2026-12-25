@@ -189,14 +189,18 @@ GhostEditor::GhostEditor (GhostProcessor& p) : AudioProcessorEditor (p), proc (p
     getConstrainer()->setFixedAspectRatio (aspect);
     if (! proc.ui.scaleChosen)
     {
-        // First open: fit comfortably on small laptop screens.
+        // First open: the size last chosen in any Ghost (1.10), else what fits comfortably on
+        // a small laptop screen; never bigger than the screen.
+        const float last = theme::loadScale();
+        float want = last > 0.0f ? juce::jlimit (0.6f, 2.0f, last) : 1.0f;
         if (auto* display = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         {
             const auto area = display->userArea;
             const float fit = std::min ((float) area.getWidth() * 0.92f / (float) GhostContent::kWidth,
                                         (float) area.getHeight() * 0.88f / (float) baseHeight());
-            proc.ui.scale = juce::jlimit (0.6f, 1.0f, fit);
+            want = std::min (want, fit);
         }
+        proc.ui.scale = juce::jlimit (0.6f, 2.0f, want);
     }
     setSize ((int) std::round (GhostContent::kWidth * proc.ui.scale), (int) std::round (baseHeight() * proc.ui.scale));
     lastTick = juce::Time::getMillisecondCounterHiRes();
@@ -206,6 +210,7 @@ GhostEditor::GhostEditor (GhostProcessor& p) : AudioProcessorEditor (p), proc (p
 GhostEditor::~GhostEditor()
 {
     stopTimer();
+    if (proc.ui.scaleChosen) theme::saveScale (proc.ui.scale);   // 1.10: the next new Ghost opens at this size
     juce::Desktop::getInstance().removeDarkModeSettingListener (this);
     tooltips.reset();
     if (content) content->setLookAndFeel (nullptr);

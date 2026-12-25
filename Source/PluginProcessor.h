@@ -86,6 +86,11 @@ public:
     juce::Array<juce::File> modulePresets (int type) const;
     bool loadModulePreset (int type, const juce::File& file);
     void resetModule (int type);   // its defaults, one undo step
+    // 1.10: factory module presets: the module's settings from the first factory presets
+    // that use it (named after them), so each module has ready-made starting points.
+    struct ModulePreset { juce::String name; std::vector<std::pair<int, float>> values; };
+    static std::vector<ModulePreset> factoryModulePresets (int type, int count = 3);
+    void loadModuleValues (int type, const juce::String& label, const std::vector<std::pair<int, float>>& values);
 
     /** Ouija corners: A=0 top-left, B=1 top-right, C=2 bottom-left, D=3 bottom-right. */
     void captureCorner (int corner);

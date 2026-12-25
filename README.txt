@@ -30,10 +30,15 @@ because both use the file name Ghost.vst3.
 
 At a glance
 
--   27 modules in an 8-slot chain. Fifteen haunted "Spirit" modules plus twelve everyday "Body"
+-   29 modules in an 8-slot chain. Fifteen haunted "Spirit" modules plus fourteen everyday "Body"
     effects. Load any module into any slot; empty and bypassed slots cost no CPU.
 -   Wraith and Doppelganger (new in 1.5). A reverse swell that rises into every beat and cuts off,
     and a drifting, detuned double that wanders the room and sometimes answers late.
+-   Vortex and Relic (new in 1.10). A rotary speaker whose horn and drum speed up and slow down like
+    the real cabinet, and a module that ages your sound like an old record, tape or wax cylinder,
+    with crackle, hiss, wow and flutter.
+-   Factory module presets (new in 1.10): ready-made settings for every module in its PRESET menu,
+    and new windows open at the size you last chose.
 -   Ascension and Specter (new in 1.9). A shimmer reverb whose tail rises an octave or a fifth as it
     rings (or freezes into a pad), and a spectral delay where every band of the sound echoes at its
     own time.
@@ -83,7 +88,7 @@ At a glance
 -   Manifest. One knob that possesses everything, or only what you route it to.
 -   Five performance effects. Banish, Possess, Grave Grab, Spirit Box and Rewind. Hold to engage,
     right-click to latch.
--   135 factory presets. All level-matched to within about 2 dB of the input. Click the preset name
+-   147 factory presets. All level-matched to within about 2 dB of the input. Click the preset name
     to search them (new in 1.5), star your favourites (new in 1.6) and filter by tag (new in 1.8).
 -   Repeatable renders. Every random choice is seeded from the timeline, so an exported bounce
     matches what you heard.
@@ -118,7 +123,7 @@ Spirit (haunted)
 Body (everyday)
 
   Module   What it does
-  -------- ------------------------------------------------------------------------------------------------------------------------------------------------
+  -------- ------------------------------------------------------------------------------------------------------------------------------------------------------------------
   Shroud   Low-pass, high-pass, band-pass and notch filters at 12 or 24 dB, with drive, plus a one-knob DJ filter.
   Echo     Tempo-synced delay: Digital, Tape (wow and flutter) or Ping-Pong. Filtered feedback and ducking.
   Crypt    Reverb: Room, Plate, Hall or Chamber, plus Spring (a dripping spring tank) and Gated (the 80s drum reverb) (new in 1.9).
@@ -130,6 +135,8 @@ Body (everyday)
   Rigor    New in 1.3. Transient shaper: punch up or soften the hits, lengthen or tighten the tails. No latency.
   Casket   New in 1.4. Compressor: glue a bus, punch a drum, or duck to the Key input (sidechain). No latency.
   Grave    New in 1.4. 3-band EQ: a low shelf, a sweepable mid with a width, and a high shelf. No latency.
+  Vortex   New in 1.10. A rotary speaker cabinet: a horn and a drum spinning Slow, Fast or stopped (Brake), speeding up and slowing down like the real motors. No latency.
+  Relic    New in 1.10. Records and tapes, aged: Vinyl, Tape or Wax Cylinder, with crackle, hiss, wow, flutter, a narrowing band and wear. One Age knob ties them together.
   Hollow   New in 1.6. Tuned resonator: six ringing combs in your key and scale, or in the notes you play. No latency.
 
 Every module has a Feed switch:
@@ -419,6 +426,43 @@ Crypt's Spring and Gated (new in 1.9)
 -   Switching Type to or from them under sound crossfades, so it never clicks. Room, Plate, Hall and
     Chamber sound exactly as before. Presets: Surf Spring, Gated Snare Room, Haunted Tank.
 
+Vortex in detail (new in 1.10)
+
+[Vortex in slot 1]
+
+  Control       What it does
+  ------------- ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  Speed         Slow (the chorale), Fast (the tremolo) or Brake (stopped). MIDI-learn it to switch from a pedal or a pad
+  Inertia       How long the rotors take to change speed: the light horn takes about 0.3 to 1.5 s, the heavy drum 1.2 to 5 s, so they drift apart as they speed up, as on the real cabinet
+  Horn / Drum   The balance: -1 the horn alone (the highs, the swirl), +1 the drum alone (the lows, the throb)
+  Doppler       How much the pitch wobbles as the rotors turn
+  Drive         The preamp: warm when pushed, clean for quiet sounds
+  Mic Spread    How far apart the two microphones stand around the cabinet. Wider: a bigger left-right swirl
+  Feed, Mix     As every module (Mix starts at 100%: the whole sound goes through the cabinet)
+
+Switching speed never clicks: the rotors glide from one speed to the other. Presets: Rotary Cabinet,
+Haunted Leslie, Slow Spin Lift, Spinning Spirits, Rotary Choir, Radio Leslie.
+
+Relic in detail (new in 1.10)
+
+[Relic in slot 1]
+
+  Control         What it does
+  --------------- -------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+  Medium          Vinyl (crackle and dust, a little rumble), Tape (hiss, more wow, dropouts when worn) or Wax Cylinder (a narrow, honky band and heavy crackle)
+  Age             Ties the rest together: at 50% every knob means what it says; older makes everything stronger and the band narrower, younger the reverse
+  Crackle         Clicks and a bed of fine dust
+  Hiss            Noise in the highs
+  Wow             A slow pitch wobble, and a slow drift
+  Flutter         A fast pitch wobble
+  Bandwidth       How much of the sound survives: lower closes the highs and the lows in
+  Wear            Saturation; on Tape, dropouts too (brief dips in the level)
+  Noise Follows   On (the default): the crackle, hiss and rumble play while you play and fade out about a second after the sound stops, like a needle lifting. Off: they run all the time
+  Feed, Mix       As every module (Mix starts at 100%)
+
+The noise is the same every time you play the project back, and in a bounce. Presets: Dusty 45,
+Cassette Ghost, Wax Phantom, Attic Find, Broken Jukebox, Warped Tape.
+
 Revenant in detail
 
   Control     What it does
@@ -565,6 +609,8 @@ Module presets (new in 1.9)
 
 Each module panel has a PRESET button beside DICE:
 
+-   Factory (new in 1.10): ready-made settings for the module, taken from the factory presets that
+    use it (each named after its preset). Pick one to load it into this slot.
 -   Save as... stores just this module's settings under a name (in your user preset folder,
     Modules/). Save your favourite Echo, your go-to vocal Crypt.
 -   Your saved ones are listed; pick one to load it into this slot. Only this module's controls
@@ -779,8 +825,10 @@ Settings
 
 -   Theme: Follow system (the default), Dark or Light. Your choice applies to every Ghost window.
     The Room and the Spirit Board stay dark in both themes, like a screen.
--   Reduced motion (lower CPU), window size and, on Windows, optional GPU rendering. Software
-    rendering is the default because it behaves the same in every host.
+-   Reduced motion (lower CPU), window size (or drag the window's corner) and, on Windows, optional
+    GPU rendering. A new Ghost window opens at the size you last chose (new in 1.10), as long as it
+    fits your screen; a saved project keeps its own size. Software rendering is the default because
+    it behaves the same in every host.
 
 ----------------------------------------------------------------------------------------------------
 
@@ -799,6 +847,11 @@ Presets are organised into these categories:
 -   Keyed (new in 1.2: these expect a track routed into the Key input; without one they follow
     Ghost's own input)
 -   Rituals (new in 1.3)
+
+New in 1.10: Rotary Cabinet, Radio Leslie, Dusty 45 (Everyday); Haunted Leslie, Cassette Ghost
+(Combos); Slow Spin Lift (Performance); Spinning Spirits (Ectoplasm); Rotary Choir, Wax Phantom
+(Electronic Voice Phenomena); Attic Find (Demonic Possession); Broken Jukebox (Poltergeist); Warped
+Tape (Rituals).
 
 New in 1.9: Ascension, Prism Echo (Ectoplasm); Choir Above (Electronic Voice Phenomena); Descent
 (Demonic Possession); Shattered Glass (Poltergeist); Surf Spring, Gated Snare Room (Everyday);
@@ -905,6 +958,11 @@ Host notes
     Ritual source were added at the end), so a host automation lane you drew on one of those choice
     parameters may point at a neighbouring choice. Sessions and presets store the choice itself, so
     they are unaffected.
+
+-   New in 1.10. Vortex, Relic, factory module presets, and new windows open at the size you last
+    chose, plus twelve presets. Projects and presets from 1.9 sound exactly as before: every 1.9
+    preset and saved session was rendered by 1.9.0 and by 1.10 and compared, sample for sample. The
+    Slot and Route Target lists grew at the end again (the automation-lane note below applies).
 
 -   New in 1.9. Ascension, Specter, Crypt Spring and Gated, module presets, Medium's Key voice,
     Shade's Delay Sync, Ritual slides and smoother stepped morphs, plus twelve presets. Presets and
@@ -1029,6 +1087,14 @@ GhostTests checks the DSP and presets:
     alone with GhostTests static [v].
 -   Functional checks that measure the effect itself: pitch shift, formant fundamental, delay time,
     filter slope, reverb T60, gate pattern, mono-bass and freeze pitch.
+-   1.10 (GhostTests 1.10 runs only these): Vortex (level; the horn's speed, Slow, speeding up, Fast
+    and Brake, never jumping; the horn's swing left against right; Horn / Drum at -1 drops the drum;
+    speed changes under sound without a click; bit-identical at any block size); Relic (the level of
+    each Medium; Noise Follows silent after the music stops, and the noise staying when off; the
+    crackle's rate; Wow moves a tone's pitch; Bandwidth and Wax Cylinder close the highs; the noise
+    the same every render, at any block size); factory module presets (every module has at least
+    two; loading one sets only that module, one undo step); the twelve new presets level-matched.
+    GhostTests cpu [type] prints each module's CPU alone.
 -   1.9 (GhostTests 1.9 runs only these): Ascension (level; Octave, Fifth and Octave Down voices
     appear in the tail; Freeze holds and releases; finite at full Shimmer and 30 s Decay;
     bit-identical at any block size); Specter (Tilt sends the highs or the lows back last; Sync 1/4
@@ -1105,9 +1171,9 @@ GhostTests checks the DSP and presets:
     layouts, Detect Key fed the input = Detect Input sample for sample, no Key routed = Input,
     Afterlife opening in the Key's gaps); Breath Key ducking (and falling back to the beat with no
     Key); Manifest Mode; and a 1.1 session loading with the new controls at their defaults.
--   Release compatibility (run by hand, not in CI): GhostTests compat tests/data/compat_1_8_0.txt
-    renders every 1.8 preset and three saved 1.8 sessions and compares them with renders made by
-    1.8.0 (compatwrite). For 1.9: all 126 identical. (compat_1_7_0.txt to compat_1_1_3.txt hold the
+-   Release compatibility (run by hand, not in CI): GhostTests compat tests/data/compat_1_9_0.txt
+    renders every 1.9 preset and three saved 1.9 sessions and compares them with renders made by
+    1.9.0 (compatwrite). For 1.10: all 138 identical. (compat_1_8_0.txt to compat_1_1_3.txt hold the
     references used for the earlier releases.) It runs on one machine only, because Ghost's feedback
     and pitch detection can grow a last-bit rounding difference between compilers.
 

@@ -464,7 +464,10 @@ void ModulePanel::showModulePresets()
     if (type <= MT_None) return;
     juce::PopupMenu m;
     const auto files = proc.modulePresets (type);
-    m.addSectionHeader (juce::String (moduleInfo (type).name) + " presets");
+    const auto factory = GhostProcessor::factoryModulePresets (type);   // 1.10
+    m.addSectionHeader ("Factory");
+    for (int i = 0; i < (int) factory.size(); ++i) m.addItem (1000 + i, factory[(size_t) i].name);
+    m.addSectionHeader ("Yours");
     for (int i = 0; i < files.size(); ++i) m.addItem (100 + i, files[i].getFileNameWithoutExtension());
     if (files.isEmpty()) m.addItem (-1, "(none saved yet)", false);
     m.addSeparator();
@@ -472,10 +475,12 @@ void ModulePanel::showModulePresets()
     m.addItem (2, "Defaults");
     m.addItem (3, "Open folder");
     juce::Component::SafePointer<ModulePanel> safe (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton), [safe, files, type] (int id)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&presetButton), [safe, files, factory, type] (int id)
     {
         if (safe == nullptr || id == 0) return;
         auto& p = safe->proc;
+        if (id >= 1000 && id - 1000 < (int) factory.size())
+        { const auto& f = factory[(size_t) (id - 1000)]; p.loadModuleValues (type, f.name, f.values); safe->refresh(); return; }
         if (id >= 100 && id - 100 < files.size()) { p.loadModulePreset (type, files[id - 100]); safe->refresh(); return; }
         if (id == 2) { p.resetModule (type); safe->refresh(); return; }
         if (id == 3) { auto f = p.modulePresetFolder (type); f.createDirectory(); f.startAsProcess(); return; }
@@ -2458,6 +2463,7 @@ void TopBar::showSettings()
         {
             proc.ui.scale = s;
             proc.ui.scaleChosen = true;
+            theme::saveScale (s);   // 1.10: remembered for new instances
             if (onSettingsChanged) onSettingsChanged();
         });
     m.addSubMenu ("Window size", size);

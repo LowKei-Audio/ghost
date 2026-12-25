@@ -7,16 +7,16 @@ Most effects work while you play. Ghost does its best work in the silence: stop 
 
 | | |
 |---|---|
-| Version | 1.9.0 |
+| Version | 1.10.0 |
 | Formats | VST3, CLAP and standalone app |
 | System | Windows, 64-bit |
-| Factory presets | 135 |
+| Factory presets | 147 |
 | Latency | 32 samples (0.7 ms at 48 kHz); more when Ectoplasm is in the chain |
 | Sidechain input | Yes (optional) |
 
 ## Install
 
-1. Close your DAW and run **Ghost-1.9.0-Windows-Setup.exe**.
+1. Close your DAW and run **Ghost-1.10.0-Windows-Setup.exe**.
 2. Choose the plugins with the standalone app, or the plugins only.
 3. Open your DAW and rescan your plugins. Ghost is listed under **LowKei Audio**.
 
@@ -63,8 +63,10 @@ Switch views with **EASY / PRO** at the top of the window. Switching never chang
 
 ## At a glance
 
-- **27 modules in an 8-slot chain.** Fifteen haunted "Spirit" modules plus twelve everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
+- **29 modules in an 8-slot chain.** Fifteen haunted "Spirit" modules plus fourteen everyday "Body" effects. Load any module into any slot; empty and bypassed slots cost no CPU.
 - **Wraith and Doppelganger.** A reverse swell that rises into every beat and cuts off, and a drifting, detuned double that wanders the room and sometimes answers late.
+- **Vortex and Relic.** A rotary speaker whose horn and drum speed up and slow down like the real cabinet, and a module that ages your sound like an old record, tape or wax cylinder, with crackle, hiss, wow and flutter.
+- **Factory module presets:** ready-made settings for every module in its PRESET menu, and new windows open at the size you last chose.
 - **Ascension and Specter.** A shimmer reverb whose tail rises an octave or a fifth as it rings (or freezes into a pad), and a spectral delay where every band of the sound echoes at its own time.
 - **Crypt Spring and Gated, module presets, smoother Scene morphs, Ritual slides,** plus Medium speaking through your Key input and Shade's echoes on the beat.
 - **Shade and Medium.** A frequency shifter and ring modulator with a feedback loop that climbs or sinks forever, and a vocoder that makes anything you feed it sing a chord in your key, or the notes you play.
@@ -90,7 +92,7 @@ Switch views with **EASY / PRO** at the top of the window. Switching never chang
 - **Key input.** Let another track decide when Ghost haunts: its silences, its level and its hits.
 - **Manifest.** One knob that possesses everything, or only what you route it to.
 - **Five performance effects.** Banish, Possess, Grave Grab, Spirit Box and Rewind. Hold to engage, right-click to latch.
-- **135 factory presets.** All level-matched to within about 2 dB of the input. Click the preset name to search them, star your favourites and filter by tag.
+- **147 factory presets.** All level-matched to within about 2 dB of the input. Click the preset name to search them, star your favourites and filter by tag.
 - **Repeatable renders.** Every random choice is seeded from the timeline, so an exported bounce matches what you heard.
 - **Easy and Pro views.** Easy shows the essentials around a big Room. Pro shows every control.
 - **A/B compare with morph**, **MIDI learn**, MIDI-played pads, and a **light or dark theme** that follows Windows.
@@ -132,6 +134,8 @@ Switch views with **EASY / PRO** at the top of the window. Switching never chang
 | **Rigor** | Transient shaper: punch up or soften the hits, lengthen or tighten the tails. No latency. |
 | **Casket** | Compressor: glue a bus, punch a drum, or duck to the Key input (sidechain). No latency. |
 | **Grave** | 3-band EQ: a low shelf, a sweepable mid with a width, and a high shelf. No latency. |
+| **Vortex** | A rotary speaker cabinet: a horn and a drum spinning **Slow**, **Fast** or stopped (**Brake**), speeding up and slowing down like the real motors. No latency. |
+| **Relic** | Records and tapes, aged: **Vinyl**, **Tape** or **Wax Cylinder**, with crackle, hiss, wow, flutter, a narrowing band and wear. One **Age** knob ties them together. |
 | **Hollow** | Tuned resonator: six ringing combs in your key and scale, or in the notes you play. No latency. |
 
 Every module has a **Feed** switch:
@@ -358,6 +362,41 @@ The times glide when they change, so you can sweep Tilt or Time while it plays. 
 - **Gated:** a bright, dense reverb cut off by a gate that your sound opens. **Decay** sets how long the gate stays open (from about 0.1 s up to 1.2 s): short for a tight 80s snare, long for a big gated tom.
 - Switching Type to or from them under sound crossfades, so it never clicks. Presets: *Surf Spring*, *Gated Snare Room*, *Haunted Tank*.
 
+### Vortex in detail
+
+![Vortex in slot 1](images/ghost-vortex.png)
+
+| Control | What it does |
+|---|---|
+| Speed | **Slow** (the chorale), **Fast** (the tremolo) or **Brake** (stopped). MIDI-learn it to switch from a pedal or a pad |
+| Inertia | How long the rotors take to change speed: the light horn takes about 0.3 to 1.5 s, the heavy drum 1.2 to 5 s, so they drift apart as they speed up, as on the real cabinet |
+| Horn / Drum | The balance: -1 the horn alone (the highs, the swirl), +1 the drum alone (the lows, the throb) |
+| Doppler | How much the pitch wobbles as the rotors turn |
+| Drive | The preamp: warm when pushed, clean for quiet sounds |
+| Mic Spread | How far apart the two microphones stand around the cabinet. Wider: a bigger left-right swirl |
+| Feed, Mix | As every module (Mix starts at 100%: the whole sound goes through the cabinet) |
+
+Switching speed never clicks: the rotors glide from one speed to the other. Presets: *Rotary Cabinet*, *Haunted Leslie*, *Slow Spin Lift*, *Spinning Spirits*, *Rotary Choir*, *Radio Leslie*.
+
+### Relic in detail
+
+![Relic in slot 1](images/ghost-relic.png)
+
+| Control | What it does |
+|---|---|
+| Medium | **Vinyl** (crackle and dust, a little rumble), **Tape** (hiss, more wow, dropouts when worn) or **Wax Cylinder** (a narrow, honky band and heavy crackle) |
+| Age | Ties the rest together: at 50% every knob means what it says; older makes everything stronger and the band narrower, younger the reverse |
+| Crackle | Clicks and a bed of fine dust |
+| Hiss | Noise in the highs |
+| Wow | A slow pitch wobble, and a slow drift |
+| Flutter | A fast pitch wobble |
+| Bandwidth | How much of the sound survives: lower closes the highs and the lows in |
+| Wear | Saturation; on Tape, dropouts too (brief dips in the level) |
+| Noise Follows | On (the default): the crackle, hiss and rumble play while you play and fade out about a second after the sound stops, like a needle lifting. Off: they run all the time |
+| Feed, Mix | As every module (Mix starts at 100%) |
+
+The noise is the same every time you play the project back, and in a bounce. Presets: *Dusty 45*, *Cassette Ghost*, *Wax Phantom*, *Attic Find*, *Broken Jukebox*, *Warped Tape*.
+
 ### Revenant in detail
 
 | Control | What it does |
@@ -431,6 +470,7 @@ Each module panel has **SOLO** and **DELTA** beside **DICE** and **BYPASS**.
 ## Module presets
 
 Each module panel has a **PRESET** button beside **DICE**:
+- **Factory:** ready-made settings for the module, taken from the factory presets that use it (each named after its preset). Pick one to load it into this slot.
 - **Save as...** stores just this module's settings under a name (in your user preset folder, *Modules/<module>*). Save your favourite Echo, your go-to vocal Crypt.
 - Your saved ones are listed; pick one to load it into this slot. Only this module's controls change, and loading is one undo step.
 - **Defaults** puts the module back to its defaults. **Open folder** shows the files, to copy them to another computer.
@@ -557,7 +597,7 @@ Switch views with **EASY / PRO** at the top right. A new instance opens in Easy.
 ![Ghost, light theme](images/ghost-light.png)
 
 - **Theme:** Follow system (the default), Dark or Light. Your choice applies to every Ghost window. The Room and the Spirit Board stay dark in both themes, like a screen.
-- Reduced motion (lower CPU), window size and, on Windows, optional GPU rendering. Software rendering is the default because it behaves the same in every host.
+- Reduced motion (lower CPU), window size (or drag the window's corner) and, on Windows, optional GPU rendering. A new Ghost window opens at the size you last chose, as long as it fits your screen; a saved project keeps its own size. Software rendering is the default because it behaves the same in every host.
 
 ## Presets
 

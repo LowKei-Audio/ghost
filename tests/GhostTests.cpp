@@ -16,6 +16,8 @@
 #include "dsp/modules/Medium.h"
 #include "dsp/modules/Ascension.h"
 #include "dsp/modules/Specter.h"
+#include "dsp/modules/Vortex.h"
+#include "dsp/modules/Relic.h"
 #include "core/Conjure.h"
 #include <map>
 #include <juce_events/juce_events.h>
@@ -3276,9 +3278,192 @@ void tests19()
     std::printf ("\n== 1.9: the new presets (level-matched like the factory set) ==\n");
     {
         const auto& list = factoryPresets();
-        check (list.size() == 135 && (int) modDestinations().size() - 1 >= 185, juce::String ((int) list.size()) + " factory presets (123 + 12 new), "
+        check (list.size() >= 135 && (int) modDestinations().size() - 1 >= 185, juce::String ((int) list.size()) + " factory presets (123 + 12 new), "
                                                                                 + juce::String (NUM_PARAMS) + " parameters, " + juce::String ((int) modDestinations().size() - 1) + " mod targets");
-        for (int k = 123; k < (int) list.size(); ++k)
+        for (int k = 123; k < 135; ++k)
+        {
+            auto p = makeProcessor();
+            p->loadFactoryPreset (k);
+            auto in = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+            const auto r = render (*p, 14.0, 512, {}, in);
+            Render dry; for (int64_t i = 0; i < 48000 * 4; ++i) { dry.l.push_back (signal (i, 0, 48000.0)); dry.r.push_back (signal (i, 1, 48000.0)); }
+            const float gainDb = 20.0f * std::log10 (r.rms (0, 48000 * 4) / dry.rms (0, dry.l.size()));
+            const float tail = 20.0f * std::log10 (r.rms (r.l.size() - 48000, r.l.size()) + 1.0e-9f);
+            check (r.finite && r.peak <= 1.0f && std::abs (gainDb) <= 2.0f && tail < -45.0f,
+                   juce::String (list[(size_t) k].category) + " / " + list[(size_t) k].name + "  level " + juce::String (gainDb, 1) + " dB  peak "
+                   + juce::String (r.peak, 2) + "  tail " + juce::String (tail, 1) + " dB");
+        }
+    }
+}
+
+/** 1.10: Vortex, Relic, factory module presets (`GhostTests 1.10`). */
+void tests110()
+{
+    const double sr = 48000.0;
+    const auto sine = [] (float hz, float amp = 0.3f) { return [hz, amp] (int64_t i, int) -> float { return amp * (float) std::sin (2.0 * 3.14159265358979 * hz * (double) i / 48000.0); }; };
+    const auto music = [] (int64_t i, int c) { return signal (i, c, 48000.0); };
+    const auto noise = [] (int64_t i, int c) -> float { return (rng::unit (rng::hash64 (17u + (uint32_t) c, i)) * 2.0f - 1.0f) * 0.3f; };
+    const auto only = [&] (int type, std::function<void (GhostProcessor&)> setup, double seconds, std::function<float (int64_t, int)> in, int block = 512)
+    {
+        auto p = makeProcessor (sr, block);
+        setOnly (*p, { type });
+        setup (*p);
+        return render (*p, seconds, block, {}, in);
+    };
+    const auto levelDb = [&] (const Render& r, std::function<float (int64_t, int)> in)
+    {
+        Render d;
+        for (size_t i = 0; i < r.l.size(); ++i) { d.l.push_back (in ((int64_t) i, 0)); d.r.push_back (in ((int64_t) i, 1)); }
+        return dbOf (r.rms (24000, r.l.size()) / d.rms (24000, d.l.size()));
+    };
+    const auto rmsDb = [] (const std::vector<float>& x, size_t from, size_t to) { double e = 0; for (size_t i = from; i < to; ++i) e += x[i] * x[i]; return dbOf ((float) std::sqrt (e / (double) (to - from)) + 1.0e-9f); };
+
+    std::printf ("\n== 1.10: Vortex (rotary speaker) ==\n");
+    {
+        {
+            const auto r = only (MT_Vortex, [] (GhostProcessor&) {}, 6.0, music);
+            const float lvl = levelDb (r, music);
+            check (std::abs (lvl) < 3.0f && r.finite && r.peak <= 1.0f, "Vortex (defaults): level within 3 dB of the input (" + juce::String (lvl, 1) + " dB)");
+        }
+        {
+            // The horn speeds up and slows down, never jumping.
+            auto p = makeProcessor (sr, 512);
+            setOnly (*p, { MT_Vortex });
+            auto* vx = dynamic_cast<Vortex*> (p->engine.moduleForTest (MT_Vortex));
+            std::vector<float> rate;
+            render (*p, 12.0, 512, [&] (GhostProcessor& q, int64_t pos)
+            {
+                if (pos >= 48000 * 2 && pos < 48000 * 2 + 512) q.setParamValue (VX_SPEED, 1.0f);
+                if (pos >= 48000 * 7 && pos < 48000 * 7 + 512) q.setParamValue (VX_SPEED, 2.0f);
+                rate.push_back (vx->hornRate());
+            }, music);
+            const auto at = [&] (double s) { return rate[(size_t) (s * 48000.0 / 512.0)]; };
+            float maxStep = 0; for (size_t i = 2; i < rate.size(); ++i) maxStep = std::max (maxStep, std::abs (rate[i] - rate[i - 1]));
+            check (std::abs (at (1.9) - 0.83f) < 0.02f && at (2.4) > 1.5f && at (2.4) < 6.0f && std::abs (at (6.9) - 6.8f) < 0.05f && at (11.9) < 0.2f && maxStep < 0.6f,
+                   "Vortex Speed: Slow " + juce::String (at (1.9), 2) + " Hz, speeding up (" + juce::String (at (2.4), 2) + " Hz after 0.4 s), Fast "
+                   + juce::String (at (6.9), 2) + " Hz, Brake " + juce::String (at (11.9), 2) + " Hz; no jump over " + juce::String (maxStep, 2) + " Hz a block");
+        }
+        {
+            // On Fast, a 3 kHz tone (the horn) pulses at the horn's rate, left against right.
+            const auto r = only (MT_Vortex, [] (GhostProcessor& q) { q.setParamValue (VX_SPEED, 1.0f); q.setParamValue (VX_SPREAD, 1.0f); q.setParamValue (VX_DRIVE, 0.0f); }, 4.0, sine (3000.0f, 0.2f));
+            std::vector<float> el, er;
+            for (size_t k = 96000; k + 480 < r.l.size(); k += 240) { el.push_back (rmsDb (r.l, k, k + 480)); er.push_back (rmsDb (r.r, k, k + 480)); }
+            const auto mm = std::minmax_element (el.begin(), el.end());
+            double corr = 0, ml = 0, mr = 0;
+            for (size_t i = 0; i < el.size(); ++i) { ml += el[i]; mr += er[i]; }
+            ml /= (double) el.size(); mr /= (double) er.size();
+            double sl = 0, s2 = 0;
+            for (size_t i = 0; i < el.size(); ++i) { corr += (el[i] - ml) * (er[i] - mr); sl += (el[i] - ml) * (el[i] - ml); s2 += (er[i] - mr) * (er[i] - mr); }
+            corr /= std::sqrt (sl * s2 + 1e-12);
+            check (*mm.second - *mm.first > 3.0f && corr < -0.3, "Vortex horn: the highs swing " + juce::String (*mm.second - *mm.first, 1) + " dB, left against right (correlation "
+                                                                 + juce::String (corr, 2) + ")");
+            const auto low = [&] (float bal) { const auto q = only (MT_Vortex, [bal] (GhostProcessor& g) { g.setParamValue (VX_BALANCE, bal); }, 2.0, sine (150.0f, 0.2f)); return rmsDb (q.l, 48000, 96000); };
+            const float both = low (0.0f), hornOnly = low (-1.0f);
+            check (both - hornOnly > 20.0f, "Vortex Horn / Drum at -1: the drum (150 Hz) gone, " + juce::String (both - hornOnly, 1) + " dB down");
+        }
+        {
+            // Into Fast and to Brake under sound: no click.
+            auto c = makeProcessor (StaticRun::fs, StaticRun::block);
+            setOnly (*c, { MT_Vortex });
+            StaticRun run (*c);
+            run.play (60);
+            const int a = (int) run.l.size();
+            c->setParamValue (VX_SPEED, 1.0f);
+            run.play (120);
+            const int b = (int) run.l.size();
+            c->setParamValue (VX_SPEED, 2.0f);
+            run.play (60);
+            const float s1 = run.spike (a, 4 * StaticRun::block, 20000, 20000), s2 = run.spike (b, 4 * StaticRun::block, 20000, 20000);
+            check (s1 < 2.5f && s2 < 2.5f, "Vortex: Slow to Fast, Fast to Brake under sound, no click (" + juce::String (s1, 2) + ", " + juce::String (s2, 2) + ")");
+        }
+        auto set = [] (GhostProcessor& q) { q.setParamValue (VX_SPEED, 1.0f); q.addModRoute (MS_W1, VX_DOPPLER, 0.3f); };
+        check (maxDiff (only (MT_Vortex, set, 3.0, music, 512), only (MT_Vortex, set, 3.0, music, 37)) == 0.0f, "Vortex: bit-identical at block sizes 512 and 37");
+    }
+
+    std::printf ("\n== 1.10: Relic (records and tapes, aged) ==\n");
+    {
+        const auto quiet = [] (GhostProcessor& q) { q.setParamValue (RL_WOW, 0.0f); q.setParamValue (RL_FLUTTER, 0.0f); };
+        for (int m = 0; m < 3; ++m)
+        {
+            const auto r = only (MT_Relic, [m] (GhostProcessor& q) { q.setParamValue (RL_MEDIUM, (float) m); }, 6.0, music);
+            const float lvl = levelDb (r, music);
+            check (std::abs (lvl) < 3.5f && r.finite && r.peak <= 1.0f, juce::String (m == 0 ? "Vinyl" : m == 1 ? "Tape" : "Wax Cylinder") + ": level within 3.5 dB of the input ("
+                                                                       + juce::String (lvl, 1) + " dB)");
+        }
+        {
+            // Noise Follows: the crackle and hiss fade out after the music stops; off, they stay.
+            const auto stopAt4 = [] (int64_t i, int c) { return i < 48000 * 4 ? signal (i, c, 48000.0) : 0.0f; };
+            const auto on = only (MT_Relic, [] (GhostProcessor& q) { q.setParamValue (RL_HISS, 0.8f); }, 9.0, stopAt4);
+            const auto off = only (MT_Relic, [] (GhostProcessor& q) { q.setParamValue (RL_HISS, 0.8f); q.setParamValue (RL_FOLLOW, 0.0f); }, 9.0, stopAt4);
+            const float a = rmsDb (on.l, 48000 * 8, 48000 * 9), b = rmsDb (off.l, 48000 * 8, 48000 * 9), playing = rmsDb (on.l, 48000 * 1, 48000 * 3);
+            check (a < -90.0f && b > -60.0f && b < playing - 20.0f, "Relic Noise Follows: silent 4 s after the music stops (" + juce::String (a, 1) + " dB); off, the noise stays ("
+                                                                    + juce::String (b, 1) + " dB, under the music by " + juce::String (playing - b, 0) + " dB)");
+        }
+        {
+            // Crackle on Vinyl: clicks counted in the noise alone (no hiss, Noise Follows off).
+            const auto r = only (MT_Relic, [] (GhostProcessor& q) { q.setParamValue (RL_HISS, 0.0f); q.setParamValue (RL_FOLLOW, 0.0f); q.setParamValue (RL_CRACKLE, 1.0f); },
+                                 10.0, [] (int64_t, int) { return 0.0f; });
+            int clicks = 0; int64_t last = -10000;
+            for (size_t i = 0; i < r.l.size(); ++i) if (std::abs (r.l[i]) > 0.02f && (int64_t) i - last > 240) { ++clicks; last = (int64_t) i; }
+            check (clicks > 100 && clicks < 600 && r.peak < 0.5f, "Relic Crackle (full, Vinyl): " + juce::String (clicks / 10.0, 1) + " clicks a second, peak " + juce::String (r.peak, 2));
+        }
+        {
+            // Wow: the pitch of a 1 kHz tone wanders; with Wow and Flutter at 0 it holds.
+            const auto spreadHz = [&] (float wow)
+            {
+                const auto r = only (MT_Relic, [wow] (GhostProcessor& q) { q.setParamValue (RL_WOW, wow); q.setParamValue (RL_FLUTTER, 0.0f); q.setParamValue (RL_HISS, 0.0f);
+                                                                          q.setParamValue (RL_CRACKLE, 0.0f); q.setParamValue (RL_AGE, 0.5f); }, 6.0, sine (1000.0f));
+                float lo = 1e9f, hi = 0;
+                for (size_t k = 48000; k + 4096 < r.l.size(); k += 2400) { const float hz = dominantHz (r.l, k, sr, 900.0f, 1100.0f, 4096); lo = std::min (lo, hz); hi = std::max (hi, hz); }
+                return hi - lo;
+            };
+            const float wobble = spreadHz (1.0f), steady = spreadHz (0.0f);
+            check (wobble > 4.0f && steady < 1.5f, "Relic Wow: a 1 kHz tone wanders " + juce::String (wobble, 1) + " Hz (" + juce::String (steady, 1) + " Hz without)");
+        }
+        {
+            const auto highs = [&] (int medium, float tone)
+            {
+                const auto r = only (MT_Relic, [=] (GhostProcessor& q) { q.setParamValue (RL_MEDIUM, (float) medium); q.setParamValue (RL_TONE, tone); q.setParamValue (RL_CRACKLE, 0.0f);
+                                                                         q.setParamValue (RL_HISS, 0.0f); }, 3.0, noise);
+                float e = 0; for (float hz = 8000.0f; hz < 14000.0f; hz *= 1.1f) e += toneLevel (r.l, 48000, 96000, sr, hz);
+                return e;
+            };
+            const float wide = highs (0, 1.0f), narrow = highs (0, 0.0f), wax = highs (2, 1.0f);
+            check (dbOf (narrow / wide) < -20.0f && dbOf (wax / wide) < -20.0f, "Relic Bandwidth: narrow " + juce::String (dbOf (narrow / wide), 1) + " dB above 8 kHz; Wax Cylinder "
+                                                                               + juce::String (dbOf (wax / wide), 1) + " dB");
+        }
+        auto set = [] (GhostProcessor& q) { q.setParamValue (RL_MEDIUM, 1.0f); q.setParamValue (RL_WEAR, 0.8f); q.setParamValue (RL_FOLLOW, 0.0f); q.addModRoute (MS_W1, RL_WOW, 0.3f); };
+        const auto a = only (MT_Relic, set, 4.0, music, 512), b = only (MT_Relic, set, 4.0, music, 37), c = only (MT_Relic, set, 4.0, music, 512);
+        check (maxDiff (a, b) == 0.0f && maxDiff (a, c) == 0.0f, "Relic: the noise is the same every time, bit-identical at block sizes 512 and 37");
+    }
+
+    std::printf ("\n== 1.10: factory module presets ==\n");
+    {
+        int fewest = 99; juce::String which;
+        for (int t = 1; t < MT_Count; ++t)
+        {
+            const auto f = GhostProcessor::factoryModulePresets (t);
+            if ((int) f.size() < fewest) { fewest = (int) f.size(); which = moduleInfo (t).name; }
+        }
+        check (fewest >= 2, "Every module has at least two factory module presets (fewest: " + which + ", " + juce::String (fewest) + ")");
+        auto p = makeProcessor();
+        setOnly (*p, { MT_Vortex });
+        p->setParamValue (GL_OUTPUT, -2.0f);
+        const auto f = GhostProcessor::factoryModulePresets (MT_Vortex);
+        p->loadModuleValues (MT_Vortex, f[1].name, f[1].values);
+        bool same = true;
+        for (auto& [pid, v] : f[1].values) same &= std::abs (p->paramValue (pid) - v) < 1.0e-4f;
+        check (same && p->paramValue (GL_OUTPUT) == -2.0f, "A factory module preset (" + f[1].name + ") sets only Vortex's controls");
+        p->undo();
+        check ((int) p->paramValue (VX_SPEED) == 0 && std::abs (p->paramValue (VX_DRIVE) - spec (VX_DRIVE).def) < 1.0e-4f, "and is one undo step");
+    }
+
+    std::printf ("\n== 1.10: the new presets (level-matched like the factory set) ==\n");
+    {
+        const auto& list = factoryPresets();
+        check (list.size() == 147, juce::String ((int) list.size()) + " factory presets (135 + 12 new), " + juce::String (NUM_PARAMS) + " parameters, "
+                                   + juce::String ((int) modDestinations().size() - 1) + " mod targets");
+        for (int k = 135; k < (int) list.size(); ++k)
         {
             auto p = makeProcessor();
             p->loadFactoryPreset (k);
@@ -3450,6 +3635,12 @@ int main (int argc, char** argv)
             std::printf ("%-13s %.2f%%\n", moduleInfo (t).name, r.cpuSeconds / r.seconds * 100.0);
         }
         return 0;
+    }
+    if (argc > 1 && juce::String (argv[1]) == "1.10")
+    {
+        tests110();
+        std::printf ("\n%s: %d failure(s)\n", failures == 0 ? "ALL PASSED" : "FAILED", failures);
+        return failures == 0 ? 0 : 1;
     }
     if (argc > 1 && juce::String (argv[1]) == "1.9")
     {
@@ -4362,6 +4553,7 @@ int main (int argc, char** argv)
     tests17();
     tests18();
     tests19();
+    tests110();
 
     std::printf ("\n== Mono input / stopped transport / other sample rates ==\n");
     {

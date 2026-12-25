@@ -1145,19 +1145,50 @@ bool GhostProcessor::loadModulePreset (int type, const juce::File& file)
 {
     auto xml = juce::XmlDocument::parse (file);
     if (xml == nullptr || ! xml->hasTagName ("GHOSTMODULE") || xml->getStringAttribute ("module") != juce::String (moduleNames()[type])) return false;
-    pushUndo (captureValues(), getPresetName(), juce::String (moduleNames()[type]) + ": " + file.getFileNameWithoutExtension());
     // Only this module's controls, and only those the file names (a preset from an older
     // Ghost leaves the newer controls as they are).
     std::vector<std::pair<int, float>> values;
-    bool stepped = false;
     for (int pid : paramsForModule (type))
         for (auto* e : xml->getChildWithTagNameIterator ("PARAM"))
             if (e->getStringAttribute ("id") == juce::String (spec (pid).id))
-            {
-                const float v = (float) e->getDoubleAttribute ("value");
-                values.push_back ({ pid, v });
-                stepped |= spec (pid).kind != Kind::Float && std::lround (v) != std::lround (paramValue (pid));
-            }
+                values.push_back ({ pid, (float) e->getDoubleAttribute ("value") });
+    loadModuleValues (type, file.getFileNameWithoutExtension(), values);
+    return true;
+}
+
+std::vector<GhostProcessor::ModulePreset> GhostProcessor::factoryModulePresets (int type, int count)
+{
+    std::vector<ModulePreset> out;
+    const auto ids = paramsForModule (type);
+    for (const auto& preset : factoryPresets())
+    {
+        if ((int) out.size() >= count) break;
+        bool uses = false;
+        for (auto& [pid, v] : preset.values)
+            for (int s = 0; s < kNumSlots; ++s) uses |= pid == slotTypePid (s) && (int) std::lround (v) == type;
+        if (! uses) continue;
+        ModulePreset m { preset.name, {} };
+        bool changed = false;
+        for (int pid : ids)
+        {
+            float v = spec (pid).def;
+            for (auto& [q, value] : preset.values) if (q == pid) v = value;
+            changed |= v != spec (pid).def;
+            m.values.push_back ({ pid, v });
+        }
+        // A preset that keeps the module at its defaults, or repeats one already listed, adds nothing.
+        bool repeat = false;
+        for (auto& o : out) repeat |= o.values == m.values;
+        if (changed && ! repeat) out.push_back (std::move (m));
+    }
+    return out;
+}
+
+void GhostProcessor::loadModuleValues (int type, const juce::String& label, const std::vector<std::pair<int, float>>& values)
+{
+    pushUndo (captureValues(), getPresetName(), juce::String (moduleNames()[type]) + ": " + label);
+    bool stepped = false;
+    for (auto& [pid, v] : values) stepped |= spec (pid).kind != Kind::Float && std::lround (v) != std::lround (paramValue (pid));
     const auto apply = [&]
     {
         for (auto& [pid, v] : values)
@@ -1168,7 +1199,6 @@ bool GhostProcessor::loadModulePreset (int type, const juce::File& file)
     if (stepped) { lowkei::SoundChangeGate::Scope change (engine.soundGate); apply(); }   // a mode or a switch: through the gate, like a preset
     else apply();
     --suppressUndo;
-    return true;
 }
 
 void GhostProcessor::resetModule (int type)
